@@ -59,6 +59,7 @@ export function TransactionFilters({
 
       <div className="flex items-center justify-between text-sm">
         <button
+          data-track="registro_filtros"
           type="button"
           onClick={() => setExpanded((v) => !v)}
           className="text-slate-500 underline"
@@ -67,6 +68,7 @@ export function TransactionFilters({
         </button>
         {active && (
           <button
+            data-track="registro_limpiar_filtros"
             type="button"
             onClick={() => onChange(EMPTY_TRANSACTION_FILTER)}
             className="text-slate-400 underline"

@@ -16,6 +16,7 @@ export function TopCategoriesList({ rows, onSelect }: TopCategoriesListProps) {
           {rows.map((row) => (
             <li key={row.categoryId}>
               <button
+                data-track="reportes_categoria"
                 type="button"
                 onClick={() => onSelect(row.categoryId)}
                 className="flex w-full flex-col gap-1"

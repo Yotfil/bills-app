@@ -8,6 +8,7 @@ export function MonthSelector({ month, onPrev, onNext }: MonthSelectorProps) {
   return (
     <div className="flex items-center justify-between">
       <button
+        data-track="mes_anterior"
         type="button"
         onClick={onPrev}
         aria-label="Mes anterior"
@@ -19,6 +20,7 @@ export function MonthSelector({ month, onPrev, onNext }: MonthSelectorProps) {
         {formatMonthLabel(month)}
       </span>
       <button
+        data-track="mes_siguiente"
         type="button"
         onClick={onNext}
         aria-label="Mes siguiente"

@@ -20,6 +20,7 @@ import {
 } from '../../domain/transactionFilters';
 import type { TransactionFilter } from '../../domain/transactionFilters';
 import type { Account, Category, CreditCard, Loan, Transaction } from '../../domain/types';
+import { track } from '../../data/usageTracker';
 
 export function RegistroScreen() {
   const uid = useSessionStore((s) => s.user?.uid);
@@ -42,10 +43,21 @@ export function RegistroScreen() {
     [transactions, filter],
   );
 
+  // Registro de uso: qué filtros se usan de verdad. El texto buscado no se guarda, solo que se buscó
+  // (y una sola vez por búsqueda, no por tecla).
+  function handleFilterChange(next: TransactionFilter) {
+    const fields = (Object.keys(next) as Array<keyof TransactionFilter>).filter(
+      (key) => next[key] !== filter[key] && (key !== 'text' || filter.text === ''),
+    );
+    if (fields.length > 0) track('registro_filter', { fields: fields.join(',') });
+    setFilter(next);
+  }
+
   async function handleDelete(txn: Transaction) {
     if (!uid) return;
     if (!confirm('¿Eliminar este movimiento? Se revertirá su efecto en los saldos.')) return;
     await deleteTransaction(uid, txn.id);
+    track('txn_delete', { type: txn.type });
     setEditing(null);
   }
 
@@ -57,7 +69,7 @@ export function RegistroScreen() {
       {transactions.length > 0 && (
         <TransactionFilters
           filter={filter}
-          onChange={setFilter}
+          onChange={handleFilterChange}
           categories={categories}
           accounts={accounts}
           cards={cards}
@@ -100,6 +112,7 @@ export function RegistroScreen() {
           <div className="flex flex-col gap-4">
             <TransactionForm existing={editing} onDone={() => setEditing(null)} />
             <button
+              data-track="movimiento_eliminar"
               type="button"
               onClick={() => handleDelete(editing)}
               className="rounded-xl border border-red-200 py-2.5 text-sm font-medium text-red-600"

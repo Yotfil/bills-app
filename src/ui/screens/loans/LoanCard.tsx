@@ -88,6 +88,7 @@ export function LoanCard({
 
       {linked && cuotaPaid ? (
         <button
+          data-track="cuota_deshacer"
           type="button"
           onClick={onUndoCuota}
           className="mt-2 w-full rounded-lg border border-slate-300 py-2 text-sm font-medium text-slate-600"
@@ -96,6 +97,7 @@ export function LoanCard({
         </button>
       ) : (
         <button
+          data-track="cuota_pagar"
           type="button"
           onClick={onPay}
           className="mt-2 w-full rounded-lg bg-slate-800 py-2 text-sm font-medium text-white"

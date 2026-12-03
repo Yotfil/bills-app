@@ -5,6 +5,7 @@ import { DecimalInput } from '../components/DecimalInput';
 import type { TransactionFormProps } from './TransactionFormProps';
 import { useUserCollection } from '../hooks/useUserCollection';
 import { useAsyncAction } from '../hooks/useAsyncAction';
+import { useCaptureMetrics } from '../hooks/useCaptureMetrics';
 import { useUsdRateTable } from '../hooks/useUsdRateTable';
 import { useSessionStore } from '../../store/sessionStore';
 import { useEntryPrefsStore } from '../../store/entryPrefsStore';
@@ -21,7 +22,14 @@ import {
   type ManualEntryInput,
 } from '../../domain/transactionDraft';
 import { validateTransaction, validationErrorMessage } from '../../domain/validation';
-import { fromDateInputValue, nowTimestamp, toDateInputValue } from '../../lib/date';
+import {
+  dayStartMillis,
+  fromDateInputValue,
+  nowTimestamp,
+  toDateInputValue,
+  todayIsoDate,
+} from '../../lib/date';
+import { amountBucket } from '../../domain/usage';
 import { formatCop, formatForeignAmount, parseDecimal } from '../../lib/currency';
 import { copPerUnit, foreignToCop, listCurrencyCodes } from '../../domain/currencyConversion';
 import type { BoostRow } from './BoostRow';
@@ -115,6 +123,14 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
       : '',
   );
   const { busy, error, setError, run } = useAsyncAction();
+  // Registro de uso: mide cuánto tarda anotar y qué campos se tocan (no guarda concepto ni monto).
+  const metrics = useCaptureMetrics(existing ? 'edit' : 'new');
+  // Error de una comprobación previa del formulario. Al registro va un código fijo, NUNCA el
+  // mensaje: algunos mensajes incluyen el nombre de la cuenta.
+  const failCheck = (message: string) => {
+    metrics.failed('form_check');
+    setError(message);
+  };
   const { table } = useUsdRateTable();
 
   const entryAccountRef =
@@ -284,13 +300,13 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
       const outVal = sourceCurrency ? outForeign : outCopRaw;
       const inVal = destCurrency ? inForeign : inCopRaw;
       if (outVal === null || outVal <= 0) {
-        setError(
+        failCheck(
           `Ingresa cuánto sale de ${sourceAccount?.name ?? 'la cuenta origen'} en ${sourceCurrency ?? 'COP'}.`,
         );
         return;
       }
       if (inVal === null || inVal <= 0) {
-        setError(
+        failCheck(
           `Ingresa cuánto entra a ${destAccount?.name ?? 'la cuenta destino'} en ${destCurrency ?? 'COP'}.`,
         );
         return;
@@ -307,7 +323,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
         destLegCop = outCopRaw!;
       } else {
         if (crossSourceRate === null || crossDestRate === null) {
-          setError('No hay tasa del día para convertir ambas monedas. Revisa tu conexión.');
+          failCheck('No hay tasa del día para convertir ambas monedas. Revisa tu conexión.');
           return;
         }
         sourceLegCop = foreignToCop(outForeign!, crossSourceRate);
@@ -337,11 +353,11 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
       // Movimiento en divisa (monto único): exige monto en la moneda de la cuenta y tasa del día.
       if (entryCurrency) {
         if (parsedForeign === null || parsedForeign <= 0) {
-          setError(`Ingresa el monto en ${entryCurrency}.`);
+          failCheck(`Ingresa el monto en ${entryCurrency}.`);
           return;
         }
         if (foreignCop === null) {
-          setError(
+          failCheck(
             `No hay tasa disponible para ${entryCurrency}. Revisa tu conexión e intenta de nuevo.`,
           );
           return;
@@ -384,6 +400,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
 
     const errors = validateTransaction(draft);
     if (errors.length > 0) {
+      metrics.failed(errors[0]!);
       setError(validationErrorMessage(errors[0]!));
       return;
     }
@@ -395,21 +412,38 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
         await createTransaction(uid, draft);
       }
     });
+    if (!ok) metrics.failed('save_failed');
     if (ok) {
+      const msAgo = dayStartMillis(todayIsoDate()) - dayStartMillis(dateValue);
+      metrics.saved({
+        type: draft.type,
+        amountBucket: amountBucket(draft.amount),
+        daysAgo: Math.round(msAgo / 86_400_000),
+        hormiga: draft.tags.includes('hormiga'),
+        hasConcept: concept.trim().length > 0,
+        hasNote: note.trim().length > 0,
+        foreignCurrency: !!draft.foreignCurrency,
+        keptDefaultSource: !!lastSource && refToValue(draft.source) === refToValue(lastSource),
+      });
       if (!isAdjustment) rememberPrefs(type, draft.source);
       onDone();
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+    <form
+      onSubmit={handleSubmit}
+      onClickCapture={metrics.onFormEvent}
+      onInputCapture={metrics.onFormEvent}
+      className="flex flex-col gap-4"
+    >
       {/* Selector de tipo: gasto primero (§5.4). En un ajuste no se ofrece (no se cambia de tipo). */}
       {isAdjustment ? (
         <span className="w-fit rounded-full bg-slate-100 px-4 py-1.5 text-sm text-slate-600">
           Ajuste por reconciliación
         </span>
       ) : (
-        <div className="flex gap-2 overflow-x-auto">
+        <div data-field="type" className="flex gap-2 overflow-x-auto">
           {(Object.keys(ENTRY_TYPE_LABELS) as EntryType[]).map((t) => (
             <button
               key={t}
@@ -429,7 +463,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
           lado más abajo). Si la cuenta es en divisa, se captura en ESA moneda (COP = reflejo). */}
       {!crossCurrency && (
         <>
-          <label className="flex flex-col gap-1">
+          <label data-field="amount" className="flex flex-col gap-1">
             <span className="text-xs text-slate-400">Monto ({entryCurrency ?? 'COP'})</span>
             {entryCurrency ? (
               <DecimalInput
@@ -472,7 +506,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
 
       {/* Categoría: solo en gasto, justo después del monto (§5.4). */}
       {type === 'expense' && (
-        <div className="flex flex-col gap-1">
+        <div data-field="category" className="flex flex-col gap-1">
           <span className="text-xs text-slate-400">Categoría</span>
           <div className="grid grid-cols-4 gap-2">
             {spendCategories.map((cat) => (
@@ -494,19 +528,21 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
 
       {/* Origen (de dónde sale): expense/transfer/debt_payment. */}
       {type !== 'income' && (
-        <SelectField
-          label={
-            isAdjustment
-              ? 'Cuenta / medio del ajuste'
-              : type === 'transfer'
-                ? 'Desde'
-                : 'Medio de pago'
-          }
-          value={refToValue(source)}
-          onChange={(v) => handleSourceChange(v)}
-          options={sourceOptions}
-          placeholder="Selecciona…"
-        />
+        <div data-field="source" className="contents">
+          <SelectField
+            label={
+              isAdjustment
+                ? 'Cuenta / medio del ajuste'
+                : type === 'transfer'
+                  ? 'Desde'
+                  : 'Medio de pago'
+            }
+            value={refToValue(source)}
+            onChange={(v) => handleSourceChange(v)}
+            options={sourceOptions}
+            placeholder="Selecciona…"
+          />
+        </div>
       )}
       {type === 'debt_payment' && activeAccounts.some((a) => a.foreignCurrency) && (
         <p className="-mt-2 text-xs text-slate-400">
@@ -695,25 +731,28 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
       )}
 
       {type === 'expense' && (
-        <label className="flex items-center gap-2 text-sm text-slate-600">
+        <label data-field="hormiga" className="flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={hormiga} onChange={(e) => setHormiga(e.target.checked)} />
           Marcar como gasto hormiga 🐜
         </label>
       )}
 
       <input
+        data-field="concept"
         placeholder="Concepto (opcional)"
         value={concept}
         onChange={(e) => setConcept(e.target.value)}
         className="rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-slate-500"
       />
       <input
+        data-field="date"
         type="date"
         value={dateValue}
         onChange={(e) => setDateValue(e.target.value)}
         className="rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-slate-500"
       />
       <input
+        data-field="note"
         placeholder="Nota (opcional)"
         value={note}
         onChange={(e) => setNote(e.target.value)}

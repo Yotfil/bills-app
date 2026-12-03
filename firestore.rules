@@ -130,6 +130,15 @@ service cloud.firestore {
                   && request.resource.data.destinationForeignCurrency is string
                   && request.resource.data.type == 'transfer'));
       }
+      // Registro de uso (analítica propia y descargable): un doc por día y dispositivo con la
+      // lista de eventos de comportamiento. No guarda conceptos ni montos exactos.
+      match /usageDays/{dayId} {
+        allow read, delete: if canAccess(uid);
+        allow create, update: if canAccess(uid)
+          && request.resource.data.day is string
+          && request.resource.data.deviceId is string
+          && request.resource.data.events is list;
+      }
     }
   }
 }

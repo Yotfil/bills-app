@@ -59,6 +59,7 @@ export function ReportsScreen() {
         <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
           {WINDOW_OPTIONS.map((n) => (
             <button
+              data-track={`reportes_ventana:${n}`}
               key={n}
               type="button"
               onClick={() => setWindowSize(n)}

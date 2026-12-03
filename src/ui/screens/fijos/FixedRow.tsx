@@ -53,6 +53,7 @@ export function FixedRow({
         <div className="flex shrink-0 items-center gap-2">
           {onToggleMute && (
             <button
+              data-track="fijo_silenciar"
               type="button"
               onClick={onToggleMute}
               aria-label={muted ? `Encender ${fixed.name}` : `Apagar ${fixed.name}`}
@@ -72,6 +73,7 @@ export function FixedRow({
         <div className="mt-3 flex gap-2">
           {fixed.status === 'pending' && (
             <button
+              data-track="fijo_destinar"
               type="button"
               onClick={onAllocate}
               className="flex-1 rounded-lg border border-amber-300 py-2 text-sm font-medium text-amber-700"
@@ -81,6 +83,7 @@ export function FixedRow({
           )}
           {fixed.status === 'allocated' && (
             <button
+              data-track="fijo_deshacer_destinar"
               type="button"
               onClick={onUnallocate}
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-500"
@@ -89,6 +92,7 @@ export function FixedRow({
             </button>
           )}
           <button
+            data-track="fijo_pagar"
             type="button"
             onClick={onPay}
             className="flex-1 rounded-lg bg-slate-800 py-2 text-sm font-medium text-white"
@@ -101,6 +105,7 @@ export function FixedRow({
       {fixed.status !== 'paid' && (
         // "Ya estaba pagado": marca pagado sin crear movimiento ni tocar saldos (§ back-fill).
         <button
+          data-track="fijo_ya_pagado"
           type="button"
           onClick={onMarkPaid}
           className="mt-2 w-full text-center text-xs text-slate-400 underline"
@@ -112,6 +117,7 @@ export function FixedRow({
       {fixed.status === 'paid' && (
         // Deshacer: si hubo movimiento, devuelve el dinero a su origen; si no, solo vuelve a pendiente.
         <button
+          data-track="fijo_deshacer_pago"
           type="button"
           onClick={onRevert}
           className="mt-2 w-full text-center text-xs text-slate-400 underline"

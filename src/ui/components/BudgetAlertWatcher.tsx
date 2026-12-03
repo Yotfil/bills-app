@@ -76,6 +76,7 @@ export function BudgetAlertWatcher() {
         })}
       </ul>
       <button
+        data-track="alerta_presupuesto_entendido"
         type="button"
         onClick={handleAck}
         className="mt-4 w-full rounded-xl bg-slate-800 py-3 text-sm font-medium text-white"
