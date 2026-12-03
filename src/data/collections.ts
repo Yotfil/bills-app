@@ -29,6 +29,7 @@ export const COLLECTION = {
   fixedMonthly: 'fixedMonthly',
   budgets: 'budgets',
   transactions: 'transactions',
+  usageDays: 'usageDays',
 } as const;
 
 /** Lanza si Firestore no está configurado, para fallar con un mensaje claro. */
