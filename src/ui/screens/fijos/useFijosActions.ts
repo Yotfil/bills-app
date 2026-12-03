@@ -17,6 +17,7 @@ import type { FixedSyncSelection } from './FixedSyncModalProps';
 import type { useFijosData } from './useFijosData';
 import type { useFijosFilters } from './useFijosFilters';
 import type { Budget, EntityRef, FixedObligationMonthly } from '../../../domain/types';
+import { track } from '../../../data/usageTracker';
 
 // Lo que este hook necesita de las otras capas (Pick para no re-declarar tipos, DRY).
 type FijosActionsDeps = Pick<
@@ -69,6 +70,7 @@ export function useFijosActions(deps: FijosActionsDeps) {
       return;
     }
     await Promise.all(targets.map((f) => markFixedPaidWithoutTransaction(uid, f.id)));
+    track('fijo_paid_no_txn', { count: targets.length });
     clearSelection();
   }
 
@@ -94,6 +96,7 @@ export function useFijosActions(deps: FijosActionsDeps) {
       return;
     }
     await Promise.all(unpaid.map((f) => markFixedPaidWithoutTransaction(uid, f.id)));
+    track('fijo_paid_no_txn', { count: unpaid.length });
   }
 
   // Vaciar el mes: borra TODOS los fijos del mes (deja "Generar" como un mes nuevo). No toca presupuestos.

@@ -53,7 +53,12 @@ export function BudgetChecklistCard({
               ? `Te excediste ${formatCop(overspend)}`
               : `${formatCop(consumed)} de ${formatCop(cap)}`}
         </span>
-        <button type="button" onClick={onEditCap} className="text-slate-400 underline">
+        <button
+          data-track="presupuesto_editar_tope"
+          type="button"
+          onClick={onEditCap}
+          className="text-slate-400 underline"
+        >
           Editar tope
         </button>
       </div>
@@ -61,6 +66,7 @@ export function BudgetChecklistCard({
       {/* "Ya estaba pagado (sin movimiento)": solo cuando NO está lleno por gasto ni marcado a mano. */}
       {!manuallyPaid && !filledByConsumption && (
         <button
+          data-track="presupuesto_marcar_pagado"
           type="button"
           onClick={onMarkPaid}
           className="mt-2 w-full text-center text-xs text-slate-400 underline"
@@ -70,6 +76,7 @@ export function BudgetChecklistCard({
       )}
       {manuallyPaid && (
         <button
+          data-track="presupuesto_deshacer_pagado"
           type="button"
           onClick={onUndoPaid}
           className="mt-2 w-full text-center text-xs text-slate-400 underline"

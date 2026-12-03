@@ -8,6 +8,8 @@ import { computeReconciliation } from '../../domain/reconciliation';
 import { foreignToCop } from '../../domain/currencyConversion';
 import type { ReconcileModalProps } from './ReconcileModalProps';
 import type { ReconcileTarget } from './ReconcileTarget';
+import { track } from '../../data/usageTracker';
+import { amountBucket } from '../../domain/usage';
 
 // Reconciliar cuenta / tarjeta / crédito (CLAUDE.md §5.7): el usuario indica el valor real y la
 // app crea un movimiento de ajuste por el desfase. Muestra una vista previa antes de confirmar.
@@ -70,7 +72,14 @@ function ReconcileForm({ target, onClose }: { target: ReconcileTarget; onClose: 
         ? foreign.submit(parsedForeign, note)
         : target.reconcile(realCop ?? 0, note),
     );
-    if (ok) onClose();
+    if (!ok) return;
+    // Registro de uso: cada reconciliación mide cuánto se descuadró el saldo (solo el rango).
+    track('reconcile', {
+      direction,
+      amountBucket: copPreview ? amountBucket(copPreview.amount) : 'divisa',
+      hasNote: note.trim().length > 0,
+    });
+    onClose();
   }
 
   return (

@@ -4,6 +4,7 @@ import { Brand } from './components/Brand';
 import { BudgetAlertWatcher } from './components/BudgetAlertWatcher';
 import { MonthlyRolloverWatcher } from './components/MonthlyRolloverWatcher';
 import { AutoPayWatcher } from './components/AutoPayWatcher';
+import { UsageWatcher } from './components/UsageWatcher';
 
 // Esqueleto de la app autenticada: contenido + barra inferior con 5 destinos (CLAUDE.md §8).
 // Las pantallas de cada destino se van completando en sus pasos del plan. El botón central
@@ -19,6 +20,9 @@ export function AppLayout() {
 
   return (
     <div className="min-h-dvh bg-slate-50">
+      {/* Registro de uso (analítica propia y descargable): no renderiza nada. Va ANTES del contenido
+          para que sus efectos corran primero y cada pantalla registre eventos ya con su ruta. */}
+      <UsageWatcher />
       {/* Header de marca: visible en toda la app una vez logueado (logo + "Mis Luks"). */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-md items-center justify-center px-4 py-3">
@@ -49,6 +53,7 @@ export function AppLayout() {
 
           {/* Botón central destacado para registrar (Paso 7). */}
           <button
+            data-track="nav_agregar"
             type="button"
             onClick={() => navigate('/agregar')}
             aria-label="Agregar movimiento"

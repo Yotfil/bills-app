@@ -2,6 +2,7 @@ import { logout } from '../../data/authRepository';
 import { useSessionStore } from '../../store/sessionStore';
 import { BackButton } from '../components/BackButton';
 import { ThemePicker } from '../components/ThemePicker';
+import { UsageLogSection } from '../components/UsageLogSection';
 import { VersionTag } from '../components/VersionTag';
 
 // Ajustes (CLAUDE.md §8.4): preferencias del usuario (tema) y cuenta (sesión). Se separó de "Más"
@@ -15,6 +16,8 @@ export function SettingsScreen() {
       <h1 className="text-xl font-bold text-slate-800">Ajustes</h1>
 
       <ThemePicker />
+
+      <UsageLogSection />
 
       <div className="rounded-xl border border-slate-200 bg-white p-4">
         <p className="text-sm text-slate-500">

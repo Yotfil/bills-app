@@ -10,6 +10,8 @@ import { computeReconciliation } from '../../domain/reconciliation';
 import { copPerUnit, foreignToCop, listCurrencyCodes } from '../../domain/currencyConversion';
 import { reconcileCard, reconcileCardForeign } from '../../data/reconciliationService';
 import type { CardReconcileModalProps } from './CardReconcileModalProps';
+import { track } from '../../data/usageTracker';
+import { amountBucket } from '../../domain/usage';
 
 // Reconciliar la deuda de una tarjeta multimoneda (2026-07-07): el usuario elige la MONEDA (COP o
 // cualquier divisa) y escribe la deuda real en esa moneda; la app crea el ajuste en esa moneda (§5.7).
@@ -73,7 +75,15 @@ function CardReconcileForm({
         ? reconcileCardForeign(uid, card, currency, parsedForeign, table, note)
         : reconcileCard(uid, card, realCop ?? 0, note),
     );
-    if (ok) onClose();
+    if (!ok) return;
+    // Registro de uso: cada reconciliación mide cuánto se descuadró la deuda (solo el rango).
+    const foreignDirection = (deltaForeign ?? 0) > 0 ? 'increase' : 'decrease';
+    track('reconcile', {
+      direction: isForeign ? foreignDirection : (copPreview?.direction ?? 'increase'),
+      amountBucket: !isForeign && copPreview ? amountBucket(copPreview.amount) : 'divisa',
+      hasNote: note.trim().length > 0,
+    });
+    onClose();
   }
 
   return (

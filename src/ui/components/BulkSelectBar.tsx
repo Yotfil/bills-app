@@ -31,6 +31,7 @@ export function BulkSelectBar({
       <div className="flex flex-wrap items-center gap-2">
         {actions.map((action) => (
           <button
+            data-track={`lote:${action.label}`}
             key={action.label}
             type="button"
             onClick={action.onClick}

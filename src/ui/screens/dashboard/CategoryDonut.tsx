@@ -43,6 +43,7 @@ export function CategoryDonut({ slices, total, onSelect }: CategoryDonutProps) {
         {slices.map((slice) => (
           <li key={slice.id}>
             <button
+              data-track="inicio_categoria"
               type="button"
               onClick={() => onSelect(slice.id)}
               className="flex w-full items-center justify-between py-1 text-sm"

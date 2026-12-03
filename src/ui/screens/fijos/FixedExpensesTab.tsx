@@ -42,6 +42,7 @@ export function FixedExpensesTab({
           <div className="flex items-center justify-between text-sm">
             <div className="flex items-center gap-3">
               <button
+                data-track="fijos_filtros"
                 type="button"
                 onClick={() => setFiltersExpanded((v) => !v)}
                 className="text-slate-500 underline"
@@ -90,6 +91,7 @@ export function FixedExpensesTab({
       {/* Acciones masivas: marcar todos como pagados (sin movimiento) y la barra de selección. */}
       {unpaid.length > 1 && selected.size === 0 && (
         <button
+          data-track="fijos_marcar_todos"
           type="button"
           onClick={handleMarkAllPaid}
           className="text-center text-sm text-slate-500 underline"
@@ -115,6 +117,7 @@ export function FixedExpensesTab({
             <>
               <p className="text-slate-500">No has generado los fijos de este mes.</p>
               <button
+                data-track="fijos_generar"
                 type="button"
                 onClick={handleGenerate}
                 disabled={generating}
