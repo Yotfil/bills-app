@@ -38,7 +38,12 @@ export function HormigaCard({ month }: HormigaCardProps) {
           >
             Poner tope
           </button>
-          <button data-track="hormiga_ahora_no" type="button" onClick={dismiss} className="px-2 py-2 text-sm text-slate-400">
+          <button
+            data-track="hormiga_ahora_no"
+            type="button"
+            onClick={dismiss}
+            className="px-2 py-2 text-sm text-slate-400"
+          >
             Ahora no
           </button>
         </div>

@@ -18,3 +18,7 @@ export const useUsagePrefsStore = create<UsagePrefsState>()(
     { name: 'usage-prefs' },
   ),
 );
+
+// `persist` solo escribe en localStorage cuando hay un `set`. Sin esto, el deviceId recién
+// generado nunca se guardaría y cada recarga parecería un dispositivo distinto.
+useUsagePrefsStore.setState({});

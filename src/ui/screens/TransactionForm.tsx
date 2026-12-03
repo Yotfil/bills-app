@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { SelectField } from '../components/SelectField';
 import { MoneyInput } from '../components/MoneyInput';
 import { DecimalInput } from '../components/DecimalInput';
@@ -125,10 +125,12 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
   const { busy, error, setError, run } = useAsyncAction();
   // Registro de uso: mide cuánto tarda anotar y qué campos se tocan (no guarda concepto ni monto).
   const metrics = useCaptureMetrics(existing ? 'edit' : 'new');
-  const reportCaptureError = metrics.failed;
-  useEffect(() => {
-    if (error) reportCaptureError(error);
-  }, [error, reportCaptureError]);
+  // Error de una comprobación previa del formulario. Al registro va un código fijo, NUNCA el
+  // mensaje: algunos mensajes incluyen el nombre de la cuenta.
+  const failCheck = (message: string) => {
+    metrics.failed('form_check');
+    setError(message);
+  };
   const { table } = useUsdRateTable();
 
   const entryAccountRef =
@@ -298,13 +300,13 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
       const outVal = sourceCurrency ? outForeign : outCopRaw;
       const inVal = destCurrency ? inForeign : inCopRaw;
       if (outVal === null || outVal <= 0) {
-        setError(
+        failCheck(
           `Ingresa cuánto sale de ${sourceAccount?.name ?? 'la cuenta origen'} en ${sourceCurrency ?? 'COP'}.`,
         );
         return;
       }
       if (inVal === null || inVal <= 0) {
-        setError(
+        failCheck(
           `Ingresa cuánto entra a ${destAccount?.name ?? 'la cuenta destino'} en ${destCurrency ?? 'COP'}.`,
         );
         return;
@@ -321,7 +323,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
         destLegCop = outCopRaw!;
       } else {
         if (crossSourceRate === null || crossDestRate === null) {
-          setError('No hay tasa del día para convertir ambas monedas. Revisa tu conexión.');
+          failCheck('No hay tasa del día para convertir ambas monedas. Revisa tu conexión.');
           return;
         }
         sourceLegCop = foreignToCop(outForeign!, crossSourceRate);
@@ -351,11 +353,11 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
       // Movimiento en divisa (monto único): exige monto en la moneda de la cuenta y tasa del día.
       if (entryCurrency) {
         if (parsedForeign === null || parsedForeign <= 0) {
-          setError(`Ingresa el monto en ${entryCurrency}.`);
+          failCheck(`Ingresa el monto en ${entryCurrency}.`);
           return;
         }
         if (foreignCop === null) {
-          setError(
+          failCheck(
             `No hay tasa disponible para ${entryCurrency}. Revisa tu conexión e intenta de nuevo.`,
           );
           return;
@@ -398,6 +400,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
 
     const errors = validateTransaction(draft);
     if (errors.length > 0) {
+      metrics.failed(errors[0]!);
       setError(validationErrorMessage(errors[0]!));
       return;
     }
@@ -409,6 +412,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
         await createTransaction(uid, draft);
       }
     });
+    if (!ok) metrics.failed('save_failed');
     if (ok) {
       const msAgo = dayStartMillis(todayIsoDate()) - dayStartMillis(dateValue);
       metrics.saved({

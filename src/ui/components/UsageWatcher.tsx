@@ -6,6 +6,13 @@ import { configureUsage, flushUsage, setUsageScreen, track } from '../../data/us
 import { scrubPath } from '../../domain/usage';
 import { tapId } from '../../lib/usageTap';
 
+function errorKind(error: unknown): string {
+  if (typeof error !== 'object' || error === null) return 'unknown';
+  const { code, name } = error as { code?: unknown; name?: unknown };
+  if (typeof code === 'string') return code;
+  return typeof name === 'string' ? name : 'unknown';
+}
+
 // Observador global del registro de uso. Se monta una vez en el layout y captura, sin tocar las
 // pantallas: inicio de sesión de uso, cambios de pantalla (con el tiempo en la anterior), toques
 // en botones y enlaces, salidas de la app y errores no controlados. No renderiza nada.
@@ -19,6 +26,8 @@ export function UsageWatcher() {
   // Sesión del rastreador + evento de arranque (una vez por carga de la app).
   useEffect(() => {
     configureUsage({ uid, enabled, deviceId });
+    // Al cerrar sesión (el layout se desmonta) el rastreador deja de atribuir eventos a este usuario.
+    return () => configureUsage({ uid: null, enabled, deviceId });
   }, [uid, enabled, deviceId]);
 
   useEffect(() => {
@@ -51,9 +60,11 @@ export function UsageWatcher() {
       track('app_hidden');
       flushUsage();
     };
-    const onError = (event: ErrorEvent) => track('app_error', { message: event.message });
+    // De un error solo se guarda su tipo o código (p.ej. 'TypeError', 'permission-denied'), nunca
+    // el mensaje: puede traer datos del usuario.
+    const onError = (event: ErrorEvent) => track('app_error', { kind: errorKind(event.error) });
     const onRejection = (event: PromiseRejectionEvent) =>
-      track('app_error', { message: String(event.reason?.message ?? event.reason) });
+      track('app_error', { kind: errorKind(event.reason) });
 
     document.addEventListener('click', onClick, true);
     document.addEventListener('visibilitychange', onVisibility);

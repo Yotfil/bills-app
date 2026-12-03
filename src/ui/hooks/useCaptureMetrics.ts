@@ -15,7 +15,7 @@ const MIN_ABANDON_MS = 2000;
  * fricción al registrar").
  *
  * Uso: poner `data-field="..."` en cada campo y pasar `onFormEvent` a `onClickCapture` y
- * `onInputCapture` del <form>; llamar `saved` al guardar y `failed` cuando se muestra un error.
+ * `onInputCapture` del <form>; llamar `saved` al guardar y `failed` (con un código) si hay error.
  */
 export function useCaptureMetrics(mode: 'new' | 'edit') {
   const state = useRef({
@@ -77,10 +77,9 @@ export function useCaptureMetrics(mode: 'new' | 'edit') {
     [mode],
   );
 
-  const failed = useCallback(
-    (message: string) => track('capture_error', { mode, message }),
-    [mode],
-  );
+  // `code` es un código fijo (p.ej. el de validación), nunca el mensaje mostrado al usuario:
+  // los mensajes pueden incluir nombres de cuentas.
+  const failed = useCallback((code: string) => track('capture_error', { mode, code }), [mode]);
 
   return { onFormEvent, saved, failed };
 }

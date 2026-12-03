@@ -109,14 +109,32 @@ describe('usageTracker', () => {
     ]);
   });
 
-  it('un fallo al guardar no lanza hacia quien registró el evento', async () => {
+  it('un fallo al guardar no lanza, conserva los eventos y reintenta tras la espera', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     append.mockRejectedValueOnce(new Error('permission-denied'));
     configureUsage(session);
     track('tap');
     expect(() => flushUsage()).not.toThrow();
-    await vi.runAllTimersAsync();
+    await vi.advanceTimersByTimeAsync(0);
     expect(warn).toHaveBeenCalledTimes(1);
+
+    // Dentro de la espera no reintenta (no escribe en cada evento mientras falla).
+    append.mockClear();
+    flushUsage();
+    expect(append).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(5 * 60_000);
+    flushUsage();
+    expect(sentEvents().map((e) => e.name)).toEqual(['tap']);
     warn.mockRestore();
+  });
+
+  it('si entra otro usuario, descarta la cola pendiente del anterior', () => {
+    configureUsage(session);
+    track('tap');
+    configureUsage({ ...session, uid: null }); // cierre de sesión
+    configureUsage({ ...session, uid: 'u2' });
+    flushUsage();
+    expect(append).not.toHaveBeenCalled();
   });
 });

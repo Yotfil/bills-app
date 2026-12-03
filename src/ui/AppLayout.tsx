@@ -20,6 +20,9 @@ export function AppLayout() {
 
   return (
     <div className="min-h-dvh bg-slate-50">
+      {/* Registro de uso (analítica propia y descargable): no renderiza nada. Va ANTES del contenido
+          para que sus efectos corran primero y cada pantalla registre eventos ya con su ruta. */}
+      <UsageWatcher />
       {/* Header de marca: visible en toda la app una vez logueado (logo + "Mis Luks"). */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-md items-center justify-center px-4 py-3">
@@ -36,8 +39,6 @@ export function AppLayout() {
       {/* Auto-registro de gastos fijos en su día de cobro (§5.3): corre tras generarse el mes. */}
       <AutoPayWatcher />
       <BudgetAlertWatcher />
-      {/* Registro de uso (analítica propia y descargable): no renderiza nada. */}
-      <UsageWatcher />
 
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-md items-center">

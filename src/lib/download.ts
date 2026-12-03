@@ -6,5 +6,6 @@ export function downloadJson(filename: string, data: unknown): void {
   link.href = url;
   link.download = filename;
   link.click();
-  URL.revokeObjectURL(url);
+  // Se libera después: revocar de inmediato puede cancelar la descarga en algunos navegadores.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

@@ -16,6 +16,8 @@ const FLUSH_AFTER_MS = 30_000;
 // Tope de la cola local: si no se puede subir (sin sesión, reglas sin desplegar), se descartan
 // los eventos más viejos en vez de crecer sin límite en localStorage.
 const MAX_QUEUE = 500;
+// Tras un fallo al subir se espera antes de reintentar, para no escribir en cada evento.
+const RETRY_AFTER_MS = 5 * 60_000;
 
 let config: UsageTrackerConfig = { uid: null, enabled: false, deviceId: '' };
 let screen = '/';
@@ -25,11 +27,15 @@ let lastAt = 0;
 // Eventos ya enviados hoy desde este dispositivo, para respetar MAX_EVENTS_PER_DAY.
 let sentToday = { day: '', count: 0 };
 let warned = false;
+let retryNotBefore = 0;
+// Último usuario al que se atribuyeron eventos: si entra OTRO, la cola pendiente no es suya.
+let lastUid: string | null = null;
 
 function loadQueue(): UsageEvent[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as UsageEvent[]) : [];
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? (parsed as UsageEvent[]) : [];
   } catch {
     return [];
   }
@@ -45,12 +51,14 @@ function saveQueue(): void {
 
 /** Actualiza la sesión del rastreador. Al desactivar, descarta lo que estuviera en cola. */
 export function configureUsage(next: UsageTrackerConfig): void {
+  const otherUser = !!next.uid && !!lastUid && next.uid !== lastUid;
+  if (next.uid) lastUid = next.uid;
   config = next;
-  if (!next.enabled) {
+  if (!next.enabled || otherUser) {
     queue = [];
     saveQueue();
-    return;
   }
+  if (!next.enabled) return;
   if (next.uid && queue.length > 0) flushUsage();
 }
 
@@ -85,7 +93,7 @@ export function flushUsage(): void {
     timer = null;
   }
   const uid = config.uid;
-  if (!config.enabled || !uid || queue.length === 0) return;
+  if (!config.enabled || !uid || queue.length === 0 || Date.now() < retryNotBefore) return;
 
   const batch = queue;
   queue = [];
@@ -99,12 +107,21 @@ export function flushUsage(): void {
       uid,
       { day, deviceId: config.deviceId, appVersion: APP_VERSION },
       allowed,
-    ).catch((err: unknown) => {
-      if (warned) return;
-      warned = true;
-      console.warn('Registro de uso: no se pudo guardar.', err);
-    });
+    ).catch((err: unknown) => requeue(day, allowed, err));
   }
+}
+
+// Un fallo al subir (p.ej. reglas de Firestore aún sin desplegar) no pierde los eventos: vuelven
+// al frente de la cola y se reintenta más tarde. Reintentar es seguro: `at` es único y
+// `arrayUnion` no duplica.
+function requeue(day: string, events: UsageEvent[], err: unknown): void {
+  queue = [...events, ...queue].slice(-MAX_QUEUE);
+  saveQueue();
+  if (sentToday.day === day) sentToday.count = Math.max(0, sentToday.count - events.length);
+  retryNotBefore = Date.now() + RETRY_AFTER_MS;
+  if (warned) return;
+  warned = true;
+  console.warn('Registro de uso: no se pudo guardar; se reintentará.', err);
 }
 
 function takeDailyAllowance(day: string, events: UsageEvent[]): UsageEvent[] {
@@ -125,5 +142,7 @@ export function resetUsageTrackerForTests(): void {
   lastAt = 0;
   sentToday = { day: '', count: 0 };
   warned = false;
+  retryNotBefore = 0;
+  lastUid = null;
   saveQueue();
 }
