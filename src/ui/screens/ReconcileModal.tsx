@@ -171,6 +171,7 @@ function ReconcileForm({ target, onClose }: { target: ReconcileTarget; onClose: 
       )}
 
       <button
+        data-track="reconciliar_confirmar"
         type="submit"
         disabled={busy || !hasValue || !hasChange}
         className="rounded-xl bg-slate-800 py-3 font-medium text-white disabled:opacity-50"
