@@ -124,6 +124,7 @@ function AllocateFixedForm({
       )}
 
       <button
+        data-track="fijo_destinar_confirmar"
         type="submit"
         disabled={busy || !source}
         className="rounded-xl bg-slate-800 py-3 font-medium text-white disabled:opacity-50"

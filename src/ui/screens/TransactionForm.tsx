@@ -127,6 +127,13 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
   const metrics = useCaptureMetrics(existing ? 'edit' : 'new');
   // Error de una comprobación previa del formulario. Al registro va un código fijo, NUNCA el
   // mensaje: algunos mensajes incluyen el nombre de la cuenta.
+  // ¿El concepto lo escribió el dueño? Si queda vacío se guarda el nombre de la categoría (o el del
+  // tipo), y al editar ese texto vuelve prellenado: no cuenta como concepto escrito.
+  const isTypedConcept = (text: string) => {
+    const value = text.trim();
+    if (value === '' || value === defaultConcept(type)) return false;
+    return !spendCategories.some((category) => category.name === value);
+  };
   const failCheck = (message: string) => {
     metrics.failed('form_check');
     setError(message);
@@ -420,7 +427,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
         amountBucket: amountBucket(draft.amount),
         daysAgo: Math.round(msAgo / 86_400_000),
         hormiga: draft.tags.includes('hormiga'),
-        hasConcept: concept.trim().length > 0,
+        hasConcept: isTypedConcept(concept),
         hasNote: note.trim().length > 0,
         foreignCurrency: !!draft.foreignCurrency,
         keptDefaultSource: !!lastSource && refToValue(draft.source) === refToValue(lastSource),
@@ -448,6 +455,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
             <button
               key={t}
               type="button"
+              data-track="captura_tipo"
               onClick={() => setType(t)}
               className={`rounded-full px-4 py-1.5 text-sm whitespace-nowrap ${
                 type === t ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'
@@ -513,6 +521,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
               <button
                 key={cat.id}
                 type="button"
+                data-track="captura_categoria"
                 onClick={() => setCategoryId(cat.id)}
                 className={`flex flex-col items-center gap-0.5 rounded-lg border px-1 py-1.5 text-[10px] ${
                   categoryId === cat.id ? 'border-slate-800 bg-slate-50' : 'border-slate-200'
@@ -766,6 +775,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
       )}
 
       <button
+        data-track="captura_guardar"
         type="submit"
         disabled={busy || boostsExceedIncome}
         className="rounded-xl bg-slate-800 py-3 font-medium text-white disabled:opacity-50"

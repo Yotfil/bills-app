@@ -134,6 +134,7 @@ function PayFixedForm({ fixed, accounts, cards, loans, onConfirm, onClose }: Pay
       )}
 
       <button
+        data-track="fijo_pagar_confirmar"
         type="submit"
         disabled={busy || debtTargetMissing}
         className="rounded-xl bg-slate-800 py-3 font-medium text-white disabled:opacity-50"
