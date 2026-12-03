@@ -180,6 +180,7 @@ function CardReconcileForm({
       )}
 
       <button
+        data-track="reconciliar_confirmar"
         type="submit"
         disabled={busy || !hasValue || !hasChange || noRate}
         className="rounded-xl bg-slate-800 py-3 font-medium text-white disabled:opacity-50"

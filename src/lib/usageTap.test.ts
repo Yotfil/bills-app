@@ -24,6 +24,10 @@ describe('tapId', () => {
     expect(tapId(el('<button><b>Café Juan Valdez</b> $9.500</button>', 'b'))).toBe('btn:?');
   });
 
+  it('distingue el botón de enviar de un formulario aunque no esté marcado', () => {
+    expect(tapId(el('<button type="submit">Guardar</button>', 'button'))).toBe('btn:submit');
+  });
+
   it('ignora toques fuera de elementos interactivos', () => {
     expect(tapId(el('<p>texto</p>', 'p'))).toBeNull();
     expect(tapId(null)).toBeNull();

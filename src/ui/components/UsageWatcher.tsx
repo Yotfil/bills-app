@@ -31,6 +31,8 @@ export function UsageWatcher() {
   }, [uid, enabled, deviceId]);
 
   useEffect(() => {
+    // La pantalla se fija antes: si no, el arranque quedaría atribuido a Inicio aunque se abra otra.
+    setUsageScreen(scrubPath(window.location.pathname));
     track('session_start', {
       installed: window.matchMedia('(display-mode: standalone)').matches,
       width: window.innerWidth,
@@ -54,11 +56,18 @@ export function UsageWatcher() {
       const id = tapId(event.target instanceof Element ? event.target : null);
       if (id) track('tap', { id });
     };
-    // Al ocultarse la app (cambio de app, bloqueo, cierre) se sube lo pendiente.
+    // Al ocultarse la app (cambio de app, bloqueo, cierre) se sube lo pendiente; al volver se
+    // registra cuánto estuvo fuera, para no confundir esa pausa con tiempo de uso.
+    let hiddenAt: number | null = null;
     const onVisibility = () => {
-      if (document.visibilityState !== 'hidden') return;
-      track('app_hidden');
-      flushUsage();
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        track('app_hidden');
+        flushUsage();
+      } else if (hiddenAt !== null) {
+        track('app_visible', { msAway: Date.now() - hiddenAt });
+        hiddenAt = null;
+      }
     };
     // De un error solo se guarda su tipo o código (p.ej. 'TypeError', 'permission-denied'), nunca
     // el mensaje: puede traer datos del usuario.
