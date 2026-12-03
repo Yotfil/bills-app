@@ -9,6 +9,7 @@ export function SegmentedTabs<T extends string>({ tabs, value, onChange }: Segme
         const active = tab.value === value;
         return (
           <button
+            data-track={`tab:${tab.value}`}
             key={tab.value}
             type="button"
             role="tab"

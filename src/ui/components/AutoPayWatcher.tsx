@@ -8,6 +8,7 @@ import { autoPayDueFixeds } from '../../data/autoPayService';
 import { isAutoPayDue } from '../../domain/autoPay';
 import { currentMonthKey } from '../../lib/date';
 import type { CreditCard, Loan } from '../../domain/types';
+import { track } from '../../data/usageTracker';
 
 // Auto-registro de gastos fijos en su día de cobro (CLAUDE.md §5.3). Sin servidor: corre al ABRIR la
 // app. Al cargar el mes en curso, registra los fijos cuyo día ya llegó (`isAutoPayDue`). Idempotente:
@@ -32,7 +33,10 @@ export function AutoPayWatcher() {
     );
     if (due.length === 0) return;
     due.forEach((f) => attempted.current.add(f.id));
-    void autoPayDueFixeds(uid, due, todayDay, cards, loans, daysInMonth);
+    // Registro de uso: deja rastro de cada auto-pago (sirve para detectar pagos duplicados).
+    void autoPayDueFixeds(uid, due, todayDay, cards, loans, daysInMonth).then((count) => {
+      if (count > 0) track('auto_pay', { count });
+    });
   }, [uid, loading, cardsLoading, loansLoading, fijos, cards, loans]);
 
   return null;

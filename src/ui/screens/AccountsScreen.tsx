@@ -117,6 +117,7 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
       <header className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-slate-800">{title}</h1>
         <button
+          data-track="cuenta_nueva"
           type="button"
           onClick={() => setCreating(true)}
           className="rounded-lg bg-slate-800 px-3 py-2 text-sm font-medium text-white"
@@ -144,6 +145,7 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <button
+                    data-track="cuenta_movimientos"
                     type="button"
                     onClick={() => navigate(`/mas/cuentas/${account.id}/movimientos`)}
                     className="block max-w-full truncate text-left font-semibold text-slate-800 hover:underline"
@@ -188,6 +190,7 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
                   {reserved > 0 ? (
                     <dd>
                       <button
+                        data-track="cuenta_reservado"
                         type="button"
                         onClick={() => setReservedFor(account)}
                         className="text-sm font-medium text-amber-600 underline"
@@ -215,6 +218,7 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
               </dl>
 
               <button
+                data-track="cuenta_movimientos"
                 type="button"
                 onClick={() => navigate(`/mas/cuentas/${account.id}/movimientos`)}
                 className="mt-3 flex w-full items-center justify-center gap-1 rounded-lg border border-slate-200 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useSessionStore } from '../../store/sessionStore';
 import { recalculateBalances } from '../../data/transactionService';
 import type { RecalculationCorrections } from '../../data/transactionService';
+import { track } from '../../data/usageTracker';
 
 // Botón de mantenimiento (CLAUDE.md §9.3): reconstruye TODAS las cachés de saldo (cuentas,
 // tarjetas, créditos) desde su semilla + los movimientos y corrige las que hayan divergido.
@@ -28,6 +29,8 @@ export function RecalculateBalancesButton() {
     setState({ kind: 'running' });
     try {
       const corrections = await recalculateBalances(uid);
+      // Registro de uso: cuántas cachés estaban desfasadas (señal de salud de los saldos).
+      track('recalculate', { corrections: countCorrections(corrections) });
       setState({ kind: 'done', corrections });
     } catch (err) {
       setState({ kind: 'error', message: err instanceof Error ? err.message : 'Error desconocido' });
@@ -43,6 +46,7 @@ export function RecalculateBalancesButton() {
       </p>
 
       <button
+        data-track="recalcular_saldos"
         type="button"
         onClick={() => void handleRecalculate()}
         disabled={!uid || state.kind === 'running'}

@@ -93,6 +93,7 @@ export function TransactionList({
               return (
                 <li key={txn.id}>
                   <button
+                    data-track="movimiento_abrir"
                     type="button"
                     onClick={() => onSelect(txn)}
                     className="flex w-full items-center gap-3 border-b border-slate-100 px-3 py-3 text-left last:border-0"

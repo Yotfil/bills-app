@@ -32,6 +32,7 @@ export function FijosScreen() {
           {/* Punto de entrada al modal cuando el banner está cerrado: icono con contador. */}
           {f.hasSyncChanges && f.dismissed && (
             <button
+              data-track="fijos_sincronizar"
               type="button"
               onClick={() => f.setSyncOpen(true)}
               aria-label={`Actualizar fijos del mes (${f.syncCount} cambios)`}
@@ -71,6 +72,7 @@ export function FijosScreen() {
       {/* Vaciar el mes: deja "Generar" como un mes nuevo (borra todos los fijos del mes). */}
       {f.fijos.length > 0 && (
         <button
+          data-track="fijos_vaciar_mes"
           type="button"
           onClick={() => void f.handleClearMonth()}
           className="self-end text-xs text-slate-400 underline"

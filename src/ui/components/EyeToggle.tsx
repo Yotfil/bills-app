@@ -8,6 +8,7 @@ export function EyeToggle({ shown, onToggle, label = 'saldo', iconClassName }: E
 
   return (
     <button
+      data-track={`ojo:${label}`}
       type="button"
       onClick={onToggle}
       aria-label={shown ? `Ocultar ${label}` : `Mostrar ${label}`}

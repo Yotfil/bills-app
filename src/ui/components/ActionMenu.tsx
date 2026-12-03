@@ -29,6 +29,7 @@ export function ActionMenu({ items, ariaLabel = 'Acciones' }: ActionMenuProps) {
   return (
     <div ref={containerRef} className="relative">
       <button
+        data-track="menu_abrir"
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label={ariaLabel}
@@ -46,6 +47,7 @@ export function ActionMenu({ items, ariaLabel = 'Acciones' }: ActionMenuProps) {
         >
           {items.map((item) => (
             <button
+              data-track={`menu:${item.label}`}
               key={item.label}
               type="button"
               role="menuitem"

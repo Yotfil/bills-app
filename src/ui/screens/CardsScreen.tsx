@@ -79,6 +79,7 @@ export function CardsScreen() {
       <header className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-slate-800">Tarjetas</h1>
         <button
+          data-track="tarjeta_nueva"
           type="button"
           onClick={() => setCreating(true)}
           className="rounded-lg bg-slate-800 px-3 py-2 text-sm font-medium text-white"
@@ -182,6 +183,7 @@ export function CardsScreen() {
                   </div>
                   {cuotaPaid ? (
                     <button
+                      data-track="cuota_deshacer"
                       type="button"
                       onClick={() => handleUndoCuota(card)}
                       className="mt-2 w-full rounded-lg border border-slate-300 py-2 text-sm font-medium text-slate-600"
@@ -190,6 +192,7 @@ export function CardsScreen() {
                     </button>
                   ) : (
                     <button
+                      data-track="cuota_pagar"
                       type="button"
                       onClick={() => handlePayCuota(card)}
                       className="mt-2 w-full rounded-lg bg-slate-800 py-2 text-sm font-medium text-white"

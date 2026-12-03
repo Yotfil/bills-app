@@ -6,6 +6,7 @@ import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { formatCop } from '../../../lib/currency';
 import { refToValue, valueToRef } from '../../../lib/entityRef';
 import type { PayFixedModalProps } from './PayFixedModalProps';
+import { track } from '../../../data/usageTracker';
 
 // Confirmación de pago de un fijo (CLAUDE.md §5.3): monto prellenado pero EDITABLE (se guarda
 // el real), medio de pago cambiable. Si es abono a deuda, va a la tarjeta destino del fijo.
@@ -85,7 +86,13 @@ function PayFixedForm({ fixed, accounts, cards, loans, onConfirm, onClose }: Pay
         debtTarget,
       });
     });
-    if (ok) onClose();
+    if (!ok) return;
+    // Registro de uso: ¿el valor real difirió del presupuestado? (define si conviene pagar en lote).
+    track('fijo_pay', {
+      amountChanged: Math.round(Number(amount) || 0) !== fixed.budgetedAmount,
+      debtPayment: isDebtPayment,
+    });
+    onClose();
   }
 
   return (

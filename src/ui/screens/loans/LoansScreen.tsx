@@ -112,6 +112,7 @@ export function LoansScreen() {
       <header className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-slate-800">Créditos</h1>
         <button
+          data-track="credito_nuevo"
           type="button"
           onClick={() => setCreating(true)}
           className="rounded-lg bg-slate-800 px-3 py-2 text-sm font-medium text-white"
