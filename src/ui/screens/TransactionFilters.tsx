@@ -108,7 +108,7 @@ export function TransactionFilters({
               onChange={(e) => onChange({ ...filter, hormigaOnly: e.target.checked })}
               className="h-5 w-5 accent-slate-800"
             />
-            Solo gastos hormiga 🐜
+            Solo antojos 🐜
           </label>
           <div className="flex gap-3">
             <label className="flex flex-1 flex-col gap-1">
