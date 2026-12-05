@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { EditTransactionModal } from './EditTransactionModal';
 import { useSessionStore } from '../../store/sessionStore';
-import { deleteTransaction } from '../../data/transactionService';
+import { useToastStore } from '../../store/toastStore';
+import { queueTransactionDelete } from '../../data/transactionService';
 import { track } from '../../data/usageTracker';
 import { makeTransaction } from '../testing/makeTransaction';
 
@@ -14,7 +15,11 @@ vi.mock('./TransactionForm', () => ({
     </button>
   ),
 }));
-vi.mock('../../data/transactionService', () => ({ deleteTransaction: vi.fn(async () => {}) }));
+vi.mock('../../data/transactionService', () => ({
+  queueTransaction: vi.fn(),
+  queueTransactionEdit: vi.fn(),
+  queueTransactionDelete: vi.fn(async () => ({ synced: Promise.resolve() })),
+}));
 vi.mock('../../data/usageTracker', () => ({ track: vi.fn() }));
 
 const txn = makeTransaction({ id: 't1', concept: 'Café' });
@@ -22,6 +27,7 @@ const txn = makeTransaction({ id: 't1', concept: 'Café' });
 beforeEach(() => {
   vi.clearAllMocks();
   useSessionStore.setState({ user: { uid: 'u1', email: null, displayName: null } });
+  useToastStore.setState({ toast: null, error: null });
 });
 
 describe('EditTransactionModal', () => {
@@ -37,14 +43,26 @@ describe('EditTransactionModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('eliminar pide confirmación, borra, lo registra y cierra', async () => {
+  it('eliminar pide confirmación, borra sin esperar al servidor, lo registra y cierra', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const onClose = vi.fn();
     render(<EditTransactionModal transaction={txn} onClose={onClose} />);
     fireEvent.click(screen.getByRole('button', { name: 'Eliminar movimiento' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(deleteTransaction).toHaveBeenCalledWith('u1', 't1');
+    expect(queueTransactionDelete).toHaveBeenCalledWith('u1', 't1');
     expect(track).toHaveBeenCalledWith('txn_delete', { type: 'expense' });
+    expect(useToastStore.getState().toast?.text).toBe('Movimiento eliminado');
+  });
+
+  it('si no se pudo eliminar, lo dice y el modal sigue abierto', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(queueTransactionDelete).mockRejectedValueOnce(new Error('sin permiso'));
+    const onClose = vi.fn();
+    render(<EditTransactionModal transaction={txn} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar movimiento' }));
+    await waitFor(() => expect(useToastStore.getState().error).not.toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalledWith('txn_delete', expect.anything());
   });
 
   it('si no confirma, no borra nada', () => {
@@ -52,7 +70,7 @@ describe('EditTransactionModal', () => {
     const onClose = vi.fn();
     render(<EditTransactionModal transaction={txn} onClose={onClose} />);
     fireEvent.click(screen.getByRole('button', { name: 'Eliminar movimiento' }));
-    expect(deleteTransaction).not.toHaveBeenCalled();
+    expect(queueTransactionDelete).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
 });

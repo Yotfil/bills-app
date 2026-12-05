@@ -18,7 +18,7 @@ const withSurface = (surface: Surface) => (surface ? { surface } : {});
  * dispositivo al instante, se confirma con un aviso y, si es nuevo, con "Deshacer". La
  * sincronización sigue sola; si el servidor la rechaza, se avisa con un aviso de error.
  *
- * Las promesas de `saveNew`/`saveEdit` resuelven cuando el movimiento ya está en el dispositivo, y
+ * Las promesas de `saveNew`/`saveEdit`/`saveDelete` resuelven cuando el movimiento ya está en el dispositivo, y
  * rechazan si no se pudo ni siquiera aplicar (p.ej. un movimiento inválido): el formulario lo
  * muestra como error y no se cierra.
  */
@@ -26,7 +26,11 @@ export function useQueuedTransactionSave() {
   const show = useToastStore((s) => s.show);
 
   /** Avisa si el servidor rechaza algo que ya se mostró como guardado. Nunca queda sin manejar. */
-  function watchSync(synced: Promise<void>, mode: 'new' | 'edit' | 'undo', surface?: Surface) {
+  function watchSync(
+    synced: Promise<void>,
+    mode: 'new' | 'edit' | 'undo' | 'delete',
+    surface?: Surface,
+  ) {
     synced.catch((err: unknown) => {
       track('capture_error', { mode, ...withSurface(surface), code: 'sync_failed' });
       show(`No se pudo guardar en el servidor: ${describeError(err)}`, { tone: 'error' });
@@ -76,5 +80,15 @@ export function useQueuedTransactionSave() {
     show('Cambios guardados');
   }
 
-  return { saveNew, saveEdit };
+  /**
+   * Elimina un movimiento. Resuelve cuando ya se aplicó en el dispositivo (sus saldos se revierten al
+   * instante); si el servidor luego lo rechaza, avisa. Rechaza si ni siquiera se pudo aplicar.
+   */
+  async function saveDelete(uid: string, id: string): Promise<void> {
+    const { synced } = await queueTransactionDelete(uid, id);
+    watchSync(synced, 'delete');
+    show('Movimiento eliminado');
+  }
+
+  return { saveNew, saveEdit, saveDelete };
 }

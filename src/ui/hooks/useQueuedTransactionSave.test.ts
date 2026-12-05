@@ -54,4 +54,17 @@ describe('useQueuedTransactionSave', () => {
       }),
     );
   });
+
+  it('eliminar no espera al servidor: avisa al instante y, si el servidor lo rechaza, lo registra', async () => {
+    vi.mocked(queueTransactionDelete).mockResolvedValueOnce({
+      synced: Promise.reject(new Error('permiso')),
+    });
+    const { result } = renderHook(() => useQueuedTransactionSave());
+    await act(() => result.current.saveDelete('u1', 'txn-9'));
+    expect(queueTransactionDelete).toHaveBeenCalledWith('u1', 'txn-9');
+    expect(useToastStore.getState().toast?.text).toBe('Movimiento eliminado');
+    await vi.waitFor(() =>
+      expect(track).toHaveBeenCalledWith('capture_error', { mode: 'delete', code: 'sync_failed' }),
+    );
+  });
 });
