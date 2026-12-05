@@ -45,10 +45,12 @@ import type { TransactionDraft } from '../domain/types';
 import type { RecalculationCorrections } from './RecalculationCorrections';
 import type { QueuedTransaction } from './QueuedTransaction';
 import type { QueuedWrite } from './QueuedWrite';
+import type { QueuedEdit } from './QueuedEdit';
 
 export type { RecalculationCorrections } from './RecalculationCorrections';
 export type { QueuedTransaction } from './QueuedTransaction';
 export type { QueuedWrite } from './QueuedWrite';
+export type { QueuedEdit } from './QueuedEdit';
 
 function requireDb() {
   if (!db) throw new Error('Firestore no está configurado. Define las claves en .env.local.');
@@ -219,12 +221,13 @@ export async function createTransaction(uid: string, draft: TransactionDraft): P
  * Edita un movimiento: revierte su efecto anterior y aplica el nuevo (§9.3), recalculando los saldos
  * afectados. Lee el movimiento viejo con `getDoc` (offline cae a la caché local) y escribe en batch
  * SIN esperar al servidor (ver `queueTransaction`); `synced` resuelve con su confirmación.
+ * `touchesBudgets` avisa si hay aumentos de presupuesto que se ajustan tras confirmar.
  */
 export async function queueTransactionEdit(
   uid: string,
   id: string,
   newDraft: TransactionDraft,
-): Promise<QueuedWrite> {
+): Promise<QueuedEdit> {
   assertValidTransaction(newDraft);
   const ref = doc(transactionsCol(uid), id);
 
@@ -266,7 +269,8 @@ export async function queueTransactionEdit(
     await applyBudgetBoosts(uid, oldBoosts, -1);
     await applyBudgetBoosts(uid, newDraft.budgetBoosts, 1);
   });
-  return { synced };
+  const touchesBudgets = (oldBoosts?.length ?? 0) > 0 || (newDraft.budgetBoosts?.length ?? 0) > 0;
+  return { synced, touchesBudgets };
 }
 
 /** Edita un movimiento y ESPERA a que el servidor lo confirme (sin red: hasta reconectar). */

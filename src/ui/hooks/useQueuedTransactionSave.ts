@@ -56,10 +56,9 @@ export function useQueuedTransactionSave() {
 
   /** Edita un movimiento existente. */
   async function saveEdit(uid: string, id: string, draft: TransactionDraft): Promise<void> {
-    const { synced } = await queueTransactionEdit(uid, id, draft);
-    // Editar un ingreso puede revertir y reaplicar aumentos de presupuesto: mismo motivo que en
-    // `saveNew` (aunque el ingreso nuevo no traiga aumentos, el viejo pudo tenerlos).
-    if (draft.type === 'income') await synced;
+    const { synced, touchesBudgets } = await queueTransactionEdit(uid, id, draft);
+    // Si el movimiento viejo o el nuevo traen aumentos de presupuesto: mismo motivo que en `saveNew`.
+    if (touchesBudgets) await synced;
     else watchSync(synced, 'edit');
     show('Cambios guardados');
   }
