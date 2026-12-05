@@ -5,6 +5,7 @@ import { BudgetAlertWatcher } from './components/BudgetAlertWatcher';
 import { MonthlyRolloverWatcher } from './components/MonthlyRolloverWatcher';
 import { AutoPayWatcher } from './components/AutoPayWatcher';
 import { UsageWatcher } from './components/UsageWatcher';
+import { Toast } from './components/Toast';
 
 // Esqueleto de la app autenticada: contenido + barra inferior con 5 destinos (CLAUDE.md §8).
 // Las pantallas de cada destino se van completando en sus pasos del plan. El botón central
@@ -39,6 +40,8 @@ export function AppLayout() {
       {/* Auto-registro de gastos fijos en su día de cobro (§5.3): corre tras generarse el mes. */}
       <AutoPayWatcher />
       <BudgetAlertWatcher />
+      {/* Aviso breve global (p.ej. "Guardado" con "Deshacer" tras anotar). */}
+      <Toast />
 
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-md items-center">
