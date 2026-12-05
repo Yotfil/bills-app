@@ -11,6 +11,8 @@ import { rankCategoriesByUse } from '../../../domain/categoryRanking';
 import { buildEntryRefLists } from '../../../domain/entryRefOptions';
 import { ENTRY_TYPE_LABELS } from '../../../domain/transactionDraft';
 import { spendingLeft } from '../../../domain/spendingPlan';
+import { latestEntries } from '../../../domain/recentEntries';
+import { buildEntityNameLookup } from '../../../lib/entityRef';
 import {
   captureMoment,
   daysInMonthOf,
@@ -33,10 +35,12 @@ const DAY_MS = 86_400_000;
 const RANKING_WINDOW_DAYS = 90;
 // "Tus frecuentes" son los vigentes: un concepto que no se usa hace dos meses deja de ofrecerse.
 const FREQUENT_WINDOW_DAYS = 60;
+// "Lo último que anotaste": los últimos 5, como en la maqueta.
+const LATEST_COUNT = 5;
 
 /**
  * Datos de la pantalla Anotar (§16.1): medios, categorías por uso y memoria de conceptos para el
- * formulario, y el contexto que lo rodea ("te queda para gastar").
+ * formulario, y el contexto que lo rodea ("te queda para gastar", lo último que se anotó).
  */
 export function useAnotarData(): AnotarData {
   const accounts = useUserCollection<Account>(subscribeAccounts);
@@ -89,5 +93,16 @@ export function useAnotarData(): AnotarData {
     frequents: frequentConcepts(memory, { sinceMillis: now - FREQUENT_WINDOW_DAYS * DAY_MS }),
     noAccounts: !accounts.loading && lists.accounts.length === 0,
     spending,
+    // Manda la hora en que se anotó (`createdAt`); null = el servidor aún no lo confirma.
+    latest: latestEntries(transactions, {
+      limit: LATEST_COUNT,
+      capturedAt: (t) => (t.createdAt ? t.createdAt.toMillis() : null),
+    }),
+    allCategories: categories,
+    nameOf: buildEntityNameLookup({
+      accounts: accounts.items,
+      cards: cards.items,
+      loans: loans.items,
+    }),
   };
 }

@@ -1,20 +1,25 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useSessionStore } from '../../../store/sessionStore';
 import { useQueuedTransactionSave } from '../../hooks/useQueuedTransactionSave';
 import { DEFAULT_ANTOJO_MAX } from '../../../domain/antojo';
 import { QuickEntryForm } from './QuickEntryForm';
 import { SpendingLeftCard } from './SpendingLeftCard';
+import { RecentEntries } from './RecentEntries';
+import { EditTransactionModal } from '../EditTransactionModal';
 import { useAnotarData } from './useAnotarData';
-import type { TransactionDraft } from '../../../domain/types';
+import type { Transaction, TransactionDraft } from '../../../domain/types';
 
 // Pantalla inicial (CLAUDE.md §16.1): la app abre en Anotar. Arriba, cuánto queda para gastar este
-// mes; en el centro, el formulario corto. Guardar no navega: el aviso confirma con "Deshacer" y el
-// formulario queda listo para el siguiente.
+// mes; en el centro, el formulario corto; abajo, lo último que se anotó (se corrige sin salir de
+// aquí). Guardar no navega: el aviso confirma con "Deshacer" y el formulario queda listo para el
+// siguiente.
 export function AnotarScreen() {
   const uid = useSessionStore((s) => s.user?.uid);
   const navigate = useNavigate();
   const { saveNew } = useQueuedTransactionSave();
   const data = useAnotarData();
+  const [editing, setEditing] = useState<Transaction | null>(null);
 
   async function save(draft: TransactionDraft, label: string) {
     if (!uid) throw new Error('Sin sesión');
@@ -43,6 +48,13 @@ export function AnotarScreen() {
         onSave={save}
         onMoreOptions={(prefill) => navigate('/agregar', { state: { prefill } })}
       />
+      <RecentEntries
+        transactions={data.latest}
+        categories={data.allCategories}
+        nameOf={data.nameOf}
+        onSelect={setEditing}
+      />
+      <EditTransactionModal transaction={editing} onClose={() => setEditing(null)} />
     </div>
   );
 }
