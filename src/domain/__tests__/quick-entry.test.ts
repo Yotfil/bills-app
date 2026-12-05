@@ -145,6 +145,20 @@ describe('quickEntryReducer', () => {
     expect(state.source).toEqual(nequi);
   });
 
+  it('un recuerdo no pisa el monto que el dueño ya escribió', () => {
+    // Orden de la pantalla: monto y luego concepto. Escribir 12.000, luego "caf" y tocar la
+    // sugerencia "Café" no debe cambiar el monto por el de la última vez.
+    const state = run(
+      base,
+      { kind: 'amount', amount: '12000' },
+      { kind: 'concept', concept: 'caf', remembered: null },
+      { kind: 'pick', fill: cafeFill },
+    );
+    expect(state.amount).toBe('12000');
+    expect(state.concept).toBe('Café');
+    expect(state.categoryId).toBe('cat-comidas');
+  });
+
   it('elegir medios, fecha y antojo', () => {
     const state = run(
       base,

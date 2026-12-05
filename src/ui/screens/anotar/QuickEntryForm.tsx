@@ -18,6 +18,7 @@ import {
   quickEntryBlocker,
   quickEntryReducer,
   withUsableRefs,
+  type QuickEntryAction,
   type QuickEntryType,
 } from '../../../domain/quickEntry';
 import { buildManualTransactionDraft, ENTRY_TYPE_LABELS } from '../../../domain/transactionDraft';
@@ -57,15 +58,20 @@ export function QuickEntryForm({
 }: QuickEntryFormProps) {
   const refsByType = useEntryPrefsStore((s) => s.refsByType);
   const remember = useEntryPrefsStore((s) => s.remember);
-  const [state, dispatch] = useReducer(
+  const [state, dispatchState] = useReducer(
     quickEntryReducer,
     refsByType.expense ?? null,
     initialQuickEntry,
   );
+  const [error, setError] = useState<string | null>(null);
+  // Cualquier cambio del dueño borra el error anterior: ya no aplica y taparía la ayuda real.
+  function dispatch(action: QuickEntryAction) {
+    setError(null);
+    dispatchState(action);
+  }
   // Registro de uso: con el formulario siempre a la vista, cada captura empieza en el primer toque.
   const metrics = useCaptureMetrics('new', { surface: 'anotar' });
   const [pick, setPick] = useState<'frequent' | 'suggestion' | 'none'>('none');
-  const [error, setError] = useState<string | null>(null);
   // Guardar es casi instantáneo, pero un doble toque no debe anotar dos veces.
   const saving = useRef(false);
   const amountRef = useRef<HTMLInputElement>(null);

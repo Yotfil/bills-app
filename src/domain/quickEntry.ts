@@ -5,7 +5,8 @@
 // Reglas de la captura que aprende sin IA:
 // - Escribir un concepto conocido llena la CATEGORÍA (no el monto ni el medio), salvo que el dueño ya
 //   la haya elegido a mano.
-// - Tocar un frecuente o una sugerencia llena todo, pero NO guarda: los montos no son fijos.
+// - Tocar un frecuente o una sugerencia llena todo, pero NO guarda: los montos no son fijos. Un monto
+//   que el dueño ya escribió se respeta (el recuerdo solo llena el monto vacío).
 // - El antojo se sugiere solo hasta que el dueño lo toca.
 // - Al guardar, el formulario queda listo para el siguiente con el mismo tipo, medios y fecha.
 import { suggestAntojo } from './antojo';
@@ -82,13 +83,18 @@ export function quickEntryReducer(
     }
     case 'pick':
       // Lo que ya no sirve del recuerdo (monto en divisa, medio que no se ofrece) no borra lo que había.
+      // El monto ya escrito manda: en pantalla se escribe antes que el concepto, y tocar la sugerencia
+      // no debe cambiarlo en silencio por el de la última vez.
       return {
         ...state,
         concept: action.fill.concept,
         categoryId: action.fill.categoryId,
         categoryTouched: false,
         source: action.fill.source ?? state.source,
-        amount: action.fill.amount !== null ? String(action.fill.amount) : state.amount,
+        amount:
+          state.amount === '' && action.fill.amount !== null
+            ? String(action.fill.amount)
+            : state.amount,
         antojoChoice: action.fill.hormiga,
       };
     case 'category':

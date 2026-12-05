@@ -220,6 +220,17 @@ describe('QuickEntryForm', () => {
     expect(amountInput()).toHaveValue('28.000');
   });
 
+  it('el error se borra en cuanto el dueño cambia algo', async () => {
+    renderForm({ onSave: vi.fn().mockRejectedValue(new Error('sin espacio')) });
+    fireEvent.change(amountInput(), { target: { value: '28000' } });
+    fireEvent.click(screen.getByRole('button', { name: /Comidas/ }));
+    fireEvent.click(saveButton());
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ayer' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText(/Anotando en ayer/)).toBeInTheDocument();
+  });
+
   it('pasar a "Más opciones" se mide como traspaso, no como abandono', () => {
     vi.mocked(track).mockClear();
     const { onMoreOptions } = renderForm();
