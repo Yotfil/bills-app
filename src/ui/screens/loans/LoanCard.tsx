@@ -12,6 +12,7 @@ export function LoanCard({
   linked,
   cuotaPaid,
   cuotaBusy = false,
+  cuotaError = null,
   monthLabel,
   onPay,
   onUndoCuota,
@@ -107,6 +108,11 @@ export function LoanCard({
         >
           Pagar cuota
         </button>
+      )}
+      {cuotaError && (
+        <p role="alert" className="mt-2 text-sm text-red-600">
+          No se pudo actualizar la cuota: {cuotaError}
+        </p>
       )}
     </li>
   );

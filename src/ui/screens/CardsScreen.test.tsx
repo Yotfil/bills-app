@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { CardsScreen } from './CardsScreen';
 import { useSessionStore } from '../../store/sessionStore';
@@ -91,8 +91,11 @@ describe('CardsScreen — cuota ligada', () => {
     data.payLinkedCuota.mockReturnValue(new Promise(() => {})); // el pago sigue en curso
     renderScreen();
     const button = screen.getByRole('button', { name: 'Pagar cuota' });
-    fireEvent.click(button);
-    fireEvent.click(button);
+    // Los dos toques en el mismo turno, antes del re-render que deshabilita el botón.
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
     expect(data.payLinkedCuota).toHaveBeenCalledTimes(1);
     expect(data.payLinkedCuota).toHaveBeenCalledWith(
       'u1',
@@ -106,16 +109,48 @@ describe('CardsScreen — cuota ligada', () => {
     data.revertFixedPayment.mockReturnValue(new Promise(() => {}));
     renderScreen();
     const button = screen.getByRole('button', { name: 'Deshacer pago de la cuota' });
-    fireEvent.click(button);
-    fireEvent.click(button);
+    // Los dos toques en el mismo turno, antes del re-render que deshabilita el botón.
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
     expect(data.revertFixedPayment).toHaveBeenCalledTimes(1);
   });
 
-  it('si deshacer falla, el error se muestra', async () => {
+  it('si deshacer falla, el error se muestra en esa tarjeta', async () => {
     monthly = [cuota('paid')];
     data.revertFixedPayment.mockRejectedValue(new Error('sin red'));
     renderScreen();
     fireEvent.click(screen.getByRole('button', { name: 'Deshacer pago de la cuota' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('sin red');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('sin red');
+    expect(alert.closest('li')).toHaveTextContent('Davivienda');
+  });
+
+  // Sin conexión un pago queda en curso hasta que vuelve la red: no debe bloquear a las demás.
+  it('mientras una cuota se paga, la de otra tarjeta sigue disponible', () => {
+    const nu = makeCard({ id: 'tc-nu', name: 'Nu', sortOrder: 1 });
+    const tplNu = makeTemplate({
+      id: 'tpl-nu',
+      payKind: 'debt_payment',
+      debtTargetId: 'tc-nu',
+      budgetedAmount: 500_000,
+    });
+    collections.subscribeCards = { items: [card, nu], loading: false };
+    collections.subscribeFixedTemplates = { items: [template, tplNu], loading: false };
+    monthly = [cuota('pending')];
+    data.payLinkedCuota.mockReturnValue(new Promise(() => {}));
+    renderScreen();
+    const [davivienda, tarjetaNu] = screen.getAllByRole('button', { name: 'Pagar cuota' });
+    fireEvent.click(davivienda!);
+    expect(davivienda).toBeDisabled();
+    expect(tarjetaNu).toBeEnabled();
+    fireEvent.click(tarjetaNu!);
+    expect(data.payLinkedCuota).toHaveBeenCalledTimes(2);
+    expect(data.payLinkedCuota).toHaveBeenLastCalledWith(
+      'u1',
+      { kind: 'card', id: 'tc-nu' },
+      MONTH,
+    );
   });
 });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { PayLoanModal } from './PayLoanModal';
 import { useSessionStore } from '../../../store/sessionStore';
 import { makeAccount, makeLoan } from '../../../domain/__tests__/fixtures';
@@ -34,8 +34,11 @@ describe('PayLoanModal', () => {
   it('dos toques en "Confirmar abono" crean un solo abono', () => {
     data.createTransaction.mockReturnValue(new Promise(() => {})); // sigue guardando
     const { submit } = renderModal();
-    fireEvent.click(submit);
-    fireEvent.click(submit);
+    // Los dos toques en el mismo turno, antes del re-render que deshabilita el botón.
+    act(() => {
+      fireEvent.click(submit);
+      fireEvent.click(submit);
+    });
     expect(data.createTransaction).toHaveBeenCalledTimes(1);
   });
 

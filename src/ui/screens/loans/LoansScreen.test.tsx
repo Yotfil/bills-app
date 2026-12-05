@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { LoansScreen } from './LoansScreen';
 import { useSessionStore } from '../../../store/sessionStore';
@@ -93,8 +93,11 @@ describe('LoansScreen — cuota ligada', () => {
     data.payLinkedCuota.mockReturnValue(new Promise(() => {})); // el pago sigue en curso
     renderScreen();
     const button = screen.getByRole('button', { name: 'Pagar cuota' });
-    fireEvent.click(button);
-    fireEvent.click(button);
+    // Los dos toques en el mismo turno, antes del re-render que deshabilita el botón.
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
     expect(data.payLinkedCuota).toHaveBeenCalledTimes(1);
     expect(data.payLinkedCuota).toHaveBeenCalledWith(
       'u1',
@@ -108,16 +111,37 @@ describe('LoansScreen — cuota ligada', () => {
     data.revertFixedPayment.mockReturnValue(new Promise(() => {}));
     renderScreen();
     const button = screen.getByRole('button', { name: 'Deshacer pago de la cuota' });
-    fireEvent.click(button);
-    fireEvent.click(button);
+    // Los dos toques en el mismo turno, antes del re-render que deshabilita el botón.
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
     expect(data.revertFixedPayment).toHaveBeenCalledTimes(1);
   });
 
-  it('si el pago falla, el error se muestra', async () => {
+  it('si el pago falla, el error se muestra en ese crédito', async () => {
     monthly = [cuota('pending')];
     data.payLinkedCuota.mockRejectedValue(new Error('sin red'));
     renderScreen();
     fireEvent.click(screen.getByRole('button', { name: 'Pagar cuota' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('sin red');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('sin red');
+    expect(alert.closest('li')).toHaveTextContent('Carro');
+  });
+
+  // Sin conexión un pago queda en curso hasta que vuelve la red: no debe bloquear a los demás.
+  it('mientras una cuota se paga, otro crédito sigue disponible (también el que abre el modal)', () => {
+    const otro = makeLoan({ id: 'loan-villas', name: 'AV Villas', monthlyPayment: 1_400_000 });
+    collections.subscribeLoans = { items: [loan, otro], loading: false };
+    monthly = [cuota('pending')];
+    data.payLinkedCuota.mockReturnValue(new Promise(() => {}));
+    renderScreen();
+    const [carro, villas] = screen.getAllByRole('button', { name: 'Pagar cuota' });
+    fireEvent.click(carro!);
+    expect(carro).toBeDisabled();
+    expect(villas).toBeEnabled();
+    // AV Villas no tiene cuota ligada: su "Pagar cuota" abre el modal de abono.
+    fireEvent.click(villas!);
+    expect(screen.getByText('Abonar a: AV Villas')).toBeInTheDocument();
   });
 });
