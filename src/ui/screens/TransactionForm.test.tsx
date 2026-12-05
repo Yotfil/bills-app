@@ -534,4 +534,50 @@ describe('TransactionForm', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(onDone).not.toHaveBeenCalled();
   });
+
+  describe('desde "Más opciones" de Anotar (prefill)', () => {
+    const prefill = {
+      type: 'expense' as const,
+      amount: '9000',
+      concept: 'Café de la tarde',
+      categoryId: 'cat-1',
+      source: { kind: 'account' as const, id: 'acc-1' },
+      destination: null,
+      date: '2026-12-03',
+      hormiga: true,
+    };
+
+    it('arranca con lo que ya se había escrito y lo guarda', async () => {
+      render(<TransactionForm prefill={prefill} onDone={vi.fn()} />);
+      expect(screen.getByPlaceholderText('0')).toHaveValue('9.000');
+      expect(screen.getByRole('combobox')).toHaveValue('account:acc-1');
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      await vi.waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+      const draft = mockedCreate.mock.calls[0]![1] as TransactionDraft;
+      expect(draft).toMatchObject({
+        type: 'expense',
+        amount: 9_000,
+        concept: 'Café de la tarde',
+        categoryId: 'cat-1',
+        source: { kind: 'account', id: 'acc-1' },
+        tags: ['hormiga'],
+      });
+      expect(draft.date.toDate().getDate()).toBe(3);
+    });
+
+    it('un medio que Anotar no ofrecía (cuenta en divisa) se propone desde lo recordado', () => {
+      useEntryPrefsStore.setState({
+        refsByType: { income: { source: null, destination: { kind: 'account', id: 'acc-usd' } } },
+      });
+      render(
+        <TransactionForm
+          prefill={{ ...prefill, type: 'income', categoryId: null, source: null, hormiga: false }}
+          onDone={vi.fn()}
+        />,
+      );
+      expect(screen.getByRole('combobox')).toHaveValue('account:acc-usd');
+      expect(screen.getByText('Monto (USD)')).toBeInTheDocument();
+    });
+  });
 });

@@ -1,10 +1,14 @@
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { TransactionForm } from './TransactionForm';
+import type { TransactionFormPrefill } from './TransactionFormPrefill';
 
-// Pantalla de captura (CLAUDE.md §5.4). Abre el formulario en modo gasto; al guardar, lleva
-// al Registro para ver el movimiento reflejado.
+// Formulario completo de captura (CLAUDE.md §5.4). Se llega desde "Más opciones" de Anotar (§16.1)
+// para lo que el formulario corto no cubre: divisa, nota, otra fecha, aumentos de presupuesto. Trae lo
+// que ya se había escrito y, al guardar, vuelve a Anotar.
 export function AddTransactionScreen() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const prefill = (location.state as { prefill?: TransactionFormPrefill } | null)?.prefill;
   return (
     <div className="mx-auto flex max-w-md flex-col gap-4 p-4 pb-24">
       <header className="flex items-center justify-between">
@@ -17,7 +21,7 @@ export function AddTransactionScreen() {
           Cancelar
         </button>
       </header>
-      <TransactionForm onDone={() => navigate('/registro')} />
+      <TransactionForm prefill={prefill} onDone={() => navigate('/')} />
     </div>
   );
 }
