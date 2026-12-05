@@ -1,6 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { Timestamp } from 'firebase/firestore';
-import { addMonths, recentMonthKeys, transactionPeriodMonth } from './date';
+import {
+  addMonths,
+  captureMoment,
+  daysAgoDateInput,
+  daysInMonthOf,
+  recentMonthKeys,
+  transactionPeriodMonth,
+} from './date';
 
 describe('addMonths', () => {
   it('desplaza meses cruzando el cambio de año', () => {
@@ -34,5 +41,61 @@ describe('transactionPeriodMonth', () => {
 
   it('cae al mes de la fecha cuando periodMonth es null', () => {
     expect(transactionPeriodMonth({ periodMonth: null, date: juneDate })).toBe('2026-06');
+  });
+});
+
+describe('daysAgoDateInput', () => {
+  it('hoy, ayer y anteayer como fecha local', () => {
+    const now = new Date(2026, 11, 5, 9, 30);
+    expect(daysAgoDateInput(0, now)).toBe('2026-12-05');
+    expect(daysAgoDateInput(1, now)).toBe('2026-12-04');
+    expect(daysAgoDateInput(2, now)).toBe('2026-12-03');
+  });
+
+  it('cruza el cambio de mes y de año', () => {
+    expect(daysAgoDateInput(1, new Date(2026, 2, 1, 8, 0))).toBe('2026-02-28');
+    expect(daysAgoDateInput(2, new Date(2027, 0, 1, 23, 59))).toBe('2026-12-30');
+  });
+});
+
+describe('daysInMonthOf', () => {
+  it('cuenta los días del mes de la fecha (meses de 30 y 31)', () => {
+    expect(daysInMonthOf(new Date(2026, 11, 5))).toBe(31);
+    expect(daysInMonthOf(new Date(2026, 3, 30))).toBe(30);
+  });
+
+  it('febrero tiene 28 días, o 29 en año bisiesto', () => {
+    expect(daysInMonthOf(new Date(2026, 1, 10))).toBe(28);
+    expect(daysInMonthOf(new Date(2028, 1, 10))).toBe(29);
+  });
+});
+
+describe('captureMoment', () => {
+  // Los gastos anotados a mano guardan la fecha a mediodía: la hora real sale de `createdAt`.
+  const day = Timestamp.fromDate(new Date(2026, 11, 5, 12, 0, 0));
+
+  it('es el día del movimiento a la hora en que se anotó', () => {
+    const createdAt = Timestamp.fromDate(new Date(2026, 11, 5, 8, 15, 0));
+    expect(captureMoment(day, createdAt)).toBe(new Date(2026, 11, 5, 8, 15, 0).getTime());
+  });
+
+  it('desempata dos gastos del mismo día por la hora en que se anotaron', () => {
+    const early = captureMoment(day, Timestamp.fromDate(new Date(2026, 11, 5, 8, 0)));
+    const late = captureMoment(day, Timestamp.fromDate(new Date(2026, 11, 5, 19, 0)));
+    expect(late).toBeGreaterThan(early);
+  });
+
+  it('un gasto de ayer anotado hoy sigue siendo de ayer (manda la fecha del movimiento)', () => {
+    const yesterday = Timestamp.fromDate(new Date(2026, 11, 4, 12, 0, 0));
+    const typedToday = Timestamp.fromDate(new Date(2026, 11, 5, 20, 0, 0));
+    const todayEarly = captureMoment(day, Timestamp.fromDate(new Date(2026, 11, 5, 7, 0)));
+    expect(captureMoment(yesterday, typedToday)).toBeLessThan(todayEarly);
+    expect(captureMoment(yesterday, typedToday)).toBe(new Date(2026, 11, 4, 20, 0).getTime());
+  });
+
+  it('sin createdAt (escritura aún pendiente) usa la hora de ahora', () => {
+    const now = new Date(2026, 11, 5, 21, 40, 0).getTime();
+    expect(captureMoment(day, null, now)).toBe(now);
+    expect(captureMoment(day, undefined, now)).toBe(now);
   });
 });

@@ -43,8 +43,13 @@ import { foreignDelta } from '../domain/foreignLedger';
 import { foreignCardDelta } from '../domain/foreignCardLedger';
 import type { TransactionDraft } from '../domain/types';
 import type { RecalculationCorrections } from './RecalculationCorrections';
+import type { QueuedTransaction } from './QueuedTransaction';
+import type { QueuedEdit } from './QueuedEdit';
 
 export type { RecalculationCorrections } from './RecalculationCorrections';
+export type { QueuedTransaction } from './QueuedTransaction';
+export type { QueuedWrite } from './QueuedWrite';
+export type { QueuedEdit } from './QueuedEdit';
 
 function requireDb() {
   if (!db) throw new Error('Firestore no está configurado. Define las claves en .env.local.');
@@ -186,29 +191,59 @@ export function addTransactionToBatch(
   return newRef.id;
 }
 
-/** Crea un movimiento y aplica su efecto en los saldos, en un batch atómico. Devuelve el id.
- * No requiere lectura → se ENCOLA offline. */
-export async function createTransaction(uid: string, draft: TransactionDraft): Promise<string> {
+/**
+ * Crea un movimiento y aplica su efecto en los saldos, en un batch atómico, SIN esperar al servidor
+ * (CLAUDE.md §16.1: guardar no debe bloquear la captura). Al volver, el movimiento ya está en la
+ * caché local y las pantallas lo muestran; `synced` resuelve cuando el servidor lo confirma.
+ *
+ * Por qué no basta `await batch.commit()`: esa promesa resuelve con la confirmación del SERVIDOR.
+ * Sin red queda pendiente hasta reconectar (aunque la escritura ya esté encolada), y con red lenta
+ * hace esperar al usuario sin necesidad.
+ */
+export function queueTransaction(uid: string, draft: TransactionDraft): QueuedTransaction {
   const batch = writeBatch(requireDb());
   const id = addTransactionToBatch(batch, uid, draft);
-  await batch.commit(); // offline: encola y resuelve; online: escribe ya
-
   // Aumentos de presupuesto ligados al ingreso (§5.9): suben el tope del mes elegido. Paso aparte
-  // del batch (no afectan saldos); si fallara, el ingreso queda sin aumento y se reaplica.
-  await applyBudgetBoosts(uid, draft.budgetBoosts, 1);
+  // del batch (no afectan saldos), tras la confirmación del movimiento.
+  const synced = batch.commit().then(() => applyBudgetBoosts(uid, draft.budgetBoosts, 1));
+  return { id, synced };
+}
 
+/** Crea un movimiento y ESPERA a que el servidor lo confirme (sin red: hasta reconectar). */
+export async function createTransaction(uid: string, draft: TransactionDraft): Promise<string> {
+  const { id, synced } = queueTransaction(uid, draft);
+  await synced;
   return id;
 }
 
 /**
- * Edita un movimiento: revierte su efecto anterior y aplica el nuevo (§9.3), recalculando los saldos
- * afectados. Lee el movimiento viejo con `getDoc` (offline cae a la caché local) y escribe en batch.
+ * El fijo mensual que generó este movimiento al pagarse, SOLO si aún apunta a ESTE movimiento (no si
+ * se deshizo y se volvió a pagar con otro). `null` si el movimiento no viene de un fijo.
  */
-export async function editTransaction(
+async function linkedFixedRef(
+  uid: string,
+  txnId: string,
+  fixedMonthlyId: string | null | undefined,
+): Promise<DocumentReference | null> {
+  if (!fixedMonthlyId) return null;
+  const fixedSnap = await getDoc(doc(fixedMonthlyCol(uid), fixedMonthlyId));
+  if (!fixedSnap.exists() || fixedSnap.data().transactionId !== txnId) return null;
+  return rawDoc(fixedMonthlyCol(uid), fixedMonthlyId);
+}
+
+/**
+ * Edita un movimiento: revierte su efecto anterior y aplica el nuevo (§9.3), recalculando los saldos
+ * afectados. Lee el movimiento viejo con `getDoc` (offline cae a la caché local) y escribe en batch
+ * SIN esperar al servidor (ver `queueTransaction`); `synced` resuelve con su confirmación.
+ * `touchesBudgets` avisa si hay aumentos de presupuesto que se ajustan tras confirmar.
+ * Si el movimiento es el pago de un fijo y cambió el monto, el "monto pagado" del fijo se actualiza
+ * en el MISMO batch (§5.3: se guarda el real), para que Fijos no siga mostrando el monto viejo.
+ */
+export async function queueTransactionEdit(
   uid: string,
   id: string,
   newDraft: TransactionDraft,
-): Promise<void> {
+): Promise<QueuedEdit> {
   assertValidTransaction(newDraft);
   const ref = doc(transactionsCol(uid), id);
 
@@ -216,6 +251,8 @@ export async function editTransaction(
   if (!snap.exists()) throw new Error('La transacción a editar no existe.');
   const oldTxn = snap.data();
   const oldBoosts = oldTxn.budgetBoosts;
+  const fixedRef =
+    newDraft.amount !== oldTxn.amount ? await linkedFixedRef(uid, id, oldTxn.fixedMonthlyId) : null;
 
   const delta = editTransactionDelta(oldTxn, newDraft);
   const batch = writeBatch(requireDb());
@@ -245,32 +282,44 @@ export async function editTransaction(
     { txn: oldTxn, factor: -1 },
     { txn: newDraft, factor: 1 },
   ]);
-  await batch.commit();
-
+  if (fixedRef) {
+    batch.update(fixedRef, { paidAmount: newDraft.amount, updatedAt: serverTimestamp() });
+  }
   // Aumentos de presupuesto ligados (§5.9): revierte los viejos y aplica los nuevos.
-  await applyBudgetBoosts(uid, oldBoosts, -1);
-  await applyBudgetBoosts(uid, newDraft.budgetBoosts, 1);
+  const synced = batch.commit().then(async () => {
+    await applyBudgetBoosts(uid, oldBoosts, -1);
+    await applyBudgetBoosts(uid, newDraft.budgetBoosts, 1);
+  });
+  const touchesBudgets = (oldBoosts?.length ?? 0) > 0 || (newDraft.budgetBoosts?.length ?? 0) > 0;
+  return { synced, touchesBudgets };
+}
+
+/** Edita un movimiento y ESPERA a que el servidor lo confirme (sin red: hasta reconectar). */
+export async function editTransaction(
+  uid: string,
+  id: string,
+  newDraft: TransactionDraft,
+): Promise<void> {
+  const { synced } = await queueTransactionEdit(uid, id, newDraft);
+  await synced;
 }
 
 /**
- * Elimina un movimiento y revierte su efecto en los saldos, en un batch atómico. Si el movimiento lo
- * generó un fijo al pagarse (`fixedMonthlyId`), ese fijo vuelve a "Pendiente" en el MISMO batch: así
- * borrar el movimiento desde el Registro deja el fijo consistente. Solo se revierte si el fijo aún
- * apunta a ESTE movimiento (no si ya se volvió a pagar con otro). Lecturas con `getDoc` (offline → caché).
+ * Elimina un movimiento y revierte su efecto en los saldos, en un batch atómico, SIN esperar al
+ * servidor (ver `queueTransaction`). Si el movimiento lo generó un fijo al pagarse
+ * (`fixedMonthlyId`), ese fijo vuelve a "Pendiente" en el MISMO batch: así borrar el movimiento desde
+ * el Registro deja el fijo consistente. Solo se revierte si el fijo aún apunta a ESTE movimiento (no
+ * si ya se volvió a pagar con otro). Lecturas con `getDoc` (offline → caché, que ya incluye las
+ * escrituras locales pendientes: sirve para "Deshacer" un movimiento recién creado).
  */
-export async function deleteTransaction(uid: string, id: string): Promise<void> {
+export async function queueTransactionDelete(uid: string, id: string): Promise<QueuedEdit> {
   const snap = await getDoc(doc(transactionsCol(uid), id));
-  if (!snap.exists()) return; // ya no existe: nada que revertir
+  // Ya no existe: nada que revertir.
+  if (!snap.exists()) return { synced: Promise.resolve(), touchesBudgets: false };
   const data = snap.data();
 
   // Si el movimiento lo creó un fijo, ese fijo vuelve a pendiente — solo si aún apunta a ESTE.
-  let fixedRef: DocumentReference | null = null;
-  if (data.fixedMonthlyId) {
-    const fixedSnap = await getDoc(doc(fixedMonthlyCol(uid), data.fixedMonthlyId));
-    if (fixedSnap.exists() && fixedSnap.data().transactionId === id) {
-      fixedRef = rawDoc(fixedMonthlyCol(uid), data.fixedMonthlyId);
-    }
-  }
+  const fixedRef = await linkedFixedRef(uid, id, data.fixedMonthlyId);
 
   const delta = revertTransaction(data);
   const batch = writeBatch(requireDb());
@@ -288,10 +337,16 @@ export async function deleteTransaction(uid: string, id: string): Promise<void> 
       updatedAt: serverTimestamp(),
     });
   }
-  await batch.commit();
-
   // Revierte los aumentos de presupuesto que este ingreso había aplicado (§5.9).
-  await applyBudgetBoosts(uid, data.budgetBoosts, -1);
+  const synced = batch.commit().then(() => applyBudgetBoosts(uid, data.budgetBoosts, -1));
+  // Esa reversión ocurre cuando el servidor confirma: quien elimina debería esperar `synced`.
+  return { synced, touchesBudgets: (data.budgetBoosts?.length ?? 0) > 0 };
+}
+
+/** Elimina un movimiento y ESPERA a que el servidor lo confirme (sin red: hasta reconectar). */
+export async function deleteTransaction(uid: string, id: string): Promise<void> {
+  const { synced } = await queueTransactionDelete(uid, id);
+  await synced;
 }
 
 /**

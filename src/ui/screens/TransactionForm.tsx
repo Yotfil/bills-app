@@ -6,20 +6,19 @@ import type { TransactionFormProps } from './TransactionFormProps';
 import { useUserCollection } from '../hooks/useUserCollection';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useCaptureMetrics } from '../hooks/useCaptureMetrics';
+import { useQueuedTransactionSave } from '../hooks/useQueuedTransactionSave';
 import { useUsdRateTable } from '../hooks/useUsdRateTable';
 import { useSessionStore } from '../../store/sessionStore';
-import { useEntryPrefsStore } from '../../store/entryPrefsStore';
+import { useEntryPrefsStore, type EntryType } from '../../store/entryPrefsStore';
 import { subscribeAccounts } from '../../data/accountRepository';
 import { subscribeCards } from '../../data/cardRepository';
 import { subscribeCategories } from '../../data/categoryRepository';
 import { subscribeLoans } from '../../data/loanRepository';
 import { subscribeBudgets } from '../../data/budgetRepository';
-import { createTransaction, editTransaction } from '../../data/transactionService';
 import {
   buildManualTransactionDraft,
   defaultConcept,
   ENTRY_TYPE_LABELS,
-  type ManualEntryInput,
 } from '../../domain/transactionDraft';
 import { validateTransaction, validationErrorMessage } from '../../domain/validation';
 import {
@@ -44,8 +43,6 @@ import type {
   TransactionDraft,
 } from '../../domain/types';
 
-type EntryType = ManualEntryInput['type'];
-
 const refToValue = (ref: EntityRef | null): string => (ref ? `${ref.kind}:${ref.id}` : '');
 function valueToRef(value: string): EntityRef | null {
   if (!value) return null;
@@ -53,16 +50,17 @@ function valueToRef(value: string): EntityRef | null {
   return { kind: kind as LedgerEntityKind, id: id ?? '' };
 }
 
-export function TransactionForm({ existing, onDone }: TransactionFormProps) {
+export function TransactionForm({ existing, prefill, onDone }: TransactionFormProps) {
   const uid = useSessionStore((s) => s.user?.uid);
-  const { items: accounts } = useUserCollection<Account>(subscribeAccounts);
-  const { items: cards } = useUserCollection<CreditCard>(subscribeCards);
-  const { items: loans } = useUserCollection<Loan>(subscribeLoans);
+  const { items: accounts, loading: accountsLoading } =
+    useUserCollection<Account>(subscribeAccounts);
+  const { items: cards, loading: cardsLoading } = useUserCollection<CreditCard>(subscribeCards);
+  const { items: loans, loading: loansLoading } = useUserCollection<Loan>(subscribeLoans);
   const { items: categories } = useUserCollection<Category>(subscribeCategories);
   const { items: budgets } = useUserCollection<Budget>(subscribeBudgets);
   const rememberPrefs = useEntryPrefsStore((s) => s.remember);
-  const lastSource = useEntryPrefsStore((s) => s.lastSource);
-  const lastType = useEntryPrefsStore((s) => s.lastType);
+  const refsByType = useEntryPrefsStore((s) => s.refsByType);
+  const { saveNew, saveEdit } = useQueuedTransactionSave();
 
   const activeAccounts = accounts.filter((a) => !a.archived);
   const activeCards = cards.filter((c) => !c.archived);
@@ -75,16 +73,49 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
   // sistema y su dirección, dejando cambiar monto, cuenta/medio (cuenta, tarjeta o crédito), nota y
   // fecha. No pasa por el builder manual (que no contempla 'adjustment').
   const isAdjustment = existing?.type === 'adjustment';
-  const [type, setType] = useState<EntryType>(
-    (existing?.type as EntryType) ?? (lastType === 'adjustment' ? 'expense' : lastType),
+  // Un movimiento nuevo SIEMPRE abre en gasto (§5.4), con el medio del último gasto. Al cambiar de
+  // tipo se prellena el medio/destino del último movimiento de ESE tipo (ver `changeType`).
+  // Desde "Más opciones" de Anotar llega lo que ya se había escrito (`prefill`) y se respeta. Un medio
+  // que Anotar no ofrecía (p.ej. una cuenta en divisa) llega vacío: aquí se propone el recordado.
+  const initialType: EntryType = (existing?.type as EntryType) ?? prefill?.type ?? 'expense';
+  const [type, setType] = useState<EntryType>(initialType);
+  const [amount, setAmount] = useState(
+    existing ? String(existing.amount) : (prefill?.amount ?? ''),
   );
-  const [amount, setAmount] = useState(existing ? String(existing.amount) : '');
-  const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? null);
-  const [source, setSource] = useState<EntityRef | null>(existing?.source ?? lastSource);
-  const [destination, setDestination] = useState<EntityRef | null>(existing?.destination ?? null);
-  const [concept, setConcept] = useState(existing?.concept ?? '');
-  const [dateValue, setDateValue] = useState(toDateInputValue(existing?.date ?? nowTimestamp()));
-  const [hormiga, setHormiga] = useState(existing?.tags.includes('hormiga') ?? false);
+  const [categoryId, setCategoryId] = useState<string | null>(
+    existing ? existing.categoryId : (prefill?.categoryId ?? null),
+  );
+  const [pickedSource, setSource] = useState<EntityRef | null>(
+    existing ? existing.source : (prefill?.source ?? refsByType[initialType]?.source ?? null),
+  );
+  const [pickedDestination, setDestination] = useState<EntityRef | null>(
+    existing
+      ? existing.destination
+      : (prefill?.destination ?? refsByType[initialType]?.destination ?? null),
+  );
+  // Un medio RECORDADO puede haberse archivado después (p.ej. un crédito ya pagado). El selector solo
+  // lista los activos, así que se vería vacío mientras el estado seguiría apuntando al archivado y el
+  // movimiento se guardaría ahí sin que se note. En un movimiento nuevo, un medio que ya no está
+  // activo cuenta como "sin elegir". Al editar se respeta el del movimiento (puede ser histórico), y
+  // mientras cargan las listas no se descarta nada.
+  const entitiesLoaded = !accountsLoading && !cardsLoading && !loansLoading;
+  function usableRef(ref: EntityRef | null): EntityRef | null {
+    if (!ref || isEdit || !entitiesLoaded) return ref;
+    const actives =
+      ref.kind === 'account' ? activeAccounts : ref.kind === 'card' ? activeCards : activeLoans;
+    return actives.some((entity) => entity.id === ref.id) ? ref : null;
+  }
+  const source = usableRef(pickedSource);
+  const destination = usableRef(pickedDestination);
+  const [concept, setConcept] = useState(existing?.concept ?? prefill?.concept ?? '');
+  const [dateValue, setDateValue] = useState(
+    existing
+      ? toDateInputValue(existing.date)
+      : (prefill?.date ?? toDateInputValue(nowTimestamp())),
+  );
+  const [hormiga, setHormiga] = useState(
+    existing ? existing.tags.includes('hormiga') : (prefill?.hormiga ?? false),
+  );
   const [note, setNote] = useState(existing?.note ?? '');
   // Aumentos de presupuesto desde un ingreso (§5.9). Prellena desde el ingreso al editar.
   const [boosts, setBoosts] = useState<BoostRow[]>(
@@ -124,7 +155,9 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
   );
   const { busy, error, setError, run } = useAsyncAction();
   // Registro de uso: mide cuánto tarda anotar y qué campos se tocan (no guarda concepto ni monto).
-  const metrics = useCaptureMetrics(existing ? 'edit' : 'new');
+  // Abierto desde "Más opciones" de Anotar (llega con lo ya escrito): se mide aparte de la línea base.
+  const surface = prefill ? 'mas_opciones' : undefined;
+  const metrics = useCaptureMetrics(existing ? 'edit' : 'new', { surface });
   // Error de una comprobación previa del formulario. Al registro va un código fijo, NUNCA el
   // mensaje: algunos mensajes incluyen el nombre de la cuenta.
   // ¿El concepto lo escribió el dueño? Si queda vacío se guarda el nombre de la categoría (o el del
@@ -232,6 +265,19 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
     ) {
       setDestination(null);
     }
+  }
+
+  // Cambiar de tipo en un movimiento NUEVO prellena lo recordado de ese tipo (p.ej. la cuenta a la
+  // que suele entrar un ingreso). Si no hay nada recordado, se conserva el origen y se limpia el
+  // destino (el de otro tipo no aplica: un ingreso entra a una cuenta, un abono va a una deuda).
+  function changeType(next: EntryType) {
+    // Re-tocar el tipo activo no debe pisar el medio que el dueño ya cambió a mano.
+    if (next === type) return;
+    setType(next);
+    if (isEdit) return;
+    const remembered = refsByType[next];
+    if (remembered) setSource(remembered.source);
+    setDestination(remembered?.destination ?? null);
   }
 
   const addBoost = () =>
@@ -387,8 +433,16 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
         hormiga,
         note,
       });
-      // Al EDITAR se conserva el mes contable original (un fijo pagado por adelantado sigue en su mes).
-      draft = existing ? { ...built, periodMonth: existing.periodMonth ?? null } : built;
+      // Al EDITAR se conservan el mes contable original (un fijo pagado por adelantado sigue en su
+      // mes) y el enlace al fijo que lo generó: sin él, el pago de un fijo pasaría a contar como
+      // gasto anotado a mano y borrarlo ya no devolvería el fijo a pendiente.
+      draft = existing
+        ? {
+            ...built,
+            periodMonth: existing.periodMonth ?? null,
+            fixedMonthlyId: existing.fixedMonthlyId ?? null,
+          }
+        : built;
       // Aumentos de presupuesto: solo en ingresos (array vacío limpia al editar a 0).
       if (type === 'income') {
         draft.budgetBoosts = boosts
@@ -405,6 +459,11 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
       draft.foreignAmount = entryCurrency ? parsedForeign : null;
     }
 
+    // Para la métrica: ¿se guardó con la cuenta que se ofreció por defecto para este tipo? En un
+    // ingreso la cuenta que importa es el destino; en los demás, el origen.
+    const remembered = refsByType[type];
+    const defaultRef = type === 'income' ? remembered?.destination : remembered?.source;
+    const usedRef = type === 'income' ? draft.destination : draft.source;
     const errors = validateTransaction(draft);
     if (errors.length > 0) {
       metrics.failed(errors[0]!);
@@ -412,11 +471,13 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
       return;
     }
 
+    // Guarda sin esperar al servidor (§16.1): el movimiento queda en el dispositivo al instante y un
+    // aviso lo confirma (con "Deshacer" si es nuevo). Solo falla aquí si ni siquiera se pudo aplicar.
     const ok = await run(async () => {
       if (isEdit && existing) {
-        await editTransaction(uid, existing.id, draft);
+        await saveEdit(uid, existing.id, draft);
       } else {
-        await createTransaction(uid, draft);
+        await saveNew(uid, draft, `${draft.concept} ${formatCop(draft.amount)}`, surface);
       }
     });
     if (!ok) metrics.failed('save_failed');
@@ -430,9 +491,15 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
         hasConcept: isTypedConcept(concept),
         hasNote: note.trim().length > 0,
         foreignCurrency: !!draft.foreignCurrency,
-        keptDefaultSource: !!lastSource && refToValue(draft.source) === refToValue(lastSource),
+        keptDefaultSource: !!defaultRef && refToValue(usedRef) === refToValue(defaultRef),
       });
-      if (!isAdjustment) rememberPrefs(type, draft.source);
+      // Solo lo anotado nuevo enseña los valores por defecto (corregir un movimiento viejo no). Un
+      // movimiento en divisa tampoco: lo recordado es lo que propone Anotar, que solo anota en pesos;
+      // recordar una cuenta en divisa la dejaría sin medio elegido en el siguiente gasto.
+      const touchesForeign = !!draft.foreignCurrency || !!draft.destinationForeignCurrency;
+      if (!isEdit && !touchesForeign) {
+        rememberPrefs(type, { source: draft.source, destination: draft.destination });
+      }
       onDone();
     }
   }
@@ -456,7 +523,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
               key={t}
               type="button"
               data-track="captura_tipo"
-              onClick={() => setType(t)}
+              onClick={() => changeType(t)}
               className={`rounded-full px-4 py-1.5 text-sm whitespace-nowrap ${
                 type === t ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'
               }`}
@@ -742,7 +809,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
       {type === 'expense' && (
         <label data-field="hormiga" className="flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={hormiga} onChange={(e) => setHormiga(e.target.checked)} />
-          Marcar como gasto hormiga 🐜
+          Marcar como antojo 🐜
         </label>
       )}
 

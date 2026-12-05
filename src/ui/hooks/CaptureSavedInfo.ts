@@ -11,4 +11,8 @@ export interface CaptureSavedInfo {
   foreignCurrency: boolean;
   /** ¿Se guardó con el medio de pago que el formulario propuso al abrir? */
   keptDefaultSource: boolean;
+  /** Anotar: si se llenó tocando un frecuente o una sugerencia ('none' = a mano). */
+  pick?: 'frequent' | 'suggestion' | 'none';
+  /** Anotar: la categoría la puso la memoria del concepto y el dueño no la cambió. */
+  autoCategory?: boolean;
 }

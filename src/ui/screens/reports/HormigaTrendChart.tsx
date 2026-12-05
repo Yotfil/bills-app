@@ -19,7 +19,7 @@ export function HormigaTrendChart({ data }: HormigaTrendChartProps) {
   return (
     <section className="rounded-2xl bg-white p-4 shadow-sm">
       <div className="mb-2 flex items-baseline justify-between">
-        <h2 className="text-sm font-semibold text-slate-700">🐜 Gasto hormiga</h2>
+        <h2 className="text-sm font-semibold text-slate-700">🐜 Antojos</h2>
         <span className="text-sm font-semibold text-amber-600">{formatCop(total)}</span>
       </div>
       {total > 0 ? (
@@ -29,7 +29,7 @@ export function HormigaTrendChart({ data }: HormigaTrendChartProps) {
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
               <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} />
               <Tooltip
-                formatter={(value) => [formatCop(Number(value ?? 0)), 'Hormiga']}
+                formatter={(value) => [formatCop(Number(value ?? 0)), 'Antojos']}
                 labelFormatter={(_label, payload) =>
                   payload?.[0] ? formatMonthLabel(payload[0].payload.month) : ''
                 }
@@ -39,9 +39,7 @@ export function HormigaTrendChart({ data }: HormigaTrendChartProps) {
           </ResponsiveContainer>
         </div>
       ) : (
-        <p className="py-6 text-center text-sm text-slate-400">
-          Sin gastos marcados como hormiga en este periodo.
-        </p>
+        <p className="py-6 text-center text-sm text-slate-400">Sin antojos en este periodo.</p>
       )}
 
       <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs">

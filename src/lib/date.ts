@@ -74,6 +74,40 @@ export function todayIsoDate(): string {
   return `${d.getFullYear()}-${month}-${day}`;
 }
 
+/**
+ * Fecha local 'YYYY-MM-DD' de hace `days` días (0 = hoy, 1 = ayer, 2 = anteayer). La usa la captura
+ * para anotar "Ayer" o "Anteayer" sin abrir un calendario (CLAUDE.md §16.1). Resta días de calendario,
+ * no milisegundos, para no fallar en los cambios de horario.
+ */
+export function daysAgoDateInput(days: number, now: Date = new Date()): string {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * Momento de un movimiento para saber cuál fue "la última vez" (memoria de conceptos, §16.1): el DÍA
+ * del movimiento a la HORA en que se anotó. Los gastos anotados a mano guardan la fecha a mediodía, así
+ * que dos del mismo día empatan; la hora de `createdAt` los desempata sin cambiar de día (un gasto de
+ * ayer anotado hoy sigue siendo de ayer). Mientras la escritura está pendiente `createdAt` puede no
+ * existir todavía: entonces se toma la hora de ahora (es lo último que se anotó).
+ */
+export function captureMoment(
+  date: Timestamp,
+  createdAt: Timestamp | null | undefined,
+  nowMillis: number = Date.now(),
+): number {
+  const typedAt = createdAt ? createdAt.toMillis() : nowMillis;
+  const msIntoDay = typedAt - dayStartMillis(millisToDateInput(typedAt));
+  return dayStartMillis(toDateInputValue(date)) + msIntoDay;
+}
+
+/** Días del mes de `date` (28 a 31). El día 0 del mes siguiente es el último de este. */
+export function daysInMonthOf(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+}
+
 /** Desplaza una clave de mes 'YYYY-MM' por `delta` meses (puede ser negativo). */
 export function addMonths(month: string, delta: number): string {
   const [year, m] = month.split('-').map(Number);

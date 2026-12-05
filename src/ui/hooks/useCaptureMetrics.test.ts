@@ -81,4 +81,110 @@ describe('useCaptureMetrics', () => {
     unmount();
     expect(eventsNamed('capture_abandon')).toHaveLength(0);
   });
+
+  describe("en Anotar (formulario siempre a la vista, surface 'anotar')", () => {
+    const useAnotarMetrics = () => useCaptureMetrics('new', { surface: 'anotar' });
+
+    it('abrir la pantalla no cuenta como abrir el formulario', () => {
+      const { unmount } = renderHook(useAnotarMetrics);
+      vi.advanceTimersByTime(10_000);
+      unmount();
+      expect(tracked).not.toHaveBeenCalled();
+    });
+
+    it('la captura empieza en el primer toque y se mide desde ahí', () => {
+      const { result } = renderHook(useAnotarMetrics);
+      act(() => {
+        vi.advanceTimersByTime(30_000); // mirando la pantalla: no es tiempo de anotar
+        result.current.onFormEvent(fieldEvent('input', 'amount'));
+        vi.advanceTimersByTime(2000);
+        result.current.saved(info);
+      });
+      expect(eventsNamed('capture_open')).toEqual([
+        ['capture_open', { mode: 'new', surface: 'anotar' }],
+      ]);
+      expect(eventsNamed('capture_save')[0]![1]).toMatchObject({
+        surface: 'anotar',
+        msOpen: 2000,
+        msActive: 2000,
+        fields: 'amount',
+      });
+    });
+
+    it('tras guardar, el siguiente toque abre una captura nueva', () => {
+      const { result } = renderHook(useAnotarMetrics);
+      act(() => {
+        result.current.onFormEvent(fieldEvent('input', 'amount'));
+        result.current.saved(info);
+        result.current.onFormEvent(fieldEvent('input', 'concept'));
+      });
+      expect(eventsNamed('capture_open')).toHaveLength(2);
+    });
+
+    it('salir con algo escrito después de guardar sí es un abandono', () => {
+      const { result, unmount } = renderHook(useAnotarMetrics);
+      act(() => {
+        result.current.onFormEvent(fieldEvent('input', 'amount'));
+        result.current.saved(info);
+        result.current.onFormEvent(fieldEvent('input', 'concept'));
+      });
+      unmount();
+      expect(eventsNamed('capture_abandon')[0]![1]).toMatchObject({
+        mode: 'new',
+        surface: 'anotar',
+        fields: 'concept',
+      });
+    });
+
+    it('salir justo después de guardar no es un abandono', () => {
+      const { result, unmount } = renderHook(useAnotarMetrics);
+      act(() => {
+        result.current.onFormEvent(fieldEvent('input', 'amount'));
+        result.current.saved(info);
+      });
+      unmount();
+      expect(eventsNamed('capture_abandon')).toHaveLength(0);
+    });
+
+    it('pasar a "Más opciones" no es un abandono: se registra como traspaso', () => {
+      const { result, unmount } = renderHook(useAnotarMetrics);
+      act(() => {
+        result.current.onFormEvent(fieldEvent('input', 'amount'));
+        vi.advanceTimersByTime(1500);
+        result.current.handedOff();
+      });
+      unmount();
+      expect(eventsNamed('capture_abandon')).toHaveLength(0);
+      expect(eventsNamed('capture_handoff')[0]![1]).toEqual({
+        mode: 'new',
+        surface: 'anotar',
+        msOpen: 1500,
+        fields: 'amount',
+      });
+    });
+
+    it('un traspaso sin haber tocado nada no se registra', () => {
+      const { result } = renderHook(useAnotarMetrics);
+      act(() => result.current.handedOff());
+      expect(tracked).not.toHaveBeenCalled();
+    });
+
+    it('los errores llevan la superficie', () => {
+      const { result } = renderHook(useAnotarMetrics);
+      act(() => result.current.failed('save_failed'));
+      expect(tracked).toHaveBeenCalledWith('capture_error', {
+        mode: 'new',
+        surface: 'anotar',
+        code: 'save_failed',
+      });
+    });
+  });
+
+  it("el formulario completo abierto desde Anotar se mide aparte (surface 'mas_opciones')", () => {
+    const { result } = renderHook(() => useCaptureMetrics('new', { surface: 'mas_opciones' }));
+    // Abre al montar, como siempre: el dueño llega con lo escrito y sigue de una vez.
+    expect(tracked).toHaveBeenCalledWith('capture_open', { mode: 'new', surface: 'mas_opciones' });
+    act(() => result.current.saved(info));
+    expect(eventsNamed('capture_save')[0]![1]).toMatchObject({ surface: 'mas_opciones' });
+  });
 });

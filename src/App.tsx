@@ -12,6 +12,7 @@ import { AppLayout } from './ui/AppLayout';
 import { MoreScreen } from './ui/screens/MoreScreen';
 import { AddTransactionScreen } from './ui/screens/AddTransactionScreen';
 import { RegistroScreen } from './ui/screens/RegistroScreen';
+import { AnotarScreen } from './ui/screens/anotar/AnotarScreen';
 import { DashboardScreen } from './ui/screens/dashboard/DashboardScreen';
 import { FijosScreen } from './ui/screens/fijos/FijosScreen';
 // Pantallas secundarias (deep links de "Más"): lazy → fuera del chunk inicial (§13.3). Son named
@@ -100,8 +101,11 @@ function App() {
           <Routes>
             <Route path="/onboarding" element={<OnboardingScreen />} />
             <Route element={<AppLayout />}>
-              <Route path="/" element={<DashboardScreen />} />
+              {/* La app abre en Anotar (§16.1); el dashboard queda en Resumen hasta la Etapa 3. */}
+              <Route path="/" element={<AnotarScreen />} />
+              <Route path="/resumen" element={<DashboardScreen />} />
               <Route path="/registro" element={<RegistroScreen />} />
+              {/* Formulario completo: "Más opciones" de Anotar (divisa, nota, otra fecha…). */}
               <Route path="/agregar" element={<AddTransactionScreen />} />
               <Route path="/fijos" element={<FijosScreen />} />
               <Route path="/mas" element={<MoreScreen />} />

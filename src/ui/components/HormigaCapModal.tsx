@@ -36,10 +36,10 @@ export function HormigaCapModal({
   const parsed = Math.round(Number(amount) || 0);
 
   return (
-    <Modal open={open} title="Tope de gasto hormiga 🐜" onClose={onClose}>
+    <Modal open={open} title="Tope mensual de antojos 🐜" onClose={onClose}>
       <p className="mb-3 text-sm text-slate-500">
-        Cuánto quieres permitirte este mes en gastos hormiga. Vale solo para el mes en curso; el
-        próximo mes el tope vuelve a calcularse solo. Te avisaremos (sin regaño) cuando te acerques.
+        Cuánto quieres permitirte este mes en antojos. Vale solo para el mes en curso; el próximo
+        mes el tope vuelve a calcularse solo. Te avisaremos (sin regaño) cuando te acerques.
       </p>
       <MoneyInput
         autoFocus

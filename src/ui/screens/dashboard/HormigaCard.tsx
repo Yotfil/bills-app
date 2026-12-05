@@ -25,7 +25,7 @@ export function HormigaCard({ month }: HormigaCardProps) {
     if (dismissed || month !== currentMonthKey()) return null;
     return (
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <p className="text-sm font-semibold text-slate-800">🐜 ¿Le ponemos un tope a tus gastos hormiga?</p>
+        <p className="text-sm font-semibold text-slate-800">🐜 ¿Le ponemos un tope mensual a tus antojos?</p>
         <p className="mt-1 text-xs text-slate-500">
           Aún no tienes historia suficiente para calcularlo solo. Define cuánto quieres permitirte y
           te avisaremos (sin regaño) cuando te acerques.
@@ -74,7 +74,7 @@ export function HormigaCard({ month }: HormigaCardProps) {
     >
       <div className="flex items-center justify-between gap-2">
         <p className={`text-sm font-semibold ${exceeded ? 'text-red-800' : 'text-orange-800'}`}>
-          {exceeded ? '🐜 Te pasaste tu tope hormiga' : '🐜 Tu gasto hormiga va alto este mes'}
+          {exceeded ? '🐜 Te pasaste tu tope de antojos' : '🐜 Tus antojos van altos este mes'}
         </p>
         <button
           type="button"
