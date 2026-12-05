@@ -7,7 +7,9 @@
 //           + lo pagado por fijos en categorías CON presupuesto (consumen su tope, como en §5.9)
 // Los fijos de categorías sin presupuesto (arriendo, servicios…) no están en el plan, así que
 // tampoco cuentan aquí. Ingresos, transferencias, abonos y ajustes nunca son gasto (§5.4).
-import { budgetCapForMonth } from './checklistBudgets';
+// Un presupuesto marcado "ya estaba pagado (sin movimiento)" en el mes cuenta como gastado por
+// completo (igual que en los totales de Fijos), aunque no tenga movimientos.
+import { budgetCapForMonth, budgetManuallyPaid } from './checklistBudgets';
 import type { TransactionDraft } from './types';
 import type { SpendingLeft } from './SpendingLeft';
 import type { SpendingLeftInput } from './SpendingLeftInput';
@@ -34,9 +36,22 @@ export function spendingLeft({
   const budgetedCategories = new Set(activeBudgets.map((b) => b.categoryId));
 
   const planned = activeBudgets.reduce((sum, b) => sum + budgetCapForMonth(b, month), 0);
-  const spent = transactions
-    .filter((txn) => monthOf(txn) === month && countsAgainstPlan(txn, budgetedCategories))
-    .reduce((sum, txn) => sum + txn.amount, 0);
+  const counted = transactions.filter(
+    (txn) => monthOf(txn) === month && countsAgainstPlan(txn, budgetedCategories),
+  );
+  const spentByMovements = counted.reduce((sum, txn) => sum + txn.amount, 0);
+
+  // "Ya estaba pagado (sin movimiento)": lo que falte para llenar su tope también se da por gastado.
+  const spentInCategory = (categoryId: string) =>
+    counted.filter((txn) => txn.categoryId === categoryId).reduce((sum, t) => sum + t.amount, 0);
+  const manuallyPaidGap = activeBudgets
+    .filter((b) => budgetManuallyPaid(b, month))
+    .reduce(
+      (sum, b) => sum + Math.max(0, budgetCapForMonth(b, month) - spentInCategory(b.categoryId)),
+      0,
+    );
+
+  const spent = spentByMovements + manuallyPaidGap;
 
   const left = planned - spent;
   const daysLeft = Math.max(1, daysInMonth - dayOfMonth + 1);

@@ -98,19 +98,59 @@ describe('spendingLeft', () => {
     expect(result.spent).toBe(0);
   });
 
-  it('ignora presupuestos archivados o inactivos', () => {
+  it('ignora presupuestos archivados o inactivos (ni su tope ni los fijos de su categoría)', () => {
     const result = spendingLeft({
       budgets: [
         ...budgets,
         makeBudget({ id: 'b3', categoryId: 'ocio', monthlyLimit: 300_000, archived: true }),
         makeBudget({ id: 'b4', categoryId: 'salud', monthlyLimit: 200_000, active: false }),
       ],
-      transactions: [],
+      transactions: [
+        inMonth({ categoryId: 'ocio', amount: 50_000, fixedMonthlyId: 'fx-teatro' }),
+        inMonth({ categoryId: 'salud', amount: 1_500_000, fixedMonthlyId: 'fx-prepagada' }),
+      ],
       month: MONTH,
       monthOf,
       ...DAY_5_OF_31,
     });
     expect(result.planned).toBe(1_400_000);
+    expect(result.spent).toBe(0);
+  });
+
+  it('un presupuesto marcado "ya estaba pagado" en el mes cuenta su tope como gastado', () => {
+    const paidMarket = makeBudget({
+      id: 'b1',
+      categoryId: 'mercado',
+      monthlyLimit: 1_000_000,
+      manualPaidMonths: { [MONTH]: true },
+    });
+    const result = spendingLeft({
+      budgets: [paidMarket, budgets[1]!],
+      transactions: [inMonth({ categoryId: 'mercado', amount: 200_000 })],
+      month: MONTH,
+      monthOf,
+      ...DAY_5_OF_31,
+    });
+    // Gastó 200.000 con movimientos; los 800.000 restantes del tope también se dan por gastados.
+    expect(result.spent).toBe(1_000_000);
+    expect(result.left).toBe(400_000);
+  });
+
+  it('si el marcado como pagado ya se pasó del tope, cuenta lo gastado de verdad', () => {
+    const paidMarket = makeBudget({
+      id: 'b1',
+      categoryId: 'mercado',
+      monthlyLimit: 1_000_000,
+      manualPaidMonths: { [MONTH]: true },
+    });
+    const result = spendingLeft({
+      budgets: [paidMarket],
+      transactions: [inMonth({ categoryId: 'mercado', amount: 1_200_000 })],
+      month: MONTH,
+      monthOf,
+      ...DAY_5_OF_31,
+    });
+    expect(result.spent).toBe(1_200_000);
   });
 
   it('ritmo por día: lo que queda entre los días que faltan, contando hoy', () => {
