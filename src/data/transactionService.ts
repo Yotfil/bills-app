@@ -218,10 +218,27 @@ export async function createTransaction(uid: string, draft: TransactionDraft): P
 }
 
 /**
+ * El fijo mensual que generó este movimiento al pagarse, SOLO si aún apunta a ESTE movimiento (no si
+ * se deshizo y se volvió a pagar con otro). `null` si el movimiento no viene de un fijo.
+ */
+async function linkedFixedRef(
+  uid: string,
+  txnId: string,
+  fixedMonthlyId: string | null | undefined,
+): Promise<DocumentReference | null> {
+  if (!fixedMonthlyId) return null;
+  const fixedSnap = await getDoc(doc(fixedMonthlyCol(uid), fixedMonthlyId));
+  if (!fixedSnap.exists() || fixedSnap.data().transactionId !== txnId) return null;
+  return rawDoc(fixedMonthlyCol(uid), fixedMonthlyId);
+}
+
+/**
  * Edita un movimiento: revierte su efecto anterior y aplica el nuevo (§9.3), recalculando los saldos
  * afectados. Lee el movimiento viejo con `getDoc` (offline cae a la caché local) y escribe en batch
  * SIN esperar al servidor (ver `queueTransaction`); `synced` resuelve con su confirmación.
  * `touchesBudgets` avisa si hay aumentos de presupuesto que se ajustan tras confirmar.
+ * Si el movimiento es el pago de un fijo y cambió el monto, el "monto pagado" del fijo se actualiza
+ * en el MISMO batch (§5.3: se guarda el real), para que Fijos no siga mostrando el monto viejo.
  */
 export async function queueTransactionEdit(
   uid: string,
@@ -235,6 +252,8 @@ export async function queueTransactionEdit(
   if (!snap.exists()) throw new Error('La transacción a editar no existe.');
   const oldTxn = snap.data();
   const oldBoosts = oldTxn.budgetBoosts;
+  const fixedRef =
+    newDraft.amount !== oldTxn.amount ? await linkedFixedRef(uid, id, oldTxn.fixedMonthlyId) : null;
 
   const delta = editTransactionDelta(oldTxn, newDraft);
   const batch = writeBatch(requireDb());
@@ -264,6 +283,9 @@ export async function queueTransactionEdit(
     { txn: oldTxn, factor: -1 },
     { txn: newDraft, factor: 1 },
   ]);
+  if (fixedRef) {
+    batch.update(fixedRef, { paidAmount: newDraft.amount, updatedAt: serverTimestamp() });
+  }
   // Aumentos de presupuesto ligados (§5.9): revierte los viejos y aplica los nuevos.
   const synced = batch.commit().then(async () => {
     await applyBudgetBoosts(uid, oldBoosts, -1);
@@ -297,13 +319,7 @@ export async function queueTransactionDelete(uid: string, id: string): Promise<Q
   const data = snap.data();
 
   // Si el movimiento lo creó un fijo, ese fijo vuelve a pendiente — solo si aún apunta a ESTE.
-  let fixedRef: DocumentReference | null = null;
-  if (data.fixedMonthlyId) {
-    const fixedSnap = await getDoc(doc(fixedMonthlyCol(uid), data.fixedMonthlyId));
-    if (fixedSnap.exists() && fixedSnap.data().transactionId === id) {
-      fixedRef = rawDoc(fixedMonthlyCol(uid), data.fixedMonthlyId);
-    }
-  }
+  const fixedRef = await linkedFixedRef(uid, id, data.fixedMonthlyId);
 
   const delta = revertTransaction(data);
   const batch = writeBatch(requireDb());
