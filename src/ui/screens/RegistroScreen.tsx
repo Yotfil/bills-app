@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useUserCollection } from '../hooks/useUserCollection';
 import { DisponibleRealBar } from '../components/DisponibleRealBar';
 import { TransactionList } from '../components/TransactionList';
@@ -68,7 +68,11 @@ export function RegistroScreen() {
       {loading && <p className="text-slate-400">Cargando…</p>}
       {!loading && transactions.length === 0 && (
         <p className="text-slate-500">
-          Aún no hay movimientos. Toca “+” para registrar el primero.
+          Aún no hay movimientos.{' '}
+          <Link to="/" className="font-medium text-slate-700 underline">
+            Anota el primero
+          </Link>
+          .
         </p>
       )}
       {!loading && transactions.length > 0 && visible.length === 0 && (
