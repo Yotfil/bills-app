@@ -1,5 +1,5 @@
 // Tests de INTEGRACIÓN de los ajustes del usuario contra el Firebase Emulator Suite (CLAUDE.md §9.2).
-// Validan que el tope POR COMPRA de antojo (§16.1) se guarda en `users/{uid}`, pasa las reglas y se
+// Validan que el tope POR COMPRA de antojo (§5.8) se guarda en `users/{uid}`, pasa las reglas y se
 // quita para volver al de por defecto.
 //
 // Cómo correr: `npm run test:int` (requiere el emulador YA arriba: `npm run emulators`).

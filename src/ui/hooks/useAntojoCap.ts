@@ -3,7 +3,7 @@ import { useUserSettings } from './useUserSettings';
 import { setAntojoMaxPerPurchase } from '../../data/userRepository';
 import { resolveAntojoCap } from '../../domain/antojo';
 
-// Tope POR COMPRA para sugerir "antojo" al anotar (CLAUDE.md §16.1). Vive en los ajustes del usuario,
+// Tope POR COMPRA para sugerir "antojo" al anotar (CLAUDE.md §5.8). Vive en los ajustes del usuario,
 // así que es el mismo en el celular y en el computador. Mientras los ajustes cargan vale el de por
 // defecto. No confundir con `useHormigaCap`, el tope MENSUAL de gasto en antojos.
 export function useAntojoCap() {

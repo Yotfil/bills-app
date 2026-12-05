@@ -8,7 +8,7 @@ import { amountBucket } from '../../domain/usage';
 import { formatCop } from '../../lib/currency';
 import { describeError } from '../../lib/firebaseError';
 
-// Ajustes › Antojos (CLAUDE.md §16.1): el tope POR COMPRA bajo el cual Anotar sugiere "antojo". Es
+// Ajustes › Antojos (CLAUDE.md §5.8): el tope POR COMPRA bajo el cual Anotar sugiere "antojo". Es
 // distinto del tope MENSUAL de antojos (Fijos › Presupuestos). Guardar no espera al servidor: el
 // cambio ya rige en el dispositivo y, si el servidor lo rechaza, el aviso de error lo dice.
 export function AntojoCapSection() {
