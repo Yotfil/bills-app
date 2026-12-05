@@ -480,7 +480,8 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
         await saveNew(uid, draft, `${draft.concept} ${formatCop(draft.amount)}`, surface);
       }
     });
-    if (!ok) metrics.failed('save_failed');
+    // `null` = segundo toque ignorado mientras se guardaba: no es un fallo.
+    if (ok === false) metrics.failed('save_failed');
     if (ok) {
       const msAgo = dayStartMillis(todayIsoDate()) - dayStartMillis(dateValue);
       metrics.saved({
