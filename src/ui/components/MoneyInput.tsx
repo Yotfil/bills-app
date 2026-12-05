@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes } from 'react';
+import type { InputHTMLAttributes, Ref } from 'react';
 import { digitsOnly, formatThousands } from '../../lib/currency';
 
 // Campo de monto en COP (CLAUDE.md §3): muestra el valor con separador de miles (1.000) mientras
@@ -11,6 +11,7 @@ interface MoneyInputProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type' | 'inputMode'> {
   value: string;
   onChange: (digits: string) => void;
+  ref?: Ref<HTMLInputElement>; // React 19: el ref llega como prop (p.ej. para enfocar tras guardar)
 }
 
 export function MoneyInput({ value, onChange, ...rest }: MoneyInputProps) {
