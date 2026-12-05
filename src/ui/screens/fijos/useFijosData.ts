@@ -7,6 +7,7 @@ import {
   computeFixedSyncDiff,
   fixedSyncChangeCount,
   hasFixedSyncChanges,
+  type FixedSyncDiff,
 } from '../../../domain/fixedTemplateSync';
 import { transactionPeriodMonth } from '../../../lib/date';
 import { subscribeAccounts } from '../../../data/accountRepository';
@@ -39,7 +40,8 @@ export function useFijosData(month: string) {
   const { items: rawCards } = useUserCollection<CreditCard>(subscribeCards);
   const { items: rawLoans } = useUserCollection<Loan>(subscribeLoans);
   const { items: categories } = useUserCollection<Category>(subscribeCategories);
-  const { items: templates } = useUserCollection<FixedObligationTemplate>(subscribeFixedTemplates);
+  const { items: templates, loading: templatesLoading } =
+    useUserCollection<FixedObligationTemplate>(subscribeFixedTemplates);
   const { items: transactions } = useUserCollection<Transaction>(subscribeTransactions);
   const { items: budgets } = useUserCollection<Budget>(subscribeBudgets);
 
@@ -91,8 +93,11 @@ export function useFijosData(month: string) {
   const activeTemplates = templates.filter((t) => t.active && !t.archived);
   const unpaid = gastosItems.filter((f) => f.status !== 'paid');
 
-  // Diferencias plantilla→mes (§5.10).
-  const syncDiff = computeFixedSyncDiff(templates, activeFijos);
+  // Diferencias plantilla→mes (§5.10). Mientras las plantillas cargan no hay diff: sin ellas, todos
+  // los fijos del mes parecerían huérfanos y caerían en "Quitar".
+  const syncDiff: FixedSyncDiff = templatesLoading
+    ? { toAdd: [], toUpdate: [], toRemove: [] }
+    : computeFixedSyncDiff(templates, activeFijos);
   const hasSyncChanges = activeFijos.length > 0 && hasFixedSyncChanges(syncDiff);
   const syncCount = fixedSyncChangeCount(syncDiff);
 
