@@ -4,9 +4,11 @@
 import type { FixedObligationMonthly, FixedStatus, TransactionDraft } from './types';
 import type { PayFixedOptions } from './PayFixedOptions';
 import type { FixedTotals } from './FixedTotals';
+import type { FixedCleanup } from './FixedCleanup';
 
 export type { PayFixedOptions } from './PayFixedOptions';
 export type { FixedTotals } from './FixedTotals';
+export type { FixedCleanup } from './FixedCleanup';
 
 /**
  * Totales del checklist mensual de fijos (§8.3): cuánto falta, destinado y pagado.
@@ -74,6 +76,19 @@ const ALLOWED_TRANSITIONS: Record<FixedStatus, FixedStatus[]> = {
 
 export function canTransition(from: FixedStatus, to: FixedStatus): boolean {
   return ALLOWED_TRANSITIONS[from].includes(to);
+}
+
+/**
+ * Reparte los fijos de una limpieza ("Eliminar" por selección, "Vaciar mes") entre los que se
+ * pueden quitar y los PAGADOS, que se conservan (D11). Un pago se deshace desde el pago ("Deshacer
+ * pago"), no desde una limpieza: quitar un pagado borraría también su movimiento y devolvería la
+ * plata. Un "pagado sin movimiento" también se conserva (es un registro de que ya se pagó).
+ */
+export function splitForCleanup(fijos: FixedObligationMonthly[]): FixedCleanup {
+  return {
+    removable: fijos.filter((f) => f.status !== 'paid'),
+    keptPaid: fijos.filter((f) => f.status === 'paid'),
+  };
 }
 
 /**
