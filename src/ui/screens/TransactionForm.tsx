@@ -809,7 +809,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       {type === 'expense' && (
         <label data-field="hormiga" className="flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={hormiga} onChange={(e) => setHormiga(e.target.checked)} />
-          Marcar como gasto hormiga 🐜
+          Marcar como antojo 🐜
         </label>
       )}
 

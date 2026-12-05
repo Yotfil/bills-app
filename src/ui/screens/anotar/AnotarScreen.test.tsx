@@ -28,6 +28,9 @@ const data: AnotarData = {
 };
 let current = data;
 vi.mock('./useAnotarData', () => ({ useAnotarData: () => current }));
+// Tope POR COMPRA de antojo: el que el dueño guardó en Ajustes.
+let antojoCap = 15_000;
+vi.mock('../../hooks/useAntojoCap', () => ({ useAntojoCap: () => ({ cap: antojoCap }) }));
 
 function renderScreen() {
   render(
@@ -41,6 +44,7 @@ const banner = () => screen.queryByRole('button', { name: /Ayer no anotaste nada
 beforeEach(() => {
   vi.clearAllMocks();
   current = data;
+  antojoCap = 15_000;
   useEntryReminderStore.setState({ dismissedDay: null });
 });
 
@@ -79,5 +83,22 @@ describe('AnotarScreen — aviso "Ayer no anotaste nada"', () => {
     await waitFor(() => expect(screen.getByLabelText('Monto')).toHaveFocus());
     // No es "No gasté nada": si vuelve sin anotar, el aviso sigue pendiente.
     expect(useEntryReminderStore.getState().dismissedDay).toBeNull();
+  });
+});
+
+describe('AnotarScreen — antojo sugerido', () => {
+  const antojo = () => screen.getByRole('button', { name: /Antojo/ });
+
+  it('usa el tope por compra guardado en Ajustes', () => {
+    antojoCap = 20_000;
+    renderScreen();
+    fireEvent.change(screen.getByLabelText('Monto'), { target: { value: '18000' } });
+    expect(antojo()).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('por encima del tope no lo sugiere', () => {
+    renderScreen();
+    fireEvent.change(screen.getByLabelText('Monto'), { target: { value: '18000' } });
+    expect(antojo()).toHaveAttribute('aria-pressed', 'false');
   });
 });

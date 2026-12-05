@@ -1,12 +1,13 @@
 import { logout } from '../../data/authRepository';
 import { useSessionStore } from '../../store/sessionStore';
+import { AntojoCapSection } from '../components/AntojoCapSection';
 import { BackButton } from '../components/BackButton';
 import { ThemePicker } from '../components/ThemePicker';
 import { UsageLogSection } from '../components/UsageLogSection';
 import { VersionTag } from '../components/VersionTag';
 
-// Ajustes (CLAUDE.md §8.4): preferencias del usuario (tema) y cuenta (sesión). Se separó de "Más"
-// para no saturar ese menú; a futuro aquí van más opciones de usuario.
+// Ajustes (CLAUDE.md §8.4): preferencias del usuario (tema, tope de antojo) y cuenta (sesión). Se
+// separó de "Más" para no saturar ese menú; a futuro aquí van más opciones de usuario.
 export function SettingsScreen() {
   const user = useSessionStore((s) => s.user);
 
@@ -16,6 +17,8 @@ export function SettingsScreen() {
       <h1 className="text-xl font-bold text-slate-800">Ajustes</h1>
 
       <ThemePicker />
+
+      <AntojoCapSection />
 
       <UsageLogSection />
 

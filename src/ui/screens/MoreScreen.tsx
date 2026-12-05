@@ -26,7 +26,7 @@ const ITEMS: MenuItem[] = [
   {
     to: '/mas/reportes',
     label: 'Reportes',
-    hint: 'Tendencias, top categorías y gasto hormiga',
+    hint: 'Tendencias, top categorías y antojos',
     ready: true,
   },
   {

@@ -20,7 +20,7 @@ export function HormigaBudgetCard({ month }: { month?: string }) {
     <li className="rounded-xl border border-amber-300 bg-amber-50 p-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <p className="truncate font-semibold text-amber-900">🐜 Gasto hormiga</p>
+          <p className="truncate font-semibold text-amber-900">🐜 Antojos del mes</p>
           <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700">
             {hasOverride ? 'Tope manual' : 'Tope automático'}
           </span>
