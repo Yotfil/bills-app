@@ -22,6 +22,18 @@ describe('missedEntriesOn', () => {
       destination: accountRef('acc-1'),
     });
     expect(missedEntriesOn([on('2026-12-01'), income], YESTERDAY, dayOf)).toBe(false);
+    const transfer = on(YESTERDAY, {
+      type: 'transfer',
+      categoryId: null,
+      destination: accountRef('acc-2'),
+    });
+    expect(missedEntriesOn([on('2026-12-01'), transfer], YESTERDAY, dayOf)).toBe(false);
+    const debtPayment = on(YESTERDAY, {
+      type: 'debt_payment',
+      categoryId: null,
+      destination: { kind: 'card', id: 'tc' },
+    });
+    expect(missedEntriesOn([on('2026-12-01'), debtPayment], YESTERDAY, dayOf)).toBe(false);
   });
 
   it('los cobros automáticos de fijos y los ajustes no cuentan como "anotar"', () => {

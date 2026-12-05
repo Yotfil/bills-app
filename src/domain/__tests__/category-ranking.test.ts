@@ -28,6 +28,8 @@ describe('rankCategoriesByUse', () => {
   });
 
   it('no cuenta pagos de fijos ni movimientos que no son gasto', () => {
+    // Ocio va primero en el orden configurado: solo gana "otros" si de verdad se ignoran los demás.
+    const ordered = [cat('ocio', 0), cat('otros', 1)];
     const txns = [
       makeTxn({ categoryId: 'ocio', fixedMonthlyId: 'fx-1' }),
       makeTxn({ categoryId: 'ocio', fixedMonthlyId: 'fx-2' }),
@@ -39,7 +41,7 @@ describe('rankCategoriesByUse', () => {
       }),
       makeTxn({ categoryId: 'otros' }),
     ];
-    expect(rankCategoriesByUse(categories, txns)[0]?.id).toBe('otros');
+    expect(rankCategoriesByUse(ordered, txns).map((c) => c.id)).toEqual(['otros', 'ocio']);
   });
 
   it('no modifica la lista recibida', () => {

@@ -1,9 +1,9 @@
 // Orden de las categorías en la captura (CLAUDE.md §16.1): las que más usa el dueño, primero.
 // Lógica PURA.
-import type { TransactionDraft } from './types';
+import type { Category, TransactionDraft } from './types';
 
 /** Lo mínimo de una categoría para ordenarla. */
-type RankableCategory = { id: string; sortOrder: number; name: string };
+type RankableCategory = Pick<Category, 'id' | 'sortOrder' | 'name'>;
 
 /**
  * Ordena las categorías por cantidad de gastos anotados a mano en cada una (los pagos de fijos no
