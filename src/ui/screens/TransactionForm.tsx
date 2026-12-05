@@ -155,7 +155,9 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   );
   const { busy, error, setError, run } = useAsyncAction();
   // Registro de uso: mide cuánto tarda anotar y qué campos se tocan (no guarda concepto ni monto).
-  const metrics = useCaptureMetrics(existing ? 'edit' : 'new');
+  // Abierto desde "Más opciones" de Anotar (llega con lo ya escrito): se mide aparte de la línea base.
+  const surface = prefill ? 'mas_opciones' : undefined;
+  const metrics = useCaptureMetrics(existing ? 'edit' : 'new', { surface });
   // Error de una comprobación previa del formulario. Al registro va un código fijo, NUNCA el
   // mensaje: algunos mensajes incluyen el nombre de la cuenta.
   // ¿El concepto lo escribió el dueño? Si queda vacío se guarda el nombre de la categoría (o el del
@@ -475,7 +477,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       if (isEdit && existing) {
         await saveEdit(uid, existing.id, draft);
       } else {
-        await saveNew(uid, draft, `${draft.concept} ${formatCop(draft.amount)}`);
+        await saveNew(uid, draft, `${draft.concept} ${formatCop(draft.amount)}`, surface);
       }
     });
     if (!ok) metrics.failed('save_failed');

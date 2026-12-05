@@ -5,6 +5,7 @@ import { useSessionStore } from '../../store/sessionStore';
 import { useEntryPrefsStore } from '../../store/entryPrefsStore';
 import { useToastStore } from '../../store/toastStore';
 import { formatCop } from '../../lib/currency';
+import { track } from '../../data/usageTracker';
 import {
   queueTransaction,
   queueTransactionDelete,
@@ -578,6 +579,12 @@ describe('TransactionForm', () => {
       );
       expect(screen.getByRole('combobox')).toHaveValue('account:acc-usd');
       expect(screen.getByText('Monto (USD)')).toBeInTheDocument();
+    });
+
+    it('se mide aparte de la línea base (surface "mas_opciones")', () => {
+      vi.mocked(track).mockClear();
+      render(<TransactionForm prefill={prefill} onDone={vi.fn()} />);
+      expect(track).toHaveBeenCalledWith('capture_open', { mode: 'new', surface: 'mas_opciones' });
     });
   });
 });

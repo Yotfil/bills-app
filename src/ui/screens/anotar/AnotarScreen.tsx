@@ -17,7 +17,7 @@ export function AnotarScreen() {
 
   async function save(draft: TransactionDraft, label: string) {
     if (!uid) throw new Error('Sin sesión');
-    await saveNew(uid, draft, label);
+    await saveNew(uid, draft, label, 'anotar');
   }
 
   return (

@@ -7,6 +7,11 @@ import { track } from '../../data/usageTracker';
 import { describeError } from '../../lib/firebaseError';
 import { useToastStore } from '../../store/toastStore';
 import type { TransactionDraft } from '../../domain/types';
+import type { CaptureMetricsOptions } from './CaptureMetricsOptions';
+
+/** Dónde se anotó (registro de uso): va en los eventos solo si se indica, como en `useCaptureMetrics`. */
+type Surface = CaptureMetricsOptions['surface'];
+const withSurface = (surface: Surface) => (surface ? { surface } : {});
 
 /**
  * Guarda movimientos SIN esperar al servidor (CLAUDE.md §16.1): el movimiento queda en el
@@ -21,18 +26,18 @@ export function useQueuedTransactionSave() {
   const show = useToastStore((s) => s.show);
 
   /** Avisa si el servidor rechaza algo que ya se mostró como guardado. Nunca queda sin manejar. */
-  function watchSync(synced: Promise<void>, mode: 'new' | 'edit' | 'undo') {
+  function watchSync(synced: Promise<void>, mode: 'new' | 'edit' | 'undo', surface?: Surface) {
     synced.catch((err: unknown) => {
-      track('capture_error', { mode, code: 'sync_failed' });
+      track('capture_error', { mode, ...withSurface(surface), code: 'sync_failed' });
       show(`No se pudo guardar en el servidor: ${describeError(err)}`, { tone: 'error' });
     });
   }
 
-  function undoCreate(uid: string, id: string, type: TransactionDraft['type']) {
-    track('capture_undo', { type });
+  function undoCreate(uid: string, id: string, type: TransactionDraft['type'], surface: Surface) {
+    track('capture_undo', { type, ...withSurface(surface) });
     queueTransactionDelete(uid, id)
       .then(({ synced }) => {
-        watchSync(synced, 'undo');
+        watchSync(synced, 'undo', surface);
         show('Movimiento deshecho');
       })
       .catch((err: unknown) => {
@@ -40,8 +45,16 @@ export function useQueuedTransactionSave() {
       });
   }
 
-  /** Crea un movimiento. `label` es lo que dice el aviso (p.ej. "Café $9.500"). */
-  async function saveNew(uid: string, draft: TransactionDraft, label: string): Promise<void> {
+  /**
+   * Crea un movimiento. `label` es lo que dice el aviso (p.ej. "Café $9.500"); `surface`, desde qué
+   * pantalla se anotó (para separar en el registro de uso sus "Deshacer" y errores de sincronización).
+   */
+  async function saveNew(
+    uid: string,
+    draft: TransactionDraft,
+    label: string,
+    surface?: Surface,
+  ): Promise<void> {
     const { id, synced } = queueTransaction(uid, draft);
     if (draft.budgetBoosts?.length) {
       // Un ingreso que sube presupuestos aplica esos aumentos cuando el servidor confirma el
@@ -49,9 +62,9 @@ export function useQueuedTransactionSave() {
       // (caso poco frecuente). Si falla, el formulario muestra el error.
       await synced;
     } else {
-      watchSync(synced, 'new');
+      watchSync(synced, 'new', surface);
     }
-    show(`Guardado · ${label}`, { undo: () => undoCreate(uid, id, draft.type) });
+    show(`Guardado · ${label}`, { undo: () => undoCreate(uid, id, draft.type, surface) });
   }
 
   /** Edita un movimiento existente. */

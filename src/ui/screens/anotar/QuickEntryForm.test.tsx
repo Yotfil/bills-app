@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QuickEntryForm } from './QuickEntryForm';
 import { useEntryPrefsStore } from '../../../store/entryPrefsStore';
+import { track } from '../../../data/usageTracker';
 import { buildConceptMemory, frequentConcepts } from '../../../domain/conceptMemory';
 import { buildEntryRefLists } from '../../../domain/entryRefOptions';
 import { HORMIGA_TAG, type Category, type TransactionDraft } from '../../../domain/types';
@@ -217,5 +218,17 @@ describe('QuickEntryForm', () => {
     fireEvent.click(saveButton());
     expect(await screen.findByRole('alert')).toHaveTextContent(/sin espacio/);
     expect(amountInput()).toHaveValue('28.000');
+  });
+
+  it('pasar a "Más opciones" se mide como traspaso, no como abandono', () => {
+    vi.mocked(track).mockClear();
+    const { onMoreOptions } = renderForm();
+    fireEvent.click(screen.getByRole('button', { name: /Comidas/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Más opciones/ }));
+    expect(onMoreOptions).toHaveBeenCalled();
+    expect(track).toHaveBeenCalledWith(
+      'capture_handoff',
+      expect.objectContaining({ mode: 'new', surface: 'anotar', fields: 'category' }),
+    );
   });
 });

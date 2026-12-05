@@ -20,7 +20,8 @@ const MIN_ABANDON_MS = 2000;
  * `onInputCapture` del <form>; llamar `saved` al guardar y `failed` (con un código) si hay error.
  *
  * Con `surface: 'anotar'` (formulario siempre a la vista) la captura no empieza al montar sino en el
- * primer toque, y tras guardar el siguiente toque abre una captura nueva.
+ * primer toque, y tras guardar el siguiente toque abre una captura nueva. Si el dueño sigue en el
+ * formulario completo ("Más opciones"), llamar `handedOff`: no es un abandono.
  */
 export function useCaptureMetrics(mode: 'new' | 'edit', { surface }: CaptureMetricsOptions = {}) {
   const startsOnTouch = surface === 'anotar';
@@ -114,5 +115,18 @@ export function useCaptureMetrics(mode: 'new' | 'edit', { surface }: CaptureMetr
   // los mensajes pueden incluir nombres de cuentas.
   const failed = useCallback((code: string) => track('capture_error', { ...base(), code }), [base]);
 
-  return { onFormEvent, saved, failed };
+  /** La captura sigue en otro formulario ("Más opciones"): se registra como traspaso, no abandono. */
+  const handedOff = useCallback(() => {
+    const s = state.current;
+    if (!s.started || s.fields.size === 0) return;
+    track('capture_handoff', {
+      ...base(),
+      msOpen: Date.now() - s.openedAt,
+      fields: [...s.fields].sort().join(','),
+    });
+    s.started = false;
+    s.fields = new Set();
+  }, [base]);
+
+  return { onFormEvent, saved, failed, handedOff };
 }

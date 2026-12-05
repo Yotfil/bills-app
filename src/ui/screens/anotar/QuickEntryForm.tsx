@@ -164,6 +164,8 @@ export function QuickEntryForm({
   }
 
   function moreOptions() {
+    // El dueño sigue anotando en el formulario completo: no es una captura abandonada.
+    metrics.handedOff();
     onMoreOptions({
       type: state.type,
       amount: state.amount,

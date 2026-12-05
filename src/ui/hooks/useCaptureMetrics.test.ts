@@ -146,6 +146,29 @@ describe('useCaptureMetrics', () => {
       expect(eventsNamed('capture_abandon')).toHaveLength(0);
     });
 
+    it('pasar a "Más opciones" no es un abandono: se registra como traspaso', () => {
+      const { result, unmount } = renderHook(useAnotarMetrics);
+      act(() => {
+        result.current.onFormEvent(fieldEvent('input', 'amount'));
+        vi.advanceTimersByTime(1500);
+        result.current.handedOff();
+      });
+      unmount();
+      expect(eventsNamed('capture_abandon')).toHaveLength(0);
+      expect(eventsNamed('capture_handoff')[0]![1]).toEqual({
+        mode: 'new',
+        surface: 'anotar',
+        msOpen: 1500,
+        fields: 'amount',
+      });
+    });
+
+    it('un traspaso sin haber tocado nada no se registra', () => {
+      const { result } = renderHook(useAnotarMetrics);
+      act(() => result.current.handedOff());
+      expect(tracked).not.toHaveBeenCalled();
+    });
+
     it('los errores llevan la superficie', () => {
       const { result } = renderHook(useAnotarMetrics);
       act(() => result.current.failed('save_failed'));
@@ -155,5 +178,13 @@ describe('useCaptureMetrics', () => {
         code: 'save_failed',
       });
     });
+  });
+
+  it("el formulario completo abierto desde Anotar se mide aparte (surface 'mas_opciones')", () => {
+    const { result } = renderHook(() => useCaptureMetrics('new', { surface: 'mas_opciones' }));
+    // Abre al montar, como siempre: el dueño llega con lo escrito y sigue de una vez.
+    expect(tracked).toHaveBeenCalledWith('capture_open', { mode: 'new', surface: 'mas_opciones' });
+    act(() => result.current.saved(info));
+    expect(eventsNamed('capture_save')[0]![1]).toMatchObject({ surface: 'mas_opciones' });
   });
 });
