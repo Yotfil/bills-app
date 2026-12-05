@@ -43,3 +43,6 @@ dev-dist
 
 # Respaldo local de datos del dueño (no versionar): ver backup/datos-reales.json
 backup/
+
+# Descargas del registro de uso (datos de uso del dueño): no se versionan
+mis-luks-uso-*.json
