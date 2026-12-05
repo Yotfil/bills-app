@@ -42,7 +42,7 @@ export function AntojoCapSection() {
     e.preventDefault();
     if (!canSave) return;
     // Del monto solo se registra el rango (§5.12).
-    track('antojo_cap_set', { bucket: amountBucket(parsed) });
+    track('antojo_cap_set', { amountBucket: amountBucket(parsed) });
     save(parsed, `Listo: se sugiere antojo hasta ${formatCop(parsed)}`);
   }
 

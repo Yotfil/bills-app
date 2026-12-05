@@ -50,7 +50,7 @@ describe('AntojoCapSection (tope por compra en Ajustes)', () => {
     fireEvent.click(saveButton());
 
     expect(setAntojoMaxPerPurchase).toHaveBeenCalledWith('u1', 20_000);
-    expect(track).toHaveBeenCalledWith('antojo_cap_set', { bucket: '15k-50k' });
+    expect(track).toHaveBeenCalledWith('antojo_cap_set', { amountBucket: '15k-50k' });
     expect(text(useToastStore.getState().toast?.text)).toBe(
       'Listo: se sugiere antojo hasta $ 20.000',
     );
