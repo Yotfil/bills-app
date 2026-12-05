@@ -1,4 +1,11 @@
-import { useEffect, useReducer, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useReducer,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { SegmentedTabs } from '../../components/SegmentedTabs';
 import { MoneyInput } from '../../components/MoneyInput';
 import { useCaptureMetrics } from '../../hooks/useCaptureMetrics';
@@ -55,6 +62,7 @@ export function QuickEntryForm({
   antojoCap,
   onSave,
   onMoreOptions,
+  ref,
 }: QuickEntryFormProps) {
   const refsByType = useEntryPrefsStore((s) => s.refsByType);
   const remember = useEntryPrefsStore((s) => s.remember);
@@ -82,6 +90,19 @@ export function QuickEntryForm({
     amountRef.current?.focus();
     amountRef.current?.select();
   }, [focusTick]);
+  // El aviso "Ayer no anotaste nada" pasa a anotar lo de ayer: fecha en "Ayer" y foco en el monto.
+  // Solo usa funciones estables de React, así que el objeto se crea una vez.
+  useImperativeHandle(
+    ref,
+    () => ({
+      startCatchUp() {
+        setError(null);
+        dispatchState({ kind: 'daysAgo', daysAgo: 1 });
+        setFocusTick((tick) => tick + 1);
+      },
+    }),
+    [],
+  );
 
   const isExpense = state.type === 'expense';
   // Los medios recordados pueden estar archivados o ser en divisa: esos cuentan como sin elegir.

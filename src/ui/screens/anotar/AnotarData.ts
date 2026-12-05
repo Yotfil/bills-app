@@ -15,4 +15,5 @@ export interface AnotarData {
   latest: Transaction[]; // "lo último que anotaste", lo más reciente primero
   allCategories: Category[]; // todas, también archivadas: ícono de los movimientos viejos
   nameOf: (ref: EntityRef | null) => string; // nombre de la cuenta, tarjeta o crédito
+  missedDay: string | null; // 'YYYY-MM-DD' de ayer si no se anotó nada a mano; null = no avisar
 }

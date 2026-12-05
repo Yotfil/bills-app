@@ -12,9 +12,12 @@ import { buildEntryRefLists } from '../../../domain/entryRefOptions';
 import { ENTRY_TYPE_LABELS } from '../../../domain/transactionDraft';
 import { spendingLeft } from '../../../domain/spendingPlan';
 import { latestEntries } from '../../../domain/recentEntries';
+import { missedEntriesOn } from '../../../domain/entryReminder';
 import { buildEntityNameLookup } from '../../../lib/entityRef';
 import {
   captureMoment,
+  dayKey,
+  daysAgoDateInput,
   daysInMonthOf,
   fromDateInputValue,
   transactionPeriodMonth,
@@ -40,7 +43,8 @@ const LATEST_COUNT = 5;
 
 /**
  * Datos de la pantalla Anotar (§16.1): medios, categorías por uso y memoria de conceptos para el
- * formulario, y el contexto que lo rodea ("te queda para gastar", lo último que se anotó).
+ * formulario, y el contexto que lo rodea ("te queda para gastar", lo último que se anotó y el aviso de
+ * "ayer no anotaste nada").
  */
 export function useAnotarData(): AnotarData {
   const accounts = useUserCollection<Account>(subscribeAccounts);
@@ -86,6 +90,14 @@ export function useAnotarData(): AnotarData {
           daysInMonth: daysInMonthOf(today),
         });
 
+  // Aviso "Ayer no anotaste nada" (lo decide el dominio). Mientras cargan los movimientos no se avisa:
+  // con la lista vacía parecería que no hay nada anotado.
+  const yesterday = daysAgoDateInput(1, today);
+  const missedDay =
+    !transactionsLoading && missedEntriesOn(transactions, yesterday, (t) => dayKey(t.date))
+      ? yesterday
+      : null;
+
   return {
     categories: rankCategoriesByUse(spendCategories, recent),
     lists,
@@ -104,5 +116,6 @@ export function useAnotarData(): AnotarData {
       cards: cards.items,
       loans: loans.items,
     }),
+    missedDay,
   };
 }
