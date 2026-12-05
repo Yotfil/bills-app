@@ -9,7 +9,7 @@ import { useCaptureMetrics } from '../hooks/useCaptureMetrics';
 import { useQueuedTransactionSave } from '../hooks/useQueuedTransactionSave';
 import { useUsdRateTable } from '../hooks/useUsdRateTable';
 import { useSessionStore } from '../../store/sessionStore';
-import { useEntryPrefsStore } from '../../store/entryPrefsStore';
+import { useEntryPrefsStore, type EntryType } from '../../store/entryPrefsStore';
 import { subscribeAccounts } from '../../data/accountRepository';
 import { subscribeCards } from '../../data/cardRepository';
 import { subscribeCategories } from '../../data/categoryRepository';
@@ -19,7 +19,6 @@ import {
   buildManualTransactionDraft,
   defaultConcept,
   ENTRY_TYPE_LABELS,
-  type ManualEntryInput,
 } from '../../domain/transactionDraft';
 import { validateTransaction, validationErrorMessage } from '../../domain/validation';
 import {
@@ -44,7 +43,6 @@ import type {
   TransactionDraft,
 } from '../../domain/types';
 
-type EntryType = ManualEntryInput['type'];
 
 const refToValue = (ref: EntityRef | null): string => (ref ? `${ref.kind}:${ref.id}` : '');
 function valueToRef(value: string): EntityRef | null {
@@ -242,6 +240,8 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
   // que suele entrar un ingreso). Si no hay nada recordado, se conserva el origen y se limpia el
   // destino (el de otro tipo no aplica: un ingreso entra a una cuenta, un abono va a una deuda).
   function changeType(next: EntryType) {
+    // Re-tocar el tipo activo no debe pisar el medio que el dueño ya cambió a mano.
+    if (next === type) return;
     setType(next);
     if (isEdit) return;
     const remembered = refsByType[next];
@@ -428,8 +428,11 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
       draft.foreignAmount = entryCurrency ? parsedForeign : null;
     }
 
-    // Para la métrica: el medio que se ofreció por defecto para este tipo (antes de guardar).
-    const rememberedSource = refsByType[type]?.source ?? null;
+    // Para la métrica: ¿se guardó con la cuenta que se ofreció por defecto para este tipo? En un
+    // ingreso la cuenta que importa es el destino; en los demás, el origen.
+    const remembered = refsByType[type];
+    const defaultRef = type === 'income' ? remembered?.destination : remembered?.source;
+    const usedRef = type === 'income' ? draft.destination : draft.source;
     const errors = validateTransaction(draft);
     if (errors.length > 0) {
       metrics.failed(errors[0]!);
@@ -457,8 +460,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
         hasConcept: isTypedConcept(concept),
         hasNote: note.trim().length > 0,
         foreignCurrency: !!draft.foreignCurrency,
-        keptDefaultSource:
-          !!rememberedSource && refToValue(draft.source) === refToValue(rememberedSource),
+        keptDefaultSource: !!defaultRef && refToValue(usedRef) === refToValue(defaultRef),
       });
       // Solo lo anotado nuevo enseña los valores por defecto (corregir un movimiento viejo no).
       if (!isEdit) rememberPrefs(type, { source: draft.source, destination: draft.destination });

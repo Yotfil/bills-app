@@ -98,7 +98,7 @@ vi.mock('../../data/budgetRepository', () => ({
 }));
 vi.mock('../../data/transactionService', () => ({
   queueTransaction: vi.fn(),
-  queueTransactionEdit: vi.fn(async () => ({ synced: Promise.resolve() })),
+  queueTransactionEdit: vi.fn(async () => ({ synced: Promise.resolve(), touchesBudgets: false })),
   queueTransactionDelete: vi.fn(async () => ({ synced: Promise.resolve() })),
 }));
 vi.mock('../../data/usageTracker', () => ({ track: vi.fn() }));
@@ -112,6 +112,7 @@ beforeEach(() => {
   mockedCreate.mockReset();
   mockedCreate.mockReturnValue(queued());
   mockedDelete.mockClear();
+  vi.mocked(queueTransactionEdit).mockClear();
   useSessionStore.setState({
     user: { uid: 'u1', email: 'a@b.co', displayName: null },
     status: 'authenticated',
@@ -119,6 +120,23 @@ beforeEach(() => {
   useEntryPrefsStore.setState({ refsByType: {} });
   useToastStore.setState({ toast: null });
 });
+
+// Pago de un fijo ya registrado (para los tests de edición).
+const luzPayment = {
+  id: 'txn-fijo',
+  type: 'expense',
+  amount: 230_000,
+  concept: 'Luz',
+  categoryId: 'cat-1',
+  source: { kind: 'account', id: 'acc-1' },
+  destination: null,
+  adjustmentDirection: null,
+  tags: [],
+  note: null,
+  fixedMonthlyId: 'fx-luz',
+  periodMonth: '2026-11',
+  date: { toDate: () => new Date(2026, 11, 3, 12) },
+} as unknown as Transaction;
 
 const fillAmount = (value: string) =>
   fireEvent.change(screen.getByPlaceholderText('0'), { target: { value } });
@@ -163,9 +181,10 @@ describe('TransactionForm', () => {
   it('tras anotar un ingreso, el siguiente movimiento abre en gasto con el medio del último gasto', async () => {
     const onDone = vi.fn();
     const first = render(<TransactionForm onDone={onDone} />);
+    // Gasto con la tarjeta e ingreso a una cuenta: medios distintos, para notar si se mezclan.
     fillAmount('25000');
     fireEvent.click(screen.getByRole('button', { name: /Comidas/ }));
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'account:acc-1' } });
+    fireEvent.change(screen.getByLabelText('Medio de pago'), { target: { value: 'card:tc-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await vi.waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
 
@@ -180,10 +199,20 @@ describe('TransactionForm', () => {
 
     render(<TransactionForm onDone={vi.fn()} />);
     expect(screen.getByRole('button', { name: /Comidas/ })).toBeInTheDocument(); // abrió en gasto
-    expect(screen.getByRole('combobox')).toHaveValue('account:acc-1');
+    expect(screen.getByLabelText('Medio de pago')).toHaveValue('card:tc-1');
     // Y al pasar a ingreso, propone la cuenta a la que entró el último ingreso.
     fireEvent.click(screen.getByRole('button', { name: 'Ingreso' }));
     expect(screen.getByLabelText('Entra a')).toHaveValue('account:acc-1');
+  });
+
+  it('volver a tocar el tipo activo no pisa el medio elegido a mano', () => {
+    useEntryPrefsStore.setState({
+      refsByType: { expense: { source: { kind: 'account', id: 'acc-1' }, destination: null } },
+    });
+    render(<TransactionForm onDone={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Medio de pago'), { target: { value: 'card:tc-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gasto' }));
+    expect(screen.getByLabelText('Medio de pago')).toHaveValue('card:tc-1');
   });
 
   it('guarda sin esperar al servidor: cierra aunque la sincronización siga pendiente', async () => {
@@ -426,22 +455,7 @@ describe('TransactionForm', () => {
   });
 
   it('editar el pago de un fijo conserva su enlace al fijo y su mes contable', async () => {
-    const existing = {
-      id: 'txn-fijo',
-      type: 'expense',
-      amount: 230_000,
-      concept: 'Luz',
-      categoryId: 'cat-1',
-      source: { kind: 'account', id: 'acc-1' },
-      destination: null,
-      adjustmentDirection: null,
-      tags: [],
-      note: null,
-      fixedMonthlyId: 'fx-luz',
-      periodMonth: '2026-11',
-      date: { toDate: () => new Date(2026, 11, 3, 12) },
-    } as unknown as Transaction;
-    render(<TransactionForm existing={existing} onDone={vi.fn()} />);
+    render(<TransactionForm existing={luzPayment} onDone={vi.fn()} />);
 
     fillAmount('215000');
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
@@ -452,6 +466,36 @@ describe('TransactionForm', () => {
     expect(draft.amount).toBe(215_000);
     expect(draft.fixedMonthlyId).toBe('fx-luz');
     expect(draft.periodMonth).toBe('2026-11');
+  });
+
+  it('editar sin red un gasto no bloquea el formulario', async () => {
+    vi.mocked(queueTransactionEdit).mockResolvedValueOnce({
+      synced: new Promise(() => {}), // nunca confirma (sin red)
+      touchesBudgets: false,
+    });
+    const onDone = vi.fn();
+    render(<TransactionForm existing={luzPayment} onDone={onDone} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  });
+
+  it('si la edición toca aumentos de presupuesto, espera la confirmación del servidor', async () => {
+    let confirm!: () => void;
+    vi.mocked(queueTransactionEdit).mockResolvedValueOnce({
+      synced: new Promise<void>((resolve) => {
+        confirm = resolve;
+      }),
+      touchesBudgets: true,
+    });
+    const onDone = vi.fn();
+    render(<TransactionForm existing={luzPayment} onDone={onDone} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(onDone).not.toHaveBeenCalled();
+    confirm();
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
   });
 
   it('si el guardado falla, muestra el error y no cierra el form', async () => {
