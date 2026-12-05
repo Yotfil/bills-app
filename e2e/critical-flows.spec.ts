@@ -72,9 +72,10 @@ test('registrar un gasto se refleja en el saldo y el dashboard', async ({ page }
   await page.getByLabel('Medio de pago').selectOption({ label: 'Cuenta Test' });
   await page.getByRole('button', { name: 'Guardar', exact: true }).click();
 
-  // El movimiento aparece en el registro.
+  // El movimiento aparece en el registro (dentro de <main>: el aviso "Guardado · Comidas…" también
+  // dice "Comidas" y vive fuera, en el layout).
   await expect(page).toHaveURL(/\/registro/);
-  await expect(page.getByText('Comidas')).toBeVisible();
+  await expect(page.locator('main').getByText('Comidas')).toBeVisible();
 
   // Y el disponible real bajó a 950.000 en el dashboard.
   await tab(page, /Inicio/).click();

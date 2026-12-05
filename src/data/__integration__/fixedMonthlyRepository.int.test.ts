@@ -13,6 +13,7 @@ import { accountsCol, fixedMonthlyCol, transactionsCol } from '../collections';
 import { createAccount } from '../accountRepository';
 import { create, getById } from '../crud';
 import { payFixed } from '../fixedMonthlyRepository';
+import { editTransaction } from '../transactionService';
 import type { CreateInput } from '../crud';
 import type { FixedObligationMonthly } from '../../domain/types';
 
@@ -106,6 +107,29 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(txnSnap.exists()).toBe(true);
     expect(txnSnap.data()?.fixedMonthlyId).toBe(fixed.id);
     expect(await balanceOf(accId)).toBe(400_000);
+  });
+
+  it('editar el monto del movimiento del pago actualiza el monto pagado del fijo', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Pago editado',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const fixed = await seedFixed(accId, 230_000);
+    await payFixed(uid, fixed, { amount: 230_000, paymentMethod: fixed.paymentMethod });
+    const paid = await getById(fixedMonthlyCol(uid), fixed.id);
+    const txnId = paid!.transactionId!;
+    const txn = await getById(transactionsCol(uid), txnId);
+
+    // La factura llegó por menos: se corrige el movimiento desde el Registro.
+    const { id: _id, createdAt: _c, updatedAt: _u, schemaVersion: _s, ...draft } = txn!;
+    await editTransaction(uid, txnId, { ...draft, amount: 215_000 });
+
+    const edited = await getById(fixedMonthlyCol(uid), fixed.id);
+    expect(edited?.status).toBe('paid');
+    expect(edited?.transactionId).toBe(txnId);
+    expect(edited?.paidAmount).toBe(215_000);
+    expect(await balanceOf(accId)).toBe(785_000);
   });
 
   // Caso OFFLINE: payFixed no hace lecturas, así que su ÚNICO commit (movimiento + marca de
