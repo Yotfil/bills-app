@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QuickEntryForm } from './QuickEntryForm';
 import { useEntryPrefsStore } from '../../../store/entryPrefsStore';
 import { track } from '../../../data/usageTracker';
@@ -15,6 +16,7 @@ import {
   makeTxn,
 } from '../../../domain/__tests__/fixtures';
 import type { QuickEntryFormProps } from './QuickEntryFormProps';
+import type { QuickEntryFormHandle } from './QuickEntryFormHandle';
 
 // CLAUDE.md §16.1 — Formulario de la pantalla Anotar. Sin Firestore: los datos llegan por props y el
 // guardado es un callback (la pantalla lo conecta con `saveNew`).
@@ -241,5 +243,19 @@ describe('QuickEntryForm', () => {
       'capture_handoff',
       expect.objectContaining({ mode: 'new', surface: 'anotar', fields: 'category' }),
     );
+  });
+
+  it('ponerse al día desde el aviso: fecha en "Ayer" y el cursor en el monto', async () => {
+    const ref = createRef<QuickEntryFormHandle>();
+    const props = renderForm({ ref });
+    act(() => ref.current!.startCatchUp());
+    expect(screen.getByRole('button', { name: 'Ayer' })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(amountInput()).toHaveFocus());
+
+    fireEvent.change(amountInput(), { target: { value: '12000' } });
+    fireEvent.click(screen.getByRole('button', { name: /Comidas/ }));
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(props.onSave).toHaveBeenCalled());
+    expect(toDateInputValue(savedDraft(props).date)).toBe(daysAgoDateInput(1));
   });
 });

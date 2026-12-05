@@ -44,7 +44,6 @@ import { foreignCardDelta } from '../domain/foreignCardLedger';
 import type { TransactionDraft } from '../domain/types';
 import type { RecalculationCorrections } from './RecalculationCorrections';
 import type { QueuedTransaction } from './QueuedTransaction';
-import type { QueuedWrite } from './QueuedWrite';
 import type { QueuedEdit } from './QueuedEdit';
 
 export type { RecalculationCorrections } from './RecalculationCorrections';
@@ -313,9 +312,10 @@ export async function editTransaction(
  * si ya se volvió a pagar con otro). Lecturas con `getDoc` (offline → caché, que ya incluye las
  * escrituras locales pendientes: sirve para "Deshacer" un movimiento recién creado).
  */
-export async function queueTransactionDelete(uid: string, id: string): Promise<QueuedWrite> {
+export async function queueTransactionDelete(uid: string, id: string): Promise<QueuedEdit> {
   const snap = await getDoc(doc(transactionsCol(uid), id));
-  if (!snap.exists()) return { synced: Promise.resolve() }; // ya no existe: nada que revertir
+  // Ya no existe: nada que revertir.
+  if (!snap.exists()) return { synced: Promise.resolve(), touchesBudgets: false };
   const data = snap.data();
 
   // Si el movimiento lo creó un fijo, ese fijo vuelve a pendiente — solo si aún apunta a ESTE.
@@ -339,7 +339,8 @@ export async function queueTransactionDelete(uid: string, id: string): Promise<Q
   }
   // Revierte los aumentos de presupuesto que este ingreso había aplicado (§5.9).
   const synced = batch.commit().then(() => applyBudgetBoosts(uid, data.budgetBoosts, -1));
-  return { synced };
+  // Esa reversión ocurre cuando el servidor confirma: quien elimina debería esperar `synced`.
+  return { synced, touchesBudgets: (data.budgetBoosts?.length ?? 0) > 0 };
 }
 
 /** Elimina un movimiento y ESPERA a que el servidor lo confirme (sin red: hasta reconectar). */

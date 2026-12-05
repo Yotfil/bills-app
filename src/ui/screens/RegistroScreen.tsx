@@ -1,18 +1,15 @@
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useUserCollection } from '../hooks/useUserCollection';
-import { useSessionStore } from '../../store/sessionStore';
-import { Modal } from '../components/Modal';
 import { DisponibleRealBar } from '../components/DisponibleRealBar';
 import { TransactionList } from '../components/TransactionList';
-import { TransactionForm } from './TransactionForm';
+import { EditTransactionModal } from './EditTransactionModal';
 import { TransactionFilters } from './TransactionFilters';
 import { subscribeTransactions } from '../../data/transactionRepository';
 import { subscribeAccounts } from '../../data/accountRepository';
 import { subscribeCards } from '../../data/cardRepository';
 import { subscribeLoans } from '../../data/loanRepository';
 import { subscribeCategories } from '../../data/categoryRepository';
-import { deleteTransaction } from '../../data/transactionService';
 import {
   EMPTY_TRANSACTION_FILTER,
   filterTransactions,
@@ -23,7 +20,6 @@ import type { Account, Category, CreditCard, Loan, Transaction } from '../../dom
 import { track } from '../../data/usageTracker';
 
 export function RegistroScreen() {
-  const uid = useSessionStore((s) => s.user?.uid);
   const { items: transactions, loading } = useUserCollection<Transaction>(subscribeTransactions);
   const { items: accounts } = useUserCollection<Account>(subscribeAccounts);
   const { items: cards } = useUserCollection<CreditCard>(subscribeCards);
@@ -53,14 +49,6 @@ export function RegistroScreen() {
     setFilter(next);
   }
 
-  async function handleDelete(txn: Transaction) {
-    if (!uid) return;
-    if (!confirm('¿Eliminar este movimiento? Se revertirá su efecto en los saldos.')) return;
-    await deleteTransaction(uid, txn.id);
-    track('txn_delete', { type: txn.type });
-    setEditing(null);
-  }
-
   return (
     <div className="mx-auto flex max-w-md flex-col gap-4 p-4 pb-24">
       <DisponibleRealBar />
@@ -80,7 +68,11 @@ export function RegistroScreen() {
       {loading && <p className="text-slate-400">Cargando…</p>}
       {!loading && transactions.length === 0 && (
         <p className="text-slate-500">
-          Aún no hay movimientos. Toca “+” para registrar el primero.
+          Aún no hay movimientos.{' '}
+          <Link to="/" className="font-medium text-slate-700 underline">
+            Anota el primero
+          </Link>
+          .
         </p>
       )}
       {!loading && transactions.length > 0 && visible.length === 0 && (
@@ -107,21 +99,7 @@ export function RegistroScreen() {
         onSelect={setEditing}
       />
 
-      <Modal open={!!editing} title="Editar movimiento" onClose={() => setEditing(null)}>
-        {editing && (
-          <div className="flex flex-col gap-4">
-            <TransactionForm existing={editing} onDone={() => setEditing(null)} />
-            <button
-              data-track="movimiento_eliminar"
-              type="button"
-              onClick={() => handleDelete(editing)}
-              className="rounded-xl border border-red-200 py-2.5 text-sm font-medium text-red-600"
-            >
-              Eliminar movimiento
-            </button>
-          </div>
-        )}
-      </Modal>
+      <EditTransactionModal transaction={editing} onClose={() => setEditing(null)} />
     </div>
   );
 }

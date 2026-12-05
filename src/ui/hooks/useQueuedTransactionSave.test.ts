@@ -11,13 +11,14 @@ import { makeTxn } from '../../domain/__tests__/fixtures';
 vi.mock('../../data/transactionService', () => ({
   queueTransaction: vi.fn(() => ({ id: 'txn-1', synced: Promise.resolve() })),
   queueTransactionEdit: vi.fn(),
-  queueTransactionDelete: vi.fn(async () => ({ synced: Promise.resolve() })),
+  queueTransactionDelete: vi.fn(async () => ({ synced: Promise.resolve(), touchesBudgets: false })),
 }));
 vi.mock('../../data/usageTracker', () => ({ track: vi.fn() }));
 
 beforeEach(() => {
   vi.mocked(track).mockClear();
   vi.mocked(queueTransaction).mockClear();
+  vi.mocked(queueTransactionDelete).mockClear();
   useToastStore.setState({ toast: null, error: null });
 });
 
@@ -53,5 +54,36 @@ describe('useQueuedTransactionSave', () => {
         code: 'sync_failed',
       }),
     );
+  });
+
+  it('eliminar no espera al servidor: avisa al instante y, si el servidor lo rechaza, lo registra', async () => {
+    vi.mocked(queueTransactionDelete).mockResolvedValueOnce({
+      synced: Promise.reject(new Error('permiso')),
+      touchesBudgets: false,
+    });
+    const { result } = renderHook(() => useQueuedTransactionSave());
+    await act(() => result.current.saveDelete('u1', 'txn-9'));
+    expect(queueTransactionDelete).toHaveBeenCalledWith('u1', 'txn-9');
+    expect(useToastStore.getState().toast?.text).toBe('Movimiento eliminado');
+    await vi.waitFor(() =>
+      expect(track).toHaveBeenCalledWith('capture_error', { mode: 'delete', code: 'sync_failed' }),
+    );
+    expect(useToastStore.getState().error?.text).toContain('No se pudo eliminar en el servidor');
+  });
+
+  it('eliminar un ingreso que subió presupuestos sí espera al servidor antes de avisar', async () => {
+    let confirm!: () => void;
+    const synced = new Promise<void>((resolve) => (confirm = resolve));
+    vi.mocked(queueTransactionDelete).mockResolvedValueOnce({ synced, touchesBudgets: true });
+    const { result } = renderHook(() => useQueuedTransactionSave());
+    let done = false;
+    const deleting = result.current.saveDelete('u1', 'txn-9').then(() => (done = true));
+    await vi.waitFor(() => expect(queueTransactionDelete).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(done).toBe(false);
+    expect(useToastStore.getState().toast).toBeNull();
+    confirm();
+    await act(() => deleting);
+    expect(useToastStore.getState().toast?.text).toBe('Movimiento eliminado');
   });
 });

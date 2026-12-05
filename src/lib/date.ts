@@ -103,6 +103,11 @@ export function captureMoment(
   return dayStartMillis(toDateInputValue(date)) + msIntoDay;
 }
 
+/** Días del mes de `date` (28 a 31). El día 0 del mes siguiente es el último de este. */
+export function daysInMonthOf(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+}
+
 /** Desplaza una clave de mes 'YYYY-MM' por `delta` meses (puede ser negativo). */
 export function addMonths(month: string, delta: number): string {
   const [year, m] = month.split('-').map(Number);

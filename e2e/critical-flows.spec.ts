@@ -83,9 +83,15 @@ test('anotar un gasto desde la pantalla inicial se refleja en el saldo y el dash
   // El medio se conserva para el siguiente gasto.
   await expect(page.getByLabel('Medio de pago')).toHaveValue(/^account:/);
 
+  // También en "Lo último que anotaste", sin salir de Anotar.
+  await expect(
+    page.locator('main section', { hasText: 'Lo último que anotaste' }).getByText('Comidas'),
+  ).toBeVisible();
+
   // El movimiento aparece en el registro (dentro de <main>: el aviso "Guardado · Comidas…" también
-  // dice "Comidas" y vive fuera, en el layout).
+  // dice "Comidas" y vive fuera, en el layout). Se espera el título: Anotar también dice "Comidas".
   await tab(page, /Registro/).click();
+  await expect(page.getByRole('heading', { name: 'Registro' })).toBeVisible();
   await expect(page.locator('main').getByText('Comidas')).toBeVisible();
 
   // Y el disponible real bajó a 950.000 en Resumen (el dashboard).
@@ -104,7 +110,45 @@ test('"Deshacer" quita el gasto recién anotado', async ({ page }) => {
   await tab(page, /Resumen/).click();
   await expect(page.getByText(copDigits(1_000_000)).first()).toBeVisible();
   await tab(page, /Registro/).click();
+  await expect(page.getByRole('heading', { name: 'Registro' })).toBeVisible();
   await expect(page.locator('main').getByText('Comidas')).toBeHidden();
+});
+
+test('Anotar muestra cuánto queda para gastar y lo último anotado, que se corrige ahí mismo', async ({
+  page,
+}) => {
+  await signUpWithAccount(page, { name: 'Cuenta Test', balance: 1_000_000 });
+
+  // Sin presupuestos no hay contra qué medir: Anotar invita a definir los topes y lleva a crearlos.
+  await page.getByRole('link', { name: /Define tus topes del mes/ }).click();
+  await page.getByRole('button', { name: '+ Nuevo presupuesto' }).click();
+  await page.getByLabel('Categoría').selectOption({ label: 'Comidas' });
+  await page.getByPlaceholder(/Tope base/).fill('400000');
+  await page.getByRole('button', { name: 'Crear presupuesto' }).click();
+
+  // De vuelta en Anotar queda todo el tope (§16.1).
+  await tab(page, /Anotar/).click();
+  const teQueda = page.getByRole('link', { name: /Te queda para gastar este mes/ });
+  await expect(teQueda).toContainText(copDigits(400_000));
+
+  // Un gasto lo baja y aparece en "Lo último que anotaste".
+  await anotarGasto(page, 50_000, 'Comidas', 'Cuenta Test');
+  await expect(teQueda).toContainText(copDigits(350_000));
+  const latest = page.locator('main section', { hasText: 'Lo último que anotaste' });
+  await expect(latest.getByText('Hoy · Gasto · Cuenta Test')).toBeVisible();
+
+  // Se corrige sin salir de Anotar: el nuevo monto se refleja en lo que queda.
+  await latest.getByRole('button', { name: /Comidas/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Editar movimiento' });
+  await dialog.getByLabel('Monto (COP)').fill('80000');
+  await dialog.getByRole('button', { name: 'Guardar cambios' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Anotar' })).toBeVisible();
+  await expect(teQueda).toContainText(copDigits(320_000));
+
+  // "Ver todo" lleva al Registro.
+  await latest.getByRole('link', { name: 'Ver todo ›' }).click();
+  await expect(page.getByRole('heading', { name: 'Registro' })).toBeVisible();
 });
 
 /** Crea una plantilla de fijo (gasto) y genera los fijos del mes. Deja la pantalla en Fijos. */
