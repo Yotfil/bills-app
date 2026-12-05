@@ -4,6 +4,7 @@ import {
   addMonths,
   captureMoment,
   daysAgoDateInput,
+  daysInMonthOf,
   recentMonthKeys,
   transactionPeriodMonth,
 } from './date';
@@ -54,6 +55,18 @@ describe('daysAgoDateInput', () => {
   it('cruza el cambio de mes y de año', () => {
     expect(daysAgoDateInput(1, new Date(2026, 2, 1, 8, 0))).toBe('2026-02-28');
     expect(daysAgoDateInput(2, new Date(2027, 0, 1, 23, 59))).toBe('2026-12-30');
+  });
+});
+
+describe('daysInMonthOf', () => {
+  it('cuenta los días del mes de la fecha (meses de 30 y 31)', () => {
+    expect(daysInMonthOf(new Date(2026, 11, 5))).toBe(31);
+    expect(daysInMonthOf(new Date(2026, 3, 30))).toBe(30);
+  });
+
+  it('febrero tiene 28 días, o 29 en año bisiesto', () => {
+    expect(daysInMonthOf(new Date(2026, 1, 10))).toBe(28);
+    expect(daysInMonthOf(new Date(2028, 1, 10))).toBe(29);
   });
 });
 
