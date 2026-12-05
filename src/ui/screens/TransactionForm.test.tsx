@@ -3,7 +3,9 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { TransactionForm } from './TransactionForm';
 import { useSessionStore } from '../../store/sessionStore';
 import { useEntryPrefsStore } from '../../store/entryPrefsStore';
-import { createTransaction } from '../../data/transactionService';
+import { useToastStore } from '../../store/toastStore';
+import { formatCop } from '../../lib/currency';
+import { queueTransaction, queueTransactionDelete } from '../../data/transactionService';
 import type { Account, Category, CreditCard, TransactionDraft } from '../../domain/types';
 
 // Mockeamos repos y servicio: el form no debe tocar Firestore en tests (§13.2).
@@ -85,20 +87,27 @@ vi.mock('../../data/budgetRepository', () => ({
   },
 }));
 vi.mock('../../data/transactionService', () => ({
-  createTransaction: vi.fn(async () => 'txn-1'),
-  editTransaction: vi.fn(async () => undefined),
+  queueTransaction: vi.fn(),
+  queueTransactionEdit: vi.fn(async () => ({ synced: Promise.resolve() })),
+  queueTransactionDelete: vi.fn(async () => ({ synced: Promise.resolve() })),
 }));
+vi.mock('../../data/usageTracker', () => ({ track: vi.fn() }));
 
-const mockedCreate = vi.mocked(createTransaction);
+// Guardar NO espera al servidor (§16.1): el servicio devuelve el id al instante y `synced` aparte.
+const mockedCreate = vi.mocked(queueTransaction);
+const mockedDelete = vi.mocked(queueTransactionDelete);
+const queued = (synced: Promise<void> = Promise.resolve()) => ({ id: 'txn-1', synced });
 
 beforeEach(() => {
-  mockedCreate.mockClear();
-  mockedCreate.mockResolvedValue('txn-1');
+  mockedCreate.mockReset();
+  mockedCreate.mockReturnValue(queued());
+  mockedDelete.mockClear();
   useSessionStore.setState({
     user: { uid: 'u1', email: 'a@b.co', displayName: null },
     status: 'authenticated',
   });
   useEntryPrefsStore.setState({ lastType: 'expense', lastSource: null });
+  useToastStore.setState({ toast: null });
 });
 
 const fillAmount = (value: string) =>
@@ -137,6 +146,47 @@ describe('TransactionForm', () => {
     useEntryPrefsStore.setState({ lastSource: { kind: 'account', id: 'acc-1' } });
     render(<TransactionForm onDone={vi.fn()} />);
     expect(screen.getByRole('combobox')).toHaveValue('account:acc-1');
+  });
+
+  it('guarda sin esperar al servidor: cierra aunque la sincronización siga pendiente', async () => {
+    mockedCreate.mockReturnValueOnce(queued(new Promise(() => {}))); // nunca confirma (sin red)
+    const onDone = vi.fn();
+    render(<TransactionForm onDone={onDone} />);
+
+    fillAmount('9500');
+    fireEvent.click(screen.getByRole('button', { name: /Comidas/ }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'account:acc-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  });
+
+  it('confirma con un aviso y "Deshacer" borra el movimiento recién creado', async () => {
+    render(<TransactionForm onDone={vi.fn()} />);
+    fillAmount('9500');
+    fireEvent.change(screen.getByPlaceholderText('Concepto (opcional)'), {
+      target: { value: 'Café' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Comidas/ }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'account:acc-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await vi.waitFor(() => expect(useToastStore.getState().toast).not.toBeNull());
+    const toast = useToastStore.getState().toast!;
+    expect(toast.text).toBe(`Guardado · Café ${formatCop(9_500)}`);
+    toast.undo!();
+    await vi.waitFor(() => expect(mockedDelete).toHaveBeenCalledWith('u1', 'txn-1'));
+  });
+
+  it('si el servidor rechaza después, avisa con un error', async () => {
+    mockedCreate.mockReturnValueOnce(queued(Promise.reject(new Error('permission-denied'))));
+    render(<TransactionForm onDone={vi.fn()} />);
+    fillAmount('9500');
+    fireEvent.click(screen.getByRole('button', { name: /Comidas/ }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'account:acc-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await vi.waitFor(() => expect(useToastStore.getState().toast?.tone).toBe('error'));
   });
 
   it('un ingreso a una cuenta en divisa se captura en USD y guarda el COP convertido', async () => {
@@ -338,7 +388,9 @@ describe('TransactionForm', () => {
   });
 
   it('si el guardado falla, muestra el error y no cierra el form', async () => {
-    mockedCreate.mockRejectedValueOnce(new Error('sin red'));
+    mockedCreate.mockImplementationOnce(() => {
+      throw new Error('no se pudo aplicar');
+    });
     const onDone = vi.fn();
     render(<TransactionForm onDone={onDone} />);
 

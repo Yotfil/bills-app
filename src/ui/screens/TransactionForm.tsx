@@ -6,6 +6,7 @@ import type { TransactionFormProps } from './TransactionFormProps';
 import { useUserCollection } from '../hooks/useUserCollection';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useCaptureMetrics } from '../hooks/useCaptureMetrics';
+import { useQueuedTransactionSave } from '../hooks/useQueuedTransactionSave';
 import { useUsdRateTable } from '../hooks/useUsdRateTable';
 import { useSessionStore } from '../../store/sessionStore';
 import { useEntryPrefsStore } from '../../store/entryPrefsStore';
@@ -14,7 +15,6 @@ import { subscribeCards } from '../../data/cardRepository';
 import { subscribeCategories } from '../../data/categoryRepository';
 import { subscribeLoans } from '../../data/loanRepository';
 import { subscribeBudgets } from '../../data/budgetRepository';
-import { createTransaction, editTransaction } from '../../data/transactionService';
 import {
   buildManualTransactionDraft,
   defaultConcept,
@@ -63,6 +63,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
   const rememberPrefs = useEntryPrefsStore((s) => s.remember);
   const lastSource = useEntryPrefsStore((s) => s.lastSource);
   const lastType = useEntryPrefsStore((s) => s.lastType);
+  const { saveNew, saveEdit } = useQueuedTransactionSave();
 
   const activeAccounts = accounts.filter((a) => !a.archived);
   const activeCards = cards.filter((c) => !c.archived);
@@ -412,11 +413,13 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
       return;
     }
 
+    // Guarda sin esperar al servidor (§16.1): el movimiento queda en el dispositivo al instante y un
+    // aviso lo confirma (con "Deshacer" si es nuevo). Solo falla aquí si ni siquiera se pudo aplicar.
     const ok = await run(async () => {
       if (isEdit && existing) {
-        await editTransaction(uid, existing.id, draft);
+        await saveEdit(uid, existing.id, draft);
       } else {
-        await createTransaction(uid, draft);
+        await saveNew(uid, draft, `${draft.concept} ${formatCop(draft.amount)}`);
       }
     });
     if (!ok) metrics.failed('save_failed');
