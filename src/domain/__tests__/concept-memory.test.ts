@@ -60,7 +60,20 @@ describe('buildConceptMemory', () => {
     });
   });
 
-  it('con la misma fecha, gana el que viene después en la lista', () => {
+  it('acepta movimientos con más datos para desempatar con la hora en que se anotaron', () => {
+    // Dos cafés del mismo día (misma fecha a mediodía): manda la hora de creación.
+    const noon = 1_000;
+    const txns = [
+      { ...makeTxn({ concept: 'Café', amount: 12_000 }), createdMillis: 9 },
+      { ...makeTxn({ concept: 'Café', amount: 9_500 }), createdMillis: 7 },
+    ];
+    const memory = buildConceptMemory(txns, {
+      timeOf: (t) => noon + t.createdMillis / 100,
+    });
+    expect(findConcept(memory, 'café')?.amount).toBe(12_000);
+  });
+
+  it('si aun así empatan, gana el que viene después en la lista', () => {
     const memory = buildConceptMemory(
       [
         at(5, { concept: 'Almuerzo', amount: 26_000 }),
@@ -104,6 +117,19 @@ describe('buildConceptMemory', () => {
     expect(memory.size).toBe(0);
   });
 
+  it('reconoce los conceptos automáticos aunque cambien mayúsculas o tildes', () => {
+    const memory = buildConceptMemory([at(1, { concept: 'EDUCACION' })], {
+      timeOf,
+      ignoredConcepts: ['Educación'],
+    });
+    expect(memory.size).toBe(0);
+  });
+
+  it('muestra el concepto con espacios simples', () => {
+    const memory = buildConceptMemory([at(1, { concept: '  Café   con  pan ' })], { timeOf });
+    expect(findConcept(memory, 'cafe con pan')?.concept).toBe('Café con pan');
+  });
+
   it('un gasto en divisa enseña categoría y medio, pero no el monto', () => {
     const memory = buildConceptMemory(
       [at(1, { concept: 'Netflix', amount: 52_000, foreignCurrency: 'USD', foreignAmount: 13 })],
@@ -138,6 +164,10 @@ describe('conceptSuggestions', () => {
     expect(conceptSuggestions(memory, 'cafe').map((e) => e.concept)).toEqual(['Café con pan']);
   });
 
+  it('encuentra por palabras sueltas, en cualquier orden', () => {
+    expect(conceptSuggestions(memory, 'pan cafe').map((e) => e.concept)).toEqual(['Café con pan']);
+  });
+
   it('limita la cantidad de sugerencias', () => {
     expect(conceptSuggestions(memory, 'a', 2)).toHaveLength(2);
   });
@@ -160,6 +190,8 @@ describe('frequentConcepts', () => {
       at(5, { concept: 'Viejo' }),
       at(6, { concept: 'Viejo' }),
       at(40, { concept: 'Una vez' }),
+      at(1, { concept: 'Quinto' }),
+      at(2, { concept: 'Quinto' }),
     ],
     { timeOf },
   );
@@ -183,7 +215,8 @@ describe('frequentConcepts', () => {
     );
   });
 
-  it('respeta el límite', () => {
+  it('muestra 4 por defecto y respeta el límite pedido', () => {
+    expect(frequentConcepts(memory).map((e) => e.concept)).not.toContain('Quinto');
     expect(frequentConcepts(memory, { limit: 2 })).toHaveLength(2);
   });
 });

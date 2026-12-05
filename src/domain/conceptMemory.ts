@@ -6,6 +6,7 @@
 // - al escribir parte de uno, se sugieren coincidencias;
 // - los más repetidos aparecen como "Tus frecuentes".
 // No se guarda nada nuevo en la base: se calcula de los movimientos existentes.
+import { normalizeText } from '../lib/text';
 import { HORMIGA_TAG, type TransactionDraft } from './types';
 import type { ConceptMemoryEntry } from './ConceptMemoryEntry';
 import type { ConceptMemoryOptions } from './ConceptMemoryOptions';
@@ -18,28 +19,31 @@ export type { FrequentConceptsOptions } from './FrequentConceptsOptions';
 /** Memoria de conceptos: llave = concepto normalizado. */
 export type ConceptMemory = Map<string, ConceptMemoryEntry>;
 
-/**
- * Forma comparable de un concepto: sin tildes, en minúsculas y con espacios simples. Así "Café",
- * "cafe" y " CAFÉ " son el mismo concepto.
- */
-export function normalizeConcept(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, ' ');
+/** Espacios simples: "Café   con  pan " → "Café con pan". */
+function collapseSpaces(text: string): string {
+  return text.trim().replace(/\s+/g, ' ');
 }
 
-/** ¿El movimiento es un gasto que el dueño anotó a mano? (los pagos de fijos los genera la app). */
-function isManualExpense(txn: TransactionDraft): boolean {
+/**
+ * Forma comparable de un concepto: sin tildes, en minúsculas y con espacios simples (la misma
+ * normalización que la búsqueda del Registro). Así "Café", "cafe" y " CAFÉ " son el mismo concepto.
+ */
+export function normalizeConcept(text: string): string {
+  return collapseSpaces(normalizeText(text));
+}
+
+/** Gasto anotado a mano (los pagos de fijos los genera la app), con su categoría. */
+type ManualExpense<T> = T & { categoryId: string };
+
+/** ¿El movimiento es un gasto que el dueño anotó a mano? */
+function isManualExpense<T extends TransactionDraft>(txn: T): txn is ManualExpense<T> {
   return txn.type === 'expense' && txn.fixedMonthlyId === null && txn.categoryId !== null;
 }
 
 /** Construye la memoria a partir de los movimientos (en cualquier orden). */
-export function buildConceptMemory(
-  transactions: TransactionDraft[],
-  options: ConceptMemoryOptions,
+export function buildConceptMemory<T extends TransactionDraft>(
+  transactions: T[],
+  options: ConceptMemoryOptions<T>,
 ): ConceptMemory {
   const ignored = new Set((options.ignoredConcepts ?? []).map(normalizeConcept));
   // Orden cronológico ascendente: cada uso pisa los datos "de la última vez". `sort` es estable,
@@ -56,10 +60,10 @@ export function buildConceptMemory(
     const previous = memory.get(key);
     memory.set(key, {
       key,
-      concept: txn.concept.trim(),
+      concept: collapseSpaces(txn.concept),
       count: (previous?.count ?? 0) + 1,
       lastMillis: millis,
-      categoryId: txn.categoryId!,
+      categoryId: txn.categoryId,
       source: txn.source,
       // Un gasto en divisa guarda su conversión del día: no sirve para prellenar un monto en pesos.
       amount: txn.foreignCurrency ? null : txn.amount,
@@ -80,7 +84,8 @@ function byUse(a: ConceptMemoryEntry, b: ConceptMemoryEntry): number {
 }
 
 /**
- * Conceptos que contienen lo que el dueño va escribiendo. Primero los que EMPIEZAN así, luego por
+ * Conceptos que contienen TODAS las palabras que el dueño va escribiendo (como la búsqueda del
+ * Registro: "cafe pan" encuentra "Café con pan"). Primero los que EMPIEZAN con lo escrito, luego por
  * uso. El concepto que ya coincide exacto no se sugiere (ese ya llenó el formulario).
  */
 export function conceptSuggestions(
@@ -90,9 +95,10 @@ export function conceptSuggestions(
 ): ConceptMemoryEntry[] {
   const query = normalizeConcept(text);
   if (query === '') return [];
+  const words = query.split(' ');
   const startsFirst = (entry: ConceptMemoryEntry) => (entry.key.startsWith(query) ? 0 : 1);
   return [...memory.values()]
-    .filter((entry) => entry.key !== query && entry.key.includes(query))
+    .filter((entry) => entry.key !== query && words.every((word) => entry.key.includes(word)))
     .sort((a, b) => startsFirst(a) - startsFirst(b) || byUse(a, b))
     .slice(0, limit);
 }
