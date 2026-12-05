@@ -93,9 +93,10 @@ export function useFijosData(month: string) {
   const activeTemplates = templates.filter((t) => t.active && !t.archived);
   const unpaid = gastosItems.filter((f) => f.status !== 'paid');
 
-  // Diferencias plantilla→mes (§5.10). Mientras las plantillas cargan no hay diff: sin ellas, todos
-  // los fijos del mes parecerían huérfanos y caerían en "Quitar".
-  const syncDiff: FixedSyncDiff = templatesLoading
+  // Diferencias plantilla→mes (§5.10). Mientras algo carga no hay diff: sin plantillas, todos los
+  // fijos del mes parecerían huérfanos y caerían en "Quitar"; y al cambiar de mes, `fijos` sigue
+  // trayendo los del mes anterior hasta que llega el nuevo.
+  const syncDiff: FixedSyncDiff = loading || templatesLoading
     ? { toAdd: [], toUpdate: [], toRemove: [] }
     : computeFixedSyncDiff(templates, activeFijos);
   const hasSyncChanges = activeFijos.length > 0 && hasFixedSyncChanges(syncDiff);

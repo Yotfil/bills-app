@@ -59,6 +59,17 @@ describe('useFijosData — sincronización plantilla→mes', () => {
     expect(result.current.syncDiff.toAdd).toHaveLength(0);
   });
 
+  it('mientras carga el mes (al cambiarlo quedan los fijos del anterior) no propone cambios', () => {
+    collections.subscribeFixedTemplates = {
+      items: [makeTemplate({ id: 'tpl-luz' })],
+      loading: false,
+    };
+    monthly = { ...monthly, loading: true };
+    const { result } = renderHook(() => useFijosData(MONTH));
+    expect(result.current.hasSyncChanges).toBe(false);
+    expect(result.current.syncDiff.toRemove).toHaveLength(0);
+  });
+
   it('con las plantillas cargadas, propone quitar el fijo cuya plantilla ya no existe', () => {
     collections.subscribeFixedTemplates = {
       items: [makeTemplate({ id: 'tpl-luz' })],
