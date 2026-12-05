@@ -8,7 +8,9 @@
 // Los fijos de categorías sin presupuesto (arriendo, servicios…) no están en el plan, así que
 // tampoco cuentan aquí. Ingresos, transferencias, abonos y ajustes nunca son gasto (§5.4).
 // Un presupuesto marcado "ya estaba pagado (sin movimiento)" en el mes cuenta como gastado por
-// completo (igual que en los totales de Fijos), aunque no tenga movimientos.
+// completo (igual que en los totales de Fijos), aunque no tenga movimientos. Como en Fijos, la marca
+// solo vale mientras el presupuesto se muestre ahí (`inChecklist`): al ocultarlo queda guardada pero
+// sin efecto, y no hay dónde desmarcarla.
 import { budgetCapForMonth, budgetManuallyPaid } from './checklistBudgets';
 import type { TransactionDraft } from './types';
 import type { SpendingLeft } from './SpendingLeft';
@@ -45,7 +47,7 @@ export function spendingLeft({
   const spentInCategory = (categoryId: string) =>
     counted.filter((txn) => txn.categoryId === categoryId).reduce((sum, t) => sum + t.amount, 0);
   const manuallyPaidGap = activeBudgets
-    .filter((b) => budgetManuallyPaid(b, month))
+    .filter((b) => b.inChecklist && budgetManuallyPaid(b, month))
     .reduce(
       (sum, b) => sum + Math.max(0, budgetCapForMonth(b, month) - spentInCategory(b.categoryId)),
       0,

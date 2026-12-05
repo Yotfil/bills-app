@@ -122,6 +122,7 @@ describe('spendingLeft', () => {
       id: 'b1',
       categoryId: 'mercado',
       monthlyLimit: 1_000_000,
+      inChecklist: true,
       manualPaidMonths: { [MONTH]: true },
     });
     const result = spendingLeft({
@@ -141,6 +142,7 @@ describe('spendingLeft', () => {
       id: 'b1',
       categoryId: 'mercado',
       monthlyLimit: 1_000_000,
+      inChecklist: true,
       manualPaidMonths: { [MONTH]: true },
     });
     const result = spendingLeft({
@@ -151,6 +153,27 @@ describe('spendingLeft', () => {
       ...DAY_5_OF_31,
     });
     expect(result.spent).toBe(1_200_000);
+  });
+
+  it('ignora la marca "ya estaba pagado" si el presupuesto ya no se muestra en Fijos', () => {
+    // Al quitar "Mostrar en Fijos" la marca queda guardada, pero Fijos ya no la muestra ni la suma
+    // (y no hay dónde desmarcarla): tampoco debe descontar aquí.
+    const hiddenMarket = makeBudget({
+      id: 'b1',
+      categoryId: 'mercado',
+      monthlyLimit: 1_000_000,
+      inChecklist: false,
+      manualPaidMonths: { [MONTH]: true },
+    });
+    const result = spendingLeft({
+      budgets: [hiddenMarket],
+      transactions: [inMonth({ categoryId: 'mercado', amount: 200_000 })],
+      month: MONTH,
+      monthOf,
+      ...DAY_5_OF_31,
+    });
+    expect(result.spent).toBe(200_000);
+    expect(result.left).toBe(800_000);
   });
 
   it('ritmo por día: lo que queda entre los días que faltan, contando hoy', () => {
