@@ -4,7 +4,7 @@ import { useSessionStore } from '../../../store/sessionStore';
 import { useEntryReminderStore } from '../../../store/entryReminderStore';
 import { track } from '../../../data/usageTracker';
 import { useQueuedTransactionSave } from '../../hooks/useQueuedTransactionSave';
-import { DEFAULT_ANTOJO_MAX } from '../../../domain/antojo';
+import { useAntojoCap } from '../../hooks/useAntojoCap';
 import { QuickEntryForm } from './QuickEntryForm';
 import { SpendingLeftCard } from './SpendingLeftCard';
 import { MissedEntryBanner } from './MissedEntryBanner';
@@ -23,6 +23,7 @@ export function AnotarScreen() {
   const navigate = useNavigate();
   const { saveNew } = useQueuedTransactionSave();
   const data = useAnotarData();
+  const { cap: antojoCap } = useAntojoCap(); // tope por compra que el dueño ajusta en Ajustes
   const [editing, setEditing] = useState<Transaction | null>(null);
   const formRef = useRef<QuickEntryFormHandle>(null);
 
@@ -73,7 +74,7 @@ export function AnotarScreen() {
         lists={data.lists}
         memory={data.memory}
         frequents={data.frequents}
-        antojoCap={DEFAULT_ANTOJO_MAX}
+        antojoCap={antojoCap}
         onSave={save}
         onMoreOptions={(prefill) => navigate('/agregar', { state: { prefill } })}
       />
