@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Timestamp } from 'firebase/firestore';
 import { latestEntries } from '../recentEntries';
 import { accountRef, makeTxn } from './fixtures';
 import type { TransactionDraft } from '../types';
@@ -22,8 +23,14 @@ describe('latestEntries', () => {
   });
 
   it('un gasto de ayer anotado hace un momento sale primero (no manda la fecha)', () => {
-    // La lista llega ordenada por fecha: lo de hoy antes que lo de ayer.
-    const list = [at('Hoy temprano', 100), at('De ayer, recién anotado', 500)];
+    // La lista llega ordenada por fecha: lo de hoy antes que lo de ayer. Las fechas son distintas a
+    // propósito: ordenar por fecha dejaría "Hoy temprano" primero.
+    const today = Timestamp.fromDate(new Date(2026, 11, 5, 12));
+    const yesterday = Timestamp.fromDate(new Date(2026, 11, 4, 12));
+    const list = [
+      at('Hoy temprano', 100, { date: today }),
+      at('De ayer, recién anotado', 500, { date: yesterday }),
+    ];
     expect(concepts(latestEntries(list, { limit: 5, capturedAt }))[0]).toBe(
       'De ayer, recién anotado',
     );
