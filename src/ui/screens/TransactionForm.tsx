@@ -61,8 +61,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
   const { items: categories } = useUserCollection<Category>(subscribeCategories);
   const { items: budgets } = useUserCollection<Budget>(subscribeBudgets);
   const rememberPrefs = useEntryPrefsStore((s) => s.remember);
-  const lastSource = useEntryPrefsStore((s) => s.lastSource);
-  const lastType = useEntryPrefsStore((s) => s.lastType);
+  const refsByType = useEntryPrefsStore((s) => s.refsByType);
   const { saveNew, saveEdit } = useQueuedTransactionSave();
 
   const activeAccounts = accounts.filter((a) => !a.archived);
@@ -76,13 +75,17 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
   // sistema y su dirección, dejando cambiar monto, cuenta/medio (cuenta, tarjeta o crédito), nota y
   // fecha. No pasa por el builder manual (que no contempla 'adjustment').
   const isAdjustment = existing?.type === 'adjustment';
-  const [type, setType] = useState<EntryType>(
-    (existing?.type as EntryType) ?? (lastType === 'adjustment' ? 'expense' : lastType),
-  );
+  // Un movimiento nuevo SIEMPRE abre en gasto (§5.4), con el medio del último gasto. Al cambiar de
+  // tipo se prellena el medio/destino del último movimiento de ESE tipo (ver `changeType`).
+  const [type, setType] = useState<EntryType>((existing?.type as EntryType) ?? 'expense');
   const [amount, setAmount] = useState(existing ? String(existing.amount) : '');
   const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? null);
-  const [source, setSource] = useState<EntityRef | null>(existing?.source ?? lastSource);
-  const [destination, setDestination] = useState<EntityRef | null>(existing?.destination ?? null);
+  const [source, setSource] = useState<EntityRef | null>(
+    existing ? existing.source : (refsByType.expense?.source ?? null),
+  );
+  const [destination, setDestination] = useState<EntityRef | null>(
+    existing ? existing.destination : (refsByType.expense?.destination ?? null),
+  );
   const [concept, setConcept] = useState(existing?.concept ?? '');
   const [dateValue, setDateValue] = useState(toDateInputValue(existing?.date ?? nowTimestamp()));
   const [hormiga, setHormiga] = useState(existing?.tags.includes('hormiga') ?? false);
@@ -233,6 +236,17 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
     ) {
       setDestination(null);
     }
+  }
+
+  // Cambiar de tipo en un movimiento NUEVO prellena lo recordado de ese tipo (p.ej. la cuenta a la
+  // que suele entrar un ingreso). Si no hay nada recordado, se conserva el origen y se limpia el
+  // destino (el de otro tipo no aplica: un ingreso entra a una cuenta, un abono va a una deuda).
+  function changeType(next: EntryType) {
+    setType(next);
+    if (isEdit) return;
+    const remembered = refsByType[next];
+    if (remembered) setSource(remembered.source);
+    setDestination(remembered?.destination ?? null);
   }
 
   const addBoost = () =>
@@ -406,6 +420,8 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
       draft.foreignAmount = entryCurrency ? parsedForeign : null;
     }
 
+    // Para la métrica: el medio que se ofreció por defecto para este tipo (antes de guardar).
+    const rememberedSource = refsByType[type]?.source ?? null;
     const errors = validateTransaction(draft);
     if (errors.length > 0) {
       metrics.failed(errors[0]!);
@@ -433,9 +449,11 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
         hasConcept: isTypedConcept(concept),
         hasNote: note.trim().length > 0,
         foreignCurrency: !!draft.foreignCurrency,
-        keptDefaultSource: !!lastSource && refToValue(draft.source) === refToValue(lastSource),
+        keptDefaultSource:
+          !!rememberedSource && refToValue(draft.source) === refToValue(rememberedSource),
       });
-      if (!isAdjustment) rememberPrefs(type, draft.source);
+      // Solo lo anotado nuevo enseña los valores por defecto (corregir un movimiento viejo no).
+      if (!isEdit) rememberPrefs(type, { source: draft.source, destination: draft.destination });
       onDone();
     }
   }
@@ -459,7 +477,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
               key={t}
               type="button"
               data-track="captura_tipo"
-              onClick={() => setType(t)}
+              onClick={() => changeType(t)}
               className={`rounded-full px-4 py-1.5 text-sm whitespace-nowrap ${
                 type === t ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'
               }`}

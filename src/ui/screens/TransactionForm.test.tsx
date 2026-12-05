@@ -106,7 +106,7 @@ beforeEach(() => {
     user: { uid: 'u1', email: 'a@b.co', displayName: null },
     status: 'authenticated',
   });
-  useEntryPrefsStore.setState({ lastType: 'expense', lastSource: null });
+  useEntryPrefsStore.setState({ refsByType: {} });
   useToastStore.setState({ toast: null });
 });
 
@@ -142,10 +142,38 @@ describe('TransactionForm', () => {
     expect(mockedCreate).not.toHaveBeenCalled();
   });
 
-  it('prellena el medio de pago con el último usado (§5.4)', () => {
-    useEntryPrefsStore.setState({ lastSource: { kind: 'account', id: 'acc-1' } });
+  it('prellena el medio de pago con el del último gasto (§5.4)', () => {
+    useEntryPrefsStore.setState({
+      refsByType: { expense: { source: { kind: 'account', id: 'acc-1' }, destination: null } },
+    });
     render(<TransactionForm onDone={vi.fn()} />);
     expect(screen.getByRole('combobox')).toHaveValue('account:acc-1');
+  });
+
+  it('tras anotar un ingreso, el siguiente movimiento abre en gasto con el medio del último gasto', async () => {
+    const onDone = vi.fn();
+    const first = render(<TransactionForm onDone={onDone} />);
+    fillAmount('25000');
+    fireEvent.click(screen.getByRole('button', { name: /Comidas/ }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'account:acc-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ingreso' }));
+    expect(screen.getByLabelText('Entra a')).toHaveValue(''); // nada recordado aún para ingresos
+    fillAmount('100000');
+    fireEvent.change(screen.getByLabelText('Entra a'), { target: { value: 'account:acc-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledTimes(2));
+    expect(mockedCreate.mock.calls[1]![1].type).toBe('income');
+    first.unmount();
+
+    render(<TransactionForm onDone={vi.fn()} />);
+    expect(screen.getByRole('button', { name: /Comidas/ })).toBeInTheDocument(); // abrió en gasto
+    expect(screen.getByRole('combobox')).toHaveValue('account:acc-1');
+    // Y al pasar a ingreso, propone la cuenta a la que entró el último ingreso.
+    fireEvent.click(screen.getByRole('button', { name: 'Ingreso' }));
+    expect(screen.getByLabelText('Entra a')).toHaveValue('account:acc-1');
   });
 
   it('guarda sin esperar al servidor: cierra aunque la sincronización siga pendiente', async () => {
