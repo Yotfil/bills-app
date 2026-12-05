@@ -21,7 +21,9 @@ export function AddTransactionScreen() {
           Cancelar
         </button>
       </header>
-      <TransactionForm prefill={prefill} onDone={() => navigate('/')} />
+      {/* `replace`: el formulario ya guardado no queda en el historial. Si quedara, el gesto de
+          "atrás" lo traería otra vez lleno y un toque en Guardar duplicaría el movimiento. */}
+      <TransactionForm prefill={prefill} onDone={() => navigate('/', { replace: true })} />
     </div>
   );
 }
