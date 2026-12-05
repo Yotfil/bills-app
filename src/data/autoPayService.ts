@@ -5,8 +5,15 @@
 import { payFixed } from './fixedMonthlyRepository';
 import { isAutoPayDue } from '../domain/autoPay';
 import type { CreditCard, EntityRef, FixedObligationMonthly, Loan } from '../domain/types';
+import type { AutoPayResult } from './AutoPayResult';
 
-/** Auto-registra los fijos que toca hoy. Devuelve cuántos pagó. */
+export type { AutoPayResult } from './AutoPayResult';
+
+/**
+ * Auto-registra los fijos que toca hoy. Un fijo que falla (p.ej. monto 0, que la validación rechaza)
+ * NO detiene a los demás: se cuenta en `failed` y se sigue con el siguiente. Antes, el primer error
+ * cortaba el ciclo y los siguientes no se pagaban nunca, en cada apertura de la app.
+ */
 export async function autoPayDueFixeds(
   uid: string,
   fijos: FixedObligationMonthly[],
@@ -14,8 +21,8 @@ export async function autoPayDueFixeds(
   cards: CreditCard[],
   loans: Loan[],
   daysInMonth = 31,
-): Promise<number> {
-  let paid = 0;
+): Promise<AutoPayResult> {
+  const result: AutoPayResult = { paid: 0, failed: 0 };
   for (const f of fijos) {
     if (!isAutoPayDue(f, todayDay, daysInMonth)) continue;
 
@@ -31,13 +38,17 @@ export async function autoPayDueFixeds(
       if (!debtTarget) continue; // sin destino válido no se puede auto-pagar el abono
     }
 
-    await payFixed(
-      uid,
-      f,
-      { amount: f.budgetedAmount, paymentMethod: f.paymentMethod, debtTarget },
-      { auto: true },
-    );
-    paid += 1;
+    try {
+      await payFixed(
+        uid,
+        f,
+        { amount: f.budgetedAmount, paymentMethod: f.paymentMethod, debtTarget },
+        { auto: true },
+      );
+      result.paid += 1;
+    } catch {
+      result.failed += 1;
+    }
   }
-  return paid;
+  return result;
 }
