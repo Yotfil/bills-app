@@ -33,7 +33,8 @@ export function useQueuedTransactionSave() {
   ) {
     synced.catch((err: unknown) => {
       track('capture_error', { mode, ...withSurface(surface), code: 'sync_failed' });
-      show(`No se pudo guardar en el servidor: ${describeError(err)}`, { tone: 'error' });
+      const action = mode === 'delete' ? 'eliminar' : 'guardar';
+      show(`No se pudo ${action} en el servidor: ${describeError(err)}`, { tone: 'error' });
     });
   }
 
@@ -85,8 +86,11 @@ export function useQueuedTransactionSave() {
    * instante); si el servidor luego lo rechaza, avisa. Rechaza si ni siquiera se pudo aplicar.
    */
   async function saveDelete(uid: string, id: string): Promise<void> {
-    const { synced } = await queueTransactionDelete(uid, id);
-    watchSync(synced, 'delete');
+    const { synced, touchesBudgets } = await queueTransactionDelete(uid, id);
+    // Un ingreso que subió presupuestos los devuelve cuando el servidor confirma el borrado: mismo
+    // motivo que en `saveNew` para esperar (que cerrar la app no deje el tope inflado).
+    if (touchesBudgets) await synced;
+    else watchSync(synced, 'delete');
     show('Movimiento eliminado');
   }
 
