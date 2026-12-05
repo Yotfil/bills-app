@@ -12,19 +12,28 @@ import { describeError } from '../../lib/firebaseError';
 // distinto del tope MENSUAL de antojos (Fijos › Presupuestos). Guardar no espera al servidor: el
 // cambio ya rige en el dispositivo y, si el servidor lo rechaza, el aviso de error lo dice.
 export function AntojoCapSection() {
-  const { cap, isCustom, setCap } = useAntojoCap();
+  const { cap, setCap } = useAntojoCap();
   const show = useToastStore((s) => s.show);
   // null = sin editar: el campo muestra el tope vigente (que llega cuando cargan los ajustes).
   const [draft, setDraft] = useState<string | null>(null);
+  // Lo recién guardado, hasta que los ajustes del dispositivo lo traigan (la caché de Firestore avisa
+  // unos milisegundos después). Sin esto el campo volvería un instante al tope viejo y "Volver a"
+  // seguiría a la vista, invitando a un doble toque.
+  const [pending, setPending] = useState<number | null>(null);
+  if (pending !== null && cap === pending) setPending(null); // ya llegó: manda lo guardado
 
-  const value = draft ?? String(cap);
+  const current = pending ?? cap;
+  const value = draft ?? String(current);
   const parsed = Number(value);
-  const canSave = isValidAntojoCap(parsed) && parsed !== cap;
+  const canSave = isValidAntojoCap(parsed) && parsed !== current;
 
   function save(next: number | null, confirmation: string) {
     setDraft(null);
+    setPending(next ?? DEFAULT_ANTOJO_MAX);
     show(confirmation);
     setCap(next).catch((err: unknown) => {
+      setPending(null); // vuelve a lo que digan los ajustes
+      track('antojo_cap_error', { code: 'sync_failed' });
       show(`No se pudo guardar el tope de antojo: ${describeError(err)}`, { tone: 'error' });
     });
   }
@@ -46,8 +55,8 @@ export function AntojoCapSection() {
     <form onSubmit={handleSubmit} className="rounded-xl border border-slate-200 bg-white p-4">
       <p className="text-sm font-medium text-slate-800">🐜 Antojos</p>
       <p className="text-xs text-slate-400">
-        Al anotar, una compra de hasta {formatCop(cap)} se sugiere como antojo. Si un concepto ya
-        sabes que no lo es, la app lo recuerda.
+        Al anotar, una compra de hasta {formatCop(current)} se sugiere como antojo. Si un concepto
+        ya sabes que no lo es, la app lo recuerda.
       </p>
       <div className="mt-3 flex gap-2">
         <MoneyInput
@@ -65,7 +74,7 @@ export function AntojoCapSection() {
           Guardar
         </button>
       </div>
-      {isCustom && (
+      {current !== DEFAULT_ANTOJO_MAX && (
         <button
           type="button"
           data-track="ajustes_antojo_restablecer"

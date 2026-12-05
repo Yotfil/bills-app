@@ -77,7 +77,30 @@ describe('AntojoCapSection (tope por compra en Ajustes)', () => {
     );
   });
 
-  it('si el servidor rechaza el cambio, lo avisa', async () => {
+  // La suscripción falsa no vuelve a avisar: es el instante entre guardar y que los ajustes del
+  // dispositivo traigan el valor nuevo.
+  it('lo recién guardado se ve de inmediato, antes de que lleguen los ajustes', () => {
+    render(<AntojoCapSection />);
+    fireEvent.change(input(), { target: { value: '20000' } });
+    fireEvent.click(saveButton());
+
+    expect(input()).toHaveValue('20.000');
+    expect(text(screen.getByText(/se sugiere como antojo/).textContent)).toContain('$ 20.000');
+    expect(saveButton()).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Volver a/ })).toBeInTheDocument();
+  });
+
+  it('"Volver a" no se repite con un doble toque', () => {
+    stored = { antojoMaxPerPurchase: 20_000 };
+    render(<AntojoCapSection />);
+    fireEvent.click(screen.getByRole('button', { name: /Volver a/ }));
+
+    expect(screen.queryByRole('button', { name: /Volver a/ })).not.toBeInTheDocument();
+    expect(input()).toHaveValue('15.000');
+    expect(setAntojoMaxPerPurchase).toHaveBeenCalledTimes(1);
+  });
+
+  it('si el servidor rechaza el cambio, lo avisa, lo registra y vuelve al tope que había', async () => {
     vi.mocked(setAntojoMaxPerPurchase).mockRejectedValueOnce(new Error('sin permiso'));
     render(<AntojoCapSection />);
     fireEvent.change(input(), { target: { value: '9000' } });
@@ -85,5 +108,7 @@ describe('AntojoCapSection (tope por compra en Ajustes)', () => {
     await waitFor(() =>
       expect(useToastStore.getState().error?.text).toMatch(/No se pudo guardar el tope de antojo/),
     );
+    expect(track).toHaveBeenCalledWith('antojo_cap_error', { code: 'sync_failed' });
+    expect(input()).toHaveValue('15.000');
   });
 });
