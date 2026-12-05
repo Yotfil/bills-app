@@ -87,3 +87,15 @@ export async function setHormigaCapOverride(
     updatedAt: serverTimestamp(),
   });
 }
+
+/**
+ * Guarda el tope POR COMPRA para sugerir "antojo" al anotar (§16.1), o lo quita con `null` (vuelve al
+ * de por defecto, `DEFAULT_ANTOJO_MAX`). No es el tope mensual de `setHormigaCapOverride`.
+ */
+export async function setAntojoMaxPerPurchase(uid: string, value: number | null): Promise<void> {
+  if (!db) return;
+  await updateDoc(doc(db, 'users', uid), {
+    antojoMaxPerPurchase: value === null ? deleteField() : value,
+    updatedAt: serverTimestamp(),
+  });
+}
