@@ -17,7 +17,16 @@ import type { FixedSyncSelection } from './FixedSyncModalProps';
 import type { useFijosData } from './useFijosData';
 import type { useFijosFilters } from './useFijosFilters';
 import type { Budget, EntityRef, FixedObligationMonthly } from '../../../domain/types';
+import { splitForCleanup } from '../../../domain/fixed';
+import { useToastStore } from '../../../store/toastStore';
 import { track } from '../../../data/usageTracker';
+
+/** Frase para las confirmaciones de limpieza: cuántos pagados se conservan (D11). */
+function keptPaidNote(count: number): string {
+  if (count === 0) return '';
+  if (count === 1) return ' El pagado se conserva con su movimiento.';
+  return ` Los ${count} pagados se conservan con su movimiento.`;
+}
 
 // Lo que este hook necesita de las otras capas (Pick para no re-declarar tipos, DRY).
 type FijosActionsDeps = Pick<
@@ -44,6 +53,8 @@ export function useFijosActions(deps: FijosActionsDeps) {
   const [editingBudgetCap, setEditingBudgetCap] = useState<Budget | null>(null);
   const [generating, setGenerating] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
+
+  const showToast = useToastStore((s) => s.show);
 
   // Descarte del banner de sincronización, por mes (persistido en localStorage).
   const dismissed = useFixedSyncStore((s) => !!s.dismissedMonths[month]);
@@ -74,17 +85,27 @@ export function useFijosActions(deps: FijosActionsDeps) {
     clearSelection();
   }
 
+  // Eliminar por selección: solo los NO pagados; los pagados se conservan con su movimiento (D11).
   async function handleBulkDelete() {
     if (!uid || selectedFijos.length === 0) return;
-    const targets = selectedFijos;
+    const { removable, keptPaid } = splitForCleanup(selectedFijos);
+    if (removable.length === 0) {
+      showToast(
+        keptPaid.length === 1
+          ? 'Ese fijo está pagado y se conserva. Para quitarlo, primero deshaz su pago.'
+          : `Esos ${keptPaid.length} fijos están pagados y se conservan. Para quitar uno, primero deshaz su pago.`,
+      );
+      clearSelection();
+      return;
+    }
     if (
       !confirm(
-        `¿Eliminar ${targets.length} fijo(s) de este mes? Si alguno tenía movimiento, se revertirá (el dinero vuelve a su cuenta). No se puede deshacer.`,
+        `¿Eliminar ${removable.length} fijo(s) de este mes? No se puede deshacer.${keptPaidNote(keptPaid.length)}`,
       )
     ) {
       return;
     }
-    await Promise.all(targets.map((f) => deleteFixedMonthly(uid, f)));
+    await Promise.all(removable.map((f) => deleteFixedMonthly(uid, f)));
     clearSelection();
   }
 
@@ -99,12 +120,20 @@ export function useFijosActions(deps: FijosActionsDeps) {
     track('fijo_paid_no_txn', { count: unpaid.length });
   }
 
-  // Vaciar el mes: borra TODOS los fijos del mes (deja "Generar" como un mes nuevo). No toca presupuestos.
+  // Vaciar el mes: borra los fijos NO pagados del mes; los pagados se conservan (D11). No toca
+  // presupuestos ni la plantilla.
   async function handleClearMonth() {
     if (!uid || fijos.length === 0) return;
+    const { removable, keptPaid } = splitForCleanup(fijos);
+    if (removable.length === 0) {
+      showToast('Todos los fijos del mes están pagados: se conservan.');
+      return;
+    }
+    const removedText =
+      removable.length === 1 ? 'Se elimina 1 fijo sin pagar' : `Se eliminan ${removable.length} fijos sin pagar`;
     if (
       !confirm(
-        `¿Vaciar este mes? Se eliminan TODOS los fijos del mes (los pagados revierten su movimiento). La plantilla y los presupuestos no se tocan.`,
+        `¿Vaciar este mes? ${removedText}.${keptPaidNote(keptPaid.length)} La plantilla y los presupuestos no se tocan.`,
       )
     ) {
       return;
