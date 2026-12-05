@@ -21,11 +21,14 @@ import { splitForCleanup } from '../../../domain/fixed';
 import { useToastStore } from '../../../store/toastStore';
 import { track } from '../../../data/usageTracker';
 
-/** Frase para las confirmaciones de limpieza: cuántos pagados se conservan (D11). */
+/**
+ * Frase para las confirmaciones de limpieza: cuántos pagados se conservan (D11). No promete "su
+ * movimiento": un fijo marcado "ya estaba pagado" está pagado sin movimiento.
+ */
 function keptPaidNote(count: number): string {
   if (count === 0) return '';
-  if (count === 1) return ' El pagado se conserva con su movimiento.';
-  return ` Los ${count} pagados se conservan con su movimiento.`;
+  if (count === 1) return ' El pagado se conserva.';
+  return ` Los ${count} pagados se conservan.`;
 }
 
 // Lo que este hook necesita de las otras capas (Pick para no re-declarar tipos, DRY).
@@ -85,7 +88,7 @@ export function useFijosActions(deps: FijosActionsDeps) {
     clearSelection();
   }
 
-  // Eliminar por selección: solo los NO pagados; los pagados se conservan con su movimiento (D11).
+  // Eliminar por selección: solo los NO pagados; los pagados se conservan (D11).
   async function handleBulkDelete() {
     if (!uid || selectedFijos.length === 0) return;
     const { removable, keptPaid } = splitForCleanup(selectedFijos);
@@ -98,11 +101,9 @@ export function useFijosActions(deps: FijosActionsDeps) {
       clearSelection();
       return;
     }
-    if (
-      !confirm(
-        `¿Eliminar ${removable.length} fijo(s) de este mes? No se puede deshacer.${keptPaidNote(keptPaid.length)}`,
-      )
-    ) {
+    const question =
+      removable.length === 1 ? '¿Eliminar 1 fijo de este mes?' : `¿Eliminar ${removable.length} fijos de este mes?`;
+    if (!confirm(`${question} No se puede deshacer.${keptPaidNote(keptPaid.length)}`)) {
       return;
     }
     await Promise.all(removable.map((f) => deleteFixedMonthly(uid, f)));

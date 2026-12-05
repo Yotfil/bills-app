@@ -64,13 +64,21 @@ afterEach(() => {
 });
 
 describe('Eliminar por selección', () => {
+  it('con varios sin pagar, la confirmación habla en plural', async () => {
+    const otro = makeFixed({ id: 'otro', status: 'allocated', month: MONTH });
+    const { result } = renderActions([pendiente, otro], [pendiente, otro]);
+    await act(() => result.current.handleBulkDelete());
+    expect(String(confirmSpy.mock.calls[0]?.[0])).toContain('¿Eliminar 2 fijos de este mes?');
+    expect(repo.deleteFixedMonthly).toHaveBeenCalledTimes(2);
+  });
+
   it('quita solo los no pagados y la confirmación avisa que el pagado se conserva', async () => {
     const { result, clearSelection } = renderActions([pendiente, pagado], [pendiente, pagado]);
     await act(() => result.current.handleBulkDelete());
 
     const message = String(confirmSpy.mock.calls[0]?.[0]);
-    expect(message).toContain('¿Eliminar 1 fijo');
-    expect(message).toContain('El pagado se conserva con su movimiento');
+    expect(message).toContain('¿Eliminar 1 fijo de este mes?');
+    expect(message).toContain('El pagado se conserva.');
     expect(repo.deleteFixedMonthly).toHaveBeenCalledTimes(1);
     expect(repo.deleteFixedMonthly).toHaveBeenCalledWith('uid-1', pendiente);
     expect(clearSelection).toHaveBeenCalled();
@@ -93,8 +101,9 @@ describe('Vaciar mes', () => {
     await act(() => result.current.handleClearMonth());
 
     const message = String(confirmSpy.mock.calls[0]?.[0]);
-    expect(message).toContain('1 fijo sin pagar');
-    expect(message).toContain('Los 2 pagados se conservan con su movimiento');
+    expect(message).toContain('Se elimina 1 fijo sin pagar');
+    // Uno de los pagados no tiene movimiento ("ya estaba pagado"): el texto no promete uno.
+    expect(message).toContain('Los 2 pagados se conservan.');
     expect(repo.clearFixedMonthly).toHaveBeenCalledWith('uid-1', MONTH);
   });
 

@@ -69,7 +69,7 @@ export function FijosScreen() {
         />
       )}
 
-      {/* Vaciar el mes: borra los fijos sin pagar; los pagados se conservan con su movimiento. */}
+      {/* Vaciar el mes: borra los fijos sin pagar; los pagados se conservan (D11). */}
       {f.fijos.length > 0 && (
         <button
           data-track="fijos_vaciar_mes"
