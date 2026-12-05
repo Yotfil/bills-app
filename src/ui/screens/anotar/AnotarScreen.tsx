@@ -3,12 +3,13 @@ import { useSessionStore } from '../../../store/sessionStore';
 import { useQueuedTransactionSave } from '../../hooks/useQueuedTransactionSave';
 import { DEFAULT_ANTOJO_MAX } from '../../../domain/antojo';
 import { QuickEntryForm } from './QuickEntryForm';
+import { SpendingLeftCard } from './SpendingLeftCard';
 import { useAnotarData } from './useAnotarData';
 import type { TransactionDraft } from '../../../domain/types';
 
-// Pantalla inicial (CLAUDE.md §16.1): la app abre en Anotar. Guardar no navega: el aviso confirma
-// con "Deshacer" y el formulario queda listo para el siguiente. "Te queda para gastar", los últimos
-// movimientos y el aviso de días sin anotar llegan en el siguiente paso de la Etapa 1 (PR 4).
+// Pantalla inicial (CLAUDE.md §16.1): la app abre en Anotar. Arriba, cuánto queda para gastar este
+// mes; en el centro, el formulario corto. Guardar no navega: el aviso confirma con "Deshacer" y el
+// formulario queda listo para el siguiente.
 export function AnotarScreen() {
   const uid = useSessionStore((s) => s.user?.uid);
   const navigate = useNavigate();
@@ -32,6 +33,7 @@ export function AnotarScreen() {
           Aún no tienes cuentas en pesos. ⚙️ Configúralas para empezar a anotar
         </Link>
       )}
+      {data.spending && <SpendingLeftCard spending={data.spending} />}
       <QuickEntryForm
         categories={data.categories}
         lists={data.lists}

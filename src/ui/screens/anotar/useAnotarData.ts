@@ -5,12 +5,27 @@ import { subscribeCards } from '../../../data/cardRepository';
 import { subscribeLoans } from '../../../data/loanRepository';
 import { subscribeCategories } from '../../../data/categoryRepository';
 import { subscribeTransactions } from '../../../data/transactionRepository';
+import { subscribeBudgets } from '../../../data/budgetRepository';
 import { buildConceptMemory, frequentConcepts } from '../../../domain/conceptMemory';
 import { rankCategoriesByUse } from '../../../domain/categoryRanking';
 import { buildEntryRefLists } from '../../../domain/entryRefOptions';
 import { ENTRY_TYPE_LABELS } from '../../../domain/transactionDraft';
-import { captureMoment } from '../../../lib/date';
-import type { Account, Category, CreditCard, Loan, Transaction } from '../../../domain/types';
+import { spendingLeft } from '../../../domain/spendingPlan';
+import {
+  captureMoment,
+  daysInMonthOf,
+  fromDateInputValue,
+  transactionPeriodMonth,
+} from '../../../lib/date';
+import { useTodayKey } from '../../hooks/useTodayKey';
+import type {
+  Account,
+  Budget,
+  Category,
+  CreditCard,
+  Loan,
+  Transaction,
+} from '../../../domain/types';
 import type { AnotarData } from './AnotarData';
 
 const DAY_MS = 86_400_000;
@@ -19,13 +34,19 @@ const RANKING_WINDOW_DAYS = 90;
 // "Tus frecuentes" son los vigentes: un concepto que no se usa hace dos meses deja de ofrecerse.
 const FREQUENT_WINDOW_DAYS = 60;
 
-/** Datos de la pantalla Anotar: medios, categorías por uso y memoria de conceptos (§16.1). */
+/**
+ * Datos de la pantalla Anotar (§16.1): medios, categorías por uso y memoria de conceptos para el
+ * formulario, y el contexto que lo rodea ("te queda para gastar").
+ */
 export function useAnotarData(): AnotarData {
   const accounts = useUserCollection<Account>(subscribeAccounts);
   const cards = useUserCollection<CreditCard>(subscribeCards);
   const loans = useUserCollection<Loan>(subscribeLoans);
   const { items: categories } = useUserCollection<Category>(subscribeCategories);
-  const { items: transactions } = useUserCollection<Transaction>(subscribeTransactions);
+  const { items: transactions, loading: transactionsLoading } =
+    useUserCollection<Transaction>(subscribeTransactions);
+  const budgets = useUserCollection<Budget>(subscribeBudgets);
+  const todayKey = useTodayKey();
 
   // Las ventanas de tiempo se miden desde que se abrió la pantalla (basta con esa precisión).
   const [now] = useState(() => Date.now());
@@ -45,11 +66,28 @@ export function useAnotarData(): AnotarData {
     ignoredConcepts: [...categories.map((c) => c.name), ...Object.values(ENTRY_TYPE_LABELS)],
   });
 
+  // "Te queda para gastar este mes" (regla interina del dueño, ver `spendingPlan.ts`). El mes de cada
+  // movimiento es su mes contable, igual que en los presupuestos. Mientras carga no se muestra nada:
+  // un $0 o un tope sin gastos serían falsos.
+  const today = fromDateInputValue(todayKey).toDate();
+  const spending =
+    transactionsLoading || budgets.loading
+      ? null
+      : spendingLeft({
+          budgets: budgets.items,
+          transactions,
+          month: todayKey.slice(0, 7),
+          monthOf: transactionPeriodMonth,
+          dayOfMonth: today.getDate(),
+          daysInMonth: daysInMonthOf(today),
+        });
+
   return {
     categories: rankCategoriesByUse(spendCategories, recent),
     lists,
     memory,
     frequents: frequentConcepts(memory, { sinceMillis: now - FREQUENT_WINDOW_DAYS * DAY_MS }),
     noAccounts: !accounts.loading && lists.accounts.length === 0,
+    spending,
   };
 }
