@@ -2,12 +2,10 @@ import { useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useUserCollection } from '../hooks/useUserCollection';
 import { useUsdRateTable } from '../hooks/useUsdRateTable';
-import { useSessionStore } from '../../store/sessionStore';
 import { BackButton } from '../components/BackButton';
 import { MonthSelector } from '../components/MonthSelector';
 import { TransactionList } from '../components/TransactionList';
-import { Modal } from '../components/Modal';
-import { TransactionForm } from './TransactionForm';
+import { EditTransactionModal } from './EditTransactionModal';
 import { formatCop, formatForeignAmount } from '../../lib/currency';
 import {
   addMonths,
@@ -23,7 +21,6 @@ import { subscribeAccounts } from '../../data/accountRepository';
 import { subscribeCards } from '../../data/cardRepository';
 import { subscribeLoans } from '../../data/loanRepository';
 import { subscribeCategories } from '../../data/categoryRepository';
-import { deleteTransaction } from '../../data/transactionService';
 import type { EntityMovementsScreenProps } from './EntityMovementsScreenProps';
 import type { Account, Category, CreditCard, Loan, Transaction } from '../../domain/types';
 
@@ -32,7 +29,6 @@ import type { Account, Category, CreditCard, Loan, Transaction } from '../../dom
 // con las flechas o filtrar por un rango de fechas específico. Reusa la lógica pura
 // `filterTransactions` (fija la entidad como origen o destino) y la vista `TransactionList`.
 export function EntityMovementsScreen({ kind }: EntityMovementsScreenProps) {
-  const uid = useSessionStore((s) => s.user?.uid);
   const { id = '' } = useParams();
   const { items: transactions } = useUserCollection<Transaction>(subscribeTransactions);
   const { items: accounts } = useUserCollection<Account>(subscribeAccounts);
@@ -82,13 +78,6 @@ export function EntityMovementsScreen({ kind }: EntityMovementsScreenProps) {
       : account?.savingsBucket
         ? { to: '/mas/ahorros', label: 'Volver a Ahorros' }
         : { to: '/mas/cuentas', label: 'Volver a Cuentas' };
-
-  async function handleDelete(txn: Transaction) {
-    if (!uid) return;
-    if (!confirm('¿Eliminar este movimiento? Se revertirá su efecto en los saldos.')) return;
-    await deleteTransaction(uid, txn.id);
-    setEditing(null);
-  }
 
   function enableCustomRange() {
     setCustomRange(true);
@@ -215,20 +204,7 @@ export function EntityMovementsScreen({ kind }: EntityMovementsScreenProps) {
         onSelect={setEditing}
       />
 
-      <Modal open={!!editing} title="Editar movimiento" onClose={() => setEditing(null)}>
-        {editing && (
-          <div className="flex flex-col gap-4">
-            <TransactionForm existing={editing} onDone={() => setEditing(null)} />
-            <button
-              type="button"
-              onClick={() => handleDelete(editing)}
-              className="rounded-xl border border-red-200 py-2.5 text-sm font-medium text-red-600"
-            >
-              Eliminar movimiento
-            </button>
-          </div>
-        )}
-      </Modal>
+      <EditTransactionModal transaction={editing} onClose={() => setEditing(null)} />
     </div>
   );
 }
