@@ -56,7 +56,7 @@ describe('SpendingLeftCard', () => {
     renderCard(plan({ planned: 0, spent: 0, left: 0, perDay: 0, hasPlan: false }));
     expect(screen.getByRole('link', { name: /Define tus topes del mes/ })).toHaveAttribute(
       'href',
-      '/mas/presupuestos',
+      '/mas/fijos?tab=presupuestos',
     );
     expect(screen.queryByText('Te queda para gastar este mes')).not.toBeInTheDocument();
   });

@@ -10,7 +10,7 @@ export function SpendingLeftCard({ spending }: SpendingLeftCardProps) {
   if (!spending.hasPlan) {
     return (
       <Link
-        to="/mas/presupuestos"
+        to="/mas/fijos?tab=presupuestos"
         data-track="anotar_crear_presupuesto"
         className="rounded-2xl border border-dashed border-slate-300 bg-white p-3 text-center text-sm text-slate-600"
       >
