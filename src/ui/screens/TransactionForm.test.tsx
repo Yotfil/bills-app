@@ -118,7 +118,7 @@ beforeEach(() => {
     status: 'authenticated',
   });
   useEntryPrefsStore.setState({ refsByType: {} });
-  useToastStore.setState({ toast: null });
+  useToastStore.setState({ toast: null, error: null });
 });
 
 // Pago de un fijo ya registrado (para los tests de edición).
@@ -253,7 +253,9 @@ describe('TransactionForm', () => {
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'account:acc-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
 
-    await vi.waitFor(() => expect(useToastStore.getState().toast?.tone).toBe('error'));
+    await vi.waitFor(() => expect(useToastStore.getState().error).not.toBeNull());
+    // El "Guardado · …" sigue ahí: el error no lo reemplaza ni al revés.
+    expect(useToastStore.getState().toast?.text).toContain('Guardado');
   });
 
   it('un ingreso a una cuenta en divisa se captura en USD y guarda el COP convertido', async () => {

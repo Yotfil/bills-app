@@ -9,9 +9,12 @@ let nextId = 1;
 
 export const useToastStore = create<ToastState>()((set) => ({
   toast: null,
-  show: (text, options = {}) =>
-    set({
-      toast: { id: nextId++, text, tone: options.tone ?? 'info', undo: options.undo ?? null },
-    }),
+  error: null,
+  show: (text, options = {}) => {
+    const tone = options.tone ?? 'info';
+    const message = { id: nextId++, text, tone, undo: options.undo ?? null };
+    set(tone === 'error' ? { error: message } : { toast: message });
+  },
   dismiss: () => set({ toast: null }),
+  dismissError: () => set({ error: null }),
 }));

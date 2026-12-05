@@ -6,7 +6,7 @@ import { useToastStore } from '../../store/toastStore';
 // Aviso breve global: confirma al guardar y permite "Deshacer" (CLAUDE.md §16.1).
 beforeEach(() => {
   vi.useFakeTimers();
-  useToastStore.setState({ toast: null });
+  useToastStore.setState({ toast: null, error: null });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -50,5 +50,36 @@ describe('Toast', () => {
     act(() => useToastStore.getState().show('No se pudo guardar', { tone: 'error' }));
     const pill = screen.getByText('No se pudo guardar').parentElement!;
     expect(pill).toHaveClass('bg-red-600', 'text-[#ffffff]');
+    expect(screen.getByRole('alert')).toHaveTextContent('No se pudo guardar');
+  });
+
+  it('un error no se oculta solo: se queda hasta que se cierra', () => {
+    render(<Toast />);
+    act(() => useToastStore.getState().show('No se pudo guardar', { tone: 'error' }));
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(screen.getByRole('alert')).toHaveTextContent('No se pudo guardar');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    expect(screen.getByRole('alert')).toBeEmptyDOMElement();
+  });
+
+  it('un aviso posterior no tapa el error: se ven los dos', () => {
+    const undo = vi.fn();
+    render(<Toast />);
+    act(() => useToastStore.getState().show('No se pudo guardar', { tone: 'error' }));
+    act(() => useToastStore.getState().show('Guardado · Pan $3.000', { undo }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('No se pudo guardar');
+    expect(screen.getByRole('status')).toHaveTextContent('Guardado · Pan $3.000');
+    expect(screen.getByRole('button', { name: 'Deshacer' })).toBeInTheDocument();
+  });
+
+  it('al desmontarse (cerrar sesión) no deja avisos guardados', () => {
+    const { unmount } = render(<Toast />);
+    act(() => useToastStore.getState().show('Guardado · Café $9.500', { undo: vi.fn() }));
+    act(() => useToastStore.getState().show('No se pudo guardar', { tone: 'error' }));
+    unmount();
+    expect(useToastStore.getState().toast).toBeNull();
+    expect(useToastStore.getState().error).toBeNull();
   });
 });
