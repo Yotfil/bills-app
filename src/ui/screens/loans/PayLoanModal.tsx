@@ -3,6 +3,7 @@ import { Modal } from '../../components/Modal';
 import { SelectField } from '../../components/SelectField';
 import { MoneyInput } from '../../components/MoneyInput';
 import { useSessionStore } from '../../../store/sessionStore';
+import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { formatCop } from '../../../lib/currency';
 import { refToValue, valueToRef } from '../../../lib/entityRef';
 import { nowTimestamp } from '../../../lib/date';
@@ -33,7 +34,8 @@ function PayLoanForm({
   const uid = useSessionStore((s) => s.user?.uid);
   const [amount, setAmount] = useState(String(loan.monthlyPayment));
   const [source, setSource] = useState('');
-  const [busy, setBusy] = useState(false);
+  // Guarda contra el doble toque y error visible (antes un fallo se perdía en silencio).
+  const { busy, error, run } = useAsyncAction();
 
   const options = accounts.map((a) => ({
     value: refToValue({ kind: 'account', id: a.id }),
@@ -44,8 +46,7 @@ function PayLoanForm({
     event.preventDefault();
     const sourceRef = valueToRef(source);
     if (!uid || !sourceRef) return;
-    setBusy(true);
-    try {
+    const ok = await run(async () => {
       const draft = buildManualTransactionDraft({
         type: 'debt_payment',
         amount: Math.round(Number(amount) || 0),
@@ -56,10 +57,8 @@ function PayLoanForm({
         destination: { kind: 'loan', id: loan.id },
       });
       await createTransaction(uid, draft);
-      onClose();
-    } finally {
-      setBusy(false);
-    }
+    });
+    if (ok) onClose();
   }
 
   return (
@@ -81,6 +80,11 @@ function PayLoanForm({
         options={options}
         placeholder="Selecciona cuenta…"
       />
+      {error && (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      )}
       <button
         type="submit"
         disabled={busy}

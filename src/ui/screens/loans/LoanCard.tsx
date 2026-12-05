@@ -11,6 +11,7 @@ export function LoanCard({
   loan,
   linked,
   cuotaPaid,
+  cuotaBusy = false,
   monthLabel,
   onPay,
   onUndoCuota,
@@ -91,7 +92,8 @@ export function LoanCard({
           data-track="cuota_deshacer"
           type="button"
           onClick={onUndoCuota}
-          className="mt-2 w-full rounded-lg border border-slate-300 py-2 text-sm font-medium text-slate-600"
+          disabled={cuotaBusy}
+          className="mt-2 w-full rounded-lg border border-slate-300 py-2 text-sm font-medium text-slate-600 disabled:opacity-50"
         >
           Deshacer pago de la cuota
         </button>
@@ -100,7 +102,8 @@ export function LoanCard({
           data-track="cuota_pagar"
           type="button"
           onClick={onPay}
-          className="mt-2 w-full rounded-lg bg-slate-800 py-2 text-sm font-medium text-white"
+          disabled={cuotaBusy}
+          className="mt-2 w-full rounded-lg bg-slate-800 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
           Pagar cuota
         </button>

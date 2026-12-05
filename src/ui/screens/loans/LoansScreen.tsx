@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useUserCollection } from '../../hooks/useUserCollection';
 import { useFixedMonthly } from '../../hooks/useFixedMonthly';
 import { useSessionStore } from '../../../store/sessionStore';
+import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { LoanCard } from './LoanCard';
 import { LoanForm } from './LoanForm';
 import { PayLoanModal } from './PayLoanModal';
@@ -37,6 +38,7 @@ export function LoansScreen() {
   const [deleting, setDeleting] = useState<Loan | null>(null);
   const [reconciling, setReconciling] = useState<Loan | null>(null);
   const [creating, setCreating] = useState(false);
+  const cuotaAction = useAsyncAction();
 
   const active = loans.filter((l) => !l.archived);
 
@@ -58,17 +60,19 @@ export function LoansScreen() {
   }, [uid, loans, templates, monthlyFixeds, month]);
 
   // Pagar la cuota: 1 toque si está ligada (marca el fijo del mes), o abrir el modal si no.
+  // `cuotaAction` protege del doble toque (dos toques = dos pagos) y muestra el error si falla.
   function handlePay(loan: Loan, linked: boolean) {
-    if (linked) {
-      if (uid) void payLinkedCuota(uid, { kind: 'loan', id: loan.id }, month);
-    } else {
+    if (!linked) {
       setPaying(loan);
+      return;
     }
+    if (!uid) return;
+    void cuotaAction.run(() => payLinkedCuota(uid, { kind: 'loan', id: loan.id }, month));
   }
 
   function handleUndoCuota(loan: Loan) {
     const cuota = cuotaMonthlyFor(loan.id, monthlyFixeds);
-    if (uid && cuota) void revertFixedPayment(uid, cuota);
+    if (uid && cuota) void cuotaAction.run(() => revertFixedPayment(uid, cuota));
   }
 
   async function handleArchive(loan: Loan) {
@@ -126,6 +130,12 @@ export function LoansScreen() {
         <p className="text-slate-500">Aún no tienes créditos registrados.</p>
       )}
 
+      {cuotaAction.error && (
+        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+          No se pudo actualizar la cuota: {cuotaAction.error}
+        </p>
+      )}
+
       <ul className="flex flex-col gap-3">
         {active.map((loan) => {
           const linked = hasLinkedCuota(loan.id, templates);
@@ -136,6 +146,7 @@ export function LoansScreen() {
               loan={loan}
               linked={linked}
               cuotaPaid={cuota?.status === 'paid'}
+              cuotaBusy={cuotaAction.busy}
               monthLabel={monthLabel}
               onPay={() => handlePay(loan, linked)}
               onUndoCuota={() => handleUndoCuota(loan)}
