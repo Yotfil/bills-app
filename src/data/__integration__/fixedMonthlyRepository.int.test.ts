@@ -12,7 +12,7 @@ import { auth, db } from '../firebase';
 import { accountsCol, fixedMonthlyCol, transactionsCol } from '../collections';
 import { createAccount } from '../accountRepository';
 import { create, getById } from '../crud';
-import { payFixed } from '../fixedMonthlyRepository';
+import { clearFixedMonthly, deleteFixedMonthly, payFixed } from '../fixedMonthlyRepository';
 import { editTransaction } from '../transactionService';
 import type { CreateInput } from '../crud';
 import type { FixedObligationMonthly } from '../../domain/types';
@@ -53,8 +53,12 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     uid = cred.user.uid;
   });
 
-  const fixedDraft = (accId: string, amount: number): CreateInput<FixedObligationMonthly> => ({
-    month: '2026-07',
+  const fixedDraft = (
+    accId: string,
+    amount: number,
+    month: string,
+  ): CreateInput<FixedObligationMonthly> => ({
+    month,
     templateId: 'tpl-test',
     name: 'Arriendo test',
     budgetedAmount: amount,
@@ -71,8 +75,12 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
   });
 
   /** Crea la instancia mensual y la relee (payFixed recibe el objeto de dominio con su id). */
-  const seedFixed = async (accId: string, amount: number): Promise<FixedObligationMonthly> => {
-    const id = await create(fixedMonthlyCol(uid), fixedDraft(accId, amount));
+  const seedFixed = async (
+    accId: string,
+    amount: number,
+    month = '2026-07',
+  ): Promise<FixedObligationMonthly> => {
+    const id = await create(fixedMonthlyCol(uid), fixedDraft(accId, amount, month));
     const fixed = await getById(fixedMonthlyCol(uid), id);
     if (!fixed) throw new Error('No se pudo sembrar el fijo de prueba');
     return fixed;
@@ -130,6 +138,48 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(edited?.transactionId).toBe(txnId);
     expect(edited?.paidAmount).toBe(215_000);
     expect(await balanceOf(accId)).toBe(785_000);
+  });
+
+  // D11 (plan Etapa 2): las limpiezas no tocan los pagados. Antes, "Vaciar mes" y "Eliminar"
+  // borraban el fijo pagado Y su movimiento, devolviendo la plata a la cuenta.
+  it('vaciar el mes quita los no pagados y conserva el pagado con su movimiento', async () => {
+    const month = '2026-08';
+    const accId = await createAccount(uid, {
+      name: 'Vaciar',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const pending = await seedFixed(accId, 50_000, month);
+    const toPay = await seedFixed(accId, 200_000, month);
+    await payFixed(uid, toPay, { amount: 200_000, paymentMethod: toPay.paymentMethod });
+
+    const removed = await clearFixedMonthly(uid, month);
+
+    expect(removed).toBe(1);
+    expect(await getById(fixedMonthlyCol(uid), pending.id)).toBeNull();
+    const paid = await getById(fixedMonthlyCol(uid), toPay.id);
+    expect(paid?.status).toBe('paid');
+    const txnSnap = await getDoc(doc(transactionsCol(uid), paid!.transactionId!));
+    expect(txnSnap.exists()).toBe(true);
+    expect(await balanceOf(accId)).toBe(800_000); // el pago sigue descontado
+  });
+
+  it('eliminar un fijo pagado se rechaza y no toca su movimiento ni el saldo', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Eliminar pagado',
+      type: 'savings',
+      initialBalance: 500_000,
+    });
+    const fixed = await seedFixed(accId, 120_000, '2026-09');
+    await payFixed(uid, fixed, { amount: 120_000, paymentMethod: fixed.paymentMethod });
+    const paid = await getById(fixedMonthlyCol(uid), fixed.id);
+
+    await expect(deleteFixedMonthly(uid, paid!)).rejects.toThrow();
+
+    expect((await getById(fixedMonthlyCol(uid), fixed.id))?.status).toBe('paid');
+    const txnSnap = await getDoc(doc(transactionsCol(uid), paid!.transactionId!));
+    expect(txnSnap.exists()).toBe(true);
+    expect(await balanceOf(accId)).toBe(380_000);
   });
 
   // Caso OFFLINE: payFixed no hace lecturas, así que su ÚNICO commit (movimiento + marca de
