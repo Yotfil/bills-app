@@ -15,9 +15,9 @@ import type { Transaction, TransactionDraft } from '../../../domain/types';
 import type { QuickEntryFormHandle } from './QuickEntryFormHandle';
 
 // Pantalla inicial (CLAUDE.md §16.1): la app abre en Anotar. Arriba, el aviso si ayer no se anotó
-// nada y cuánto queda para gastar este mes; en el centro, el formulario corto; abajo, lo último que se anotó (se corrige sin salir de
-// aquí). Guardar no navega: el aviso confirma con "Deshacer" y el formulario queda listo para el
-// siguiente.
+// nada y cuánto queda para gastar este mes; en el centro, el formulario corto; abajo, lo último que
+// se anotó (se corrige sin salir de aquí). Guardar no navega: el aviso confirma con "Deshacer" y el
+// formulario queda listo para el siguiente.
 export function AnotarScreen() {
   const uid = useSessionStore((s) => s.user?.uid);
   const navigate = useNavigate();
@@ -44,6 +44,10 @@ export function AnotarScreen() {
     formRef.current?.startCatchUp();
   }
 
+  function dismissMissedDay() {
+    if (missedDay) dismissReminder(missedDay);
+  }
+
   async function save(draft: TransactionDraft, label: string) {
     if (!uid) throw new Error('Sin sesión');
     await saveNew(uid, draft, label, 'anotar');
@@ -61,12 +65,7 @@ export function AnotarScreen() {
           Aún no tienes cuentas en pesos. ⚙️ Configúralas para empezar a anotar
         </Link>
       )}
-      {showReminder && (
-        <MissedEntryBanner
-          onCatchUp={catchUp}
-          onDismiss={() => missedDay && dismissReminder(missedDay)}
-        />
-      )}
+      {showReminder && <MissedEntryBanner onCatchUp={catchUp} onDismiss={dismissMissedDay} />}
       {data.spending && <SpendingLeftCard spending={data.spending} />}
       <QuickEntryForm
         ref={formRef}
