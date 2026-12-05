@@ -205,6 +205,24 @@ describe('TransactionForm', () => {
     expect(screen.getByLabelText('Entra a')).toHaveValue('account:acc-1');
   });
 
+  it('un medio recordado que ya no está activo cuenta como sin elegir y no se guarda ahí', async () => {
+    // El último gasto salió de una cuenta que después se archivó (no está entre las activas).
+    useEntryPrefsStore.setState({
+      refsByType: {
+        expense: { source: { kind: 'account', id: 'acc-archivada' }, destination: null },
+      },
+    });
+    render(<TransactionForm onDone={vi.fn()} />);
+    expect(screen.getByRole('combobox')).toHaveValue('');
+
+    fillAmount('9500');
+    fireEvent.click(screen.getByRole('button', { name: /Comidas/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(mockedCreate).not.toHaveBeenCalled();
+  });
+
   it('volver a tocar el tipo activo no pisa el medio elegido a mano', () => {
     useEntryPrefsStore.setState({
       refsByType: { expense: { source: { kind: 'account', id: 'acc-1' }, destination: null } },

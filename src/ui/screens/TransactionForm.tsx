@@ -43,7 +43,6 @@ import type {
   TransactionDraft,
 } from '../../domain/types';
 
-
 const refToValue = (ref: EntityRef | null): string => (ref ? `${ref.kind}:${ref.id}` : '');
 function valueToRef(value: string): EntityRef | null {
   if (!value) return null;
@@ -53,9 +52,10 @@ function valueToRef(value: string): EntityRef | null {
 
 export function TransactionForm({ existing, onDone }: TransactionFormProps) {
   const uid = useSessionStore((s) => s.user?.uid);
-  const { items: accounts } = useUserCollection<Account>(subscribeAccounts);
-  const { items: cards } = useUserCollection<CreditCard>(subscribeCards);
-  const { items: loans } = useUserCollection<Loan>(subscribeLoans);
+  const { items: accounts, loading: accountsLoading } =
+    useUserCollection<Account>(subscribeAccounts);
+  const { items: cards, loading: cardsLoading } = useUserCollection<CreditCard>(subscribeCards);
+  const { items: loans, loading: loansLoading } = useUserCollection<Loan>(subscribeLoans);
   const { items: categories } = useUserCollection<Category>(subscribeCategories);
   const { items: budgets } = useUserCollection<Budget>(subscribeBudgets);
   const rememberPrefs = useEntryPrefsStore((s) => s.remember);
@@ -78,12 +78,26 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
   const [type, setType] = useState<EntryType>((existing?.type as EntryType) ?? 'expense');
   const [amount, setAmount] = useState(existing ? String(existing.amount) : '');
   const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? null);
-  const [source, setSource] = useState<EntityRef | null>(
+  const [pickedSource, setSource] = useState<EntityRef | null>(
     existing ? existing.source : (refsByType.expense?.source ?? null),
   );
-  const [destination, setDestination] = useState<EntityRef | null>(
+  const [pickedDestination, setDestination] = useState<EntityRef | null>(
     existing ? existing.destination : (refsByType.expense?.destination ?? null),
   );
+  // Un medio RECORDADO puede haberse archivado después (p.ej. un crédito ya pagado). El selector solo
+  // lista los activos, así que se vería vacío mientras el estado seguiría apuntando al archivado y el
+  // movimiento se guardaría ahí sin que se note. En un movimiento nuevo, un medio que ya no está
+  // activo cuenta como "sin elegir". Al editar se respeta el del movimiento (puede ser histórico), y
+  // mientras cargan las listas no se descarta nada.
+  const entitiesLoaded = !accountsLoading && !cardsLoading && !loansLoading;
+  function usableRef(ref: EntityRef | null): EntityRef | null {
+    if (!ref || isEdit || !entitiesLoaded) return ref;
+    const actives =
+      ref.kind === 'account' ? activeAccounts : ref.kind === 'card' ? activeCards : activeLoans;
+    return actives.some((entity) => entity.id === ref.id) ? ref : null;
+  }
+  const source = usableRef(pickedSource);
+  const destination = usableRef(pickedDestination);
   const [concept, setConcept] = useState(existing?.concept ?? '');
   const [dateValue, setDateValue] = useState(toDateInputValue(existing?.date ?? nowTimestamp()));
   const [hormiga, setHormiga] = useState(existing?.tags.includes('hormiga') ?? false);
