@@ -8,5 +8,4 @@ export interface QuickEntryFill {
   categoryId: string | null;
   source: EntityRef | null;
   amount: number | null;
-  hormiga: boolean;
 }

@@ -82,20 +82,22 @@ export function quickEntryReducer(
       };
     }
     case 'pick':
-      // Lo que ya no sirve del recuerdo (monto en divisa, medio que no se ofrece) no borra lo que había.
-      // El monto ya escrito manda: en pantalla se escribe antes que el concepto, y tocar la sugerencia
-      // no debe cambiarlo en silencio por el de la última vez.
+      // Lo que ya no sirve del recuerdo (categoría archivada, monto en divisa, medio que no se ofrece)
+      // no borra lo que había. El monto ya escrito manda: en pantalla se escribe antes que el concepto,
+      // y tocar la sugerencia no debe cambiarlo en silencio por el de la última vez.
       return {
         ...state,
         concept: action.fill.concept,
-        categoryId: action.fill.categoryId,
-        categoryTouched: false,
+        categoryId: action.fill.categoryId ?? state.categoryId,
+        categoryTouched: action.fill.categoryId ? false : state.categoryTouched,
         source: action.fill.source ?? state.source,
         amount:
           state.amount === '' && action.fill.amount !== null
             ? String(action.fill.amount)
             : state.amount,
-        antojoChoice: action.fill.hormiga,
+        // El antojo vuelve a sugerirse solo: el concepto ya es conocido y manda lo aprendido de él. Si
+        // quedara marcado, cambiar luego el concepto guardaría la etiqueta del recuerdo anterior.
+        antojoChoice: null,
       };
     case 'category':
       return { ...state, categoryId: action.categoryId, categoryTouched: true };
@@ -128,7 +130,6 @@ export function fillFromMemory(
     categoryId: categoryIds.includes(entry.categoryId) ? entry.categoryId : null,
     source: keepIfOffered(entry.source, sources),
     amount: entry.amount,
-    hormiga: entry.hormiga,
   };
 }
 

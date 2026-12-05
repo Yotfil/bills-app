@@ -40,7 +40,6 @@ const cafeFill: QuickEntryFill = {
   categoryId: 'cat-comidas',
   source: tc,
   amount: 9_500,
-  hormiga: true,
 };
 
 describe('initialQuickEntry', () => {
@@ -132,8 +131,28 @@ describe('quickEntryReducer', () => {
       categoryTouched: false,
       source: tc,
       amount: '9500',
-      antojoChoice: true,
     });
+  });
+
+  it('tras tocar un frecuente el antojo vuelve a sugerirse solo (no queda marcado a mano)', () => {
+    // Si quedara marcado, tocar "Café" (antojo) y cambiar el concepto a "Zapatos" lo guardaría como antojo.
+    const state = run(base, { kind: 'antojo', value: true }, { kind: 'pick', fill: cafeFill });
+    expect(state.antojoChoice).toBeNull();
+    const zapatos = run(
+      { ...state, amount: '180000' },
+      { kind: 'concept', concept: 'Zapatos', remembered: null },
+    );
+    expect(effectiveAntojo(zapatos, null, 15_000)).toBe(false);
+  });
+
+  it('un frecuente con la categoría archivada no borra la elegida a mano', () => {
+    const state = run(
+      base,
+      { kind: 'category', categoryId: 'cat-otros' },
+      { kind: 'pick', fill: { ...cafeFill, categoryId: null } },
+    );
+    expect(state.categoryId).toBe('cat-otros');
+    expect(state.categoryTouched).toBe(true);
   });
 
   it('un frecuente sin monto en pesos o sin medio válido conserva lo que había', () => {
