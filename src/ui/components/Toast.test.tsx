@@ -11,9 +11,9 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('Toast', () => {
-  it('no muestra nada sin aviso', () => {
+  it('sin aviso, la región de anuncios queda montada pero vacía', () => {
     render(<Toast />);
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('muestra el texto y se oculta solo', () => {
@@ -23,7 +23,7 @@ describe('Toast', () => {
     expect(screen.queryByRole('button', { name: 'Deshacer' })).not.toBeInTheDocument();
 
     act(() => vi.advanceTimersByTime(4000));
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('"Deshacer" ejecuta la acción y cierra el aviso', () => {
@@ -33,7 +33,7 @@ describe('Toast', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Deshacer' }));
     expect(undo).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('un aviso nuevo reemplaza al anterior y reinicia el tiempo', () => {
@@ -45,9 +45,10 @@ describe('Toast', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Segundo');
   });
 
-  it('los errores se anuncian como alerta', () => {
+  it('los errores se muestran en rojo con texto blanco fijo (legible en todos los temas)', () => {
     render(<Toast />);
     act(() => useToastStore.getState().show('No se pudo guardar', { tone: 'error' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('No se pudo guardar');
+    const pill = screen.getByText('No se pudo guardar').parentElement!;
+    expect(pill).toHaveClass('bg-red-600', 'text-[#ffffff]');
   });
 });

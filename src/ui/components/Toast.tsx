@@ -18,33 +18,41 @@ export function Toast() {
     return () => clearTimeout(timer);
   }, [toast, dismiss]);
 
-  if (!toast) return null;
-
   const undo = () => {
-    toast.undo?.();
+    toast?.undo?.();
     dismiss();
   };
 
+  // La región "live" queda SIEMPRE montada (aunque vacía): los lectores de pantalla solo anuncian
+  // de forma fiable los cambios dentro de una región que ya existía.
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-3 z-[60] flex justify-center px-4 pt-[env(safe-area-inset-top)]">
-      <div
-        role={toast.tone === 'error' ? 'alert' : 'status'}
-        className={`pointer-events-auto flex max-w-md items-center gap-3 rounded-full px-4 py-2.5 text-sm font-medium shadow-lg ${
-          toast.tone === 'error' ? 'bg-red-600 text-white' : 'bg-slate-800 text-white'
-        }`}
-      >
-        <span className="min-w-0 truncate">{toast.text}</span>
-        {toast.undo && (
-          <button
-            type="button"
-            data-track="toast_deshacer"
-            onClick={undo}
-            className="shrink-0 font-semibold underline"
-          >
-            Deshacer
-          </button>
-        )}
-      </div>
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none fixed inset-x-0 top-3 z-[60] flex justify-center px-4 pt-[env(safe-area-inset-top)]"
+    >
+      {toast && (
+        <div
+          // `min-w-0` deja que la pastilla se encoja a lo ancho de la pantalla: sin él, un concepto
+          // largo la estira y empuja "Deshacer" fuera de la vista. El aviso de error usa blanco FIJO
+          // (no el token `white`, que los temas oscuros redefinen como oscuro) para leerse sobre rojo.
+          className={`pointer-events-auto flex max-w-md min-w-0 items-center gap-3 rounded-full px-4 py-2.5 text-sm font-medium shadow-lg ${
+            toast.tone === 'error' ? 'bg-red-600 text-[#ffffff]' : 'bg-slate-800 text-white'
+          }`}
+        >
+          <span className="min-w-0 truncate">{toast.text}</span>
+          {toast.undo && (
+            <button
+              type="button"
+              data-track="toast_deshacer"
+              onClick={undo}
+              className="shrink-0 font-semibold underline"
+            >
+              Deshacer
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
