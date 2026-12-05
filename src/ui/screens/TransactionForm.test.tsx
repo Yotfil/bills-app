@@ -587,4 +587,21 @@ describe('TransactionForm', () => {
       expect(track).toHaveBeenCalledWith('capture_open', { mode: 'new', surface: 'mas_opciones' });
     });
   });
+
+  it('un movimiento en divisa no cambia el medio recordado (Anotar solo anota en pesos)', async () => {
+    useEntryPrefsStore.setState({
+      refsByType: { income: { source: null, destination: { kind: 'account', id: 'acc-1' } } },
+    });
+    render(<TransactionForm onDone={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ingreso' }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'account:acc-usd' } });
+    fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await vi.waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+    expect(useEntryPrefsStore.getState().refsByType.income?.destination).toEqual({
+      kind: 'account',
+      id: 'acc-1',
+    });
+  });
 });

@@ -493,8 +493,13 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
         foreignCurrency: !!draft.foreignCurrency,
         keptDefaultSource: !!defaultRef && refToValue(usedRef) === refToValue(defaultRef),
       });
-      // Solo lo anotado nuevo enseña los valores por defecto (corregir un movimiento viejo no).
-      if (!isEdit) rememberPrefs(type, { source: draft.source, destination: draft.destination });
+      // Solo lo anotado nuevo enseña los valores por defecto (corregir un movimiento viejo no). Un
+      // movimiento en divisa tampoco: lo recordado es lo que propone Anotar, que solo anota en pesos;
+      // recordar una cuenta en divisa la dejaría sin medio elegido en el siguiente gasto.
+      const touchesForeign = !!draft.foreignCurrency || !!draft.destinationForeignCurrency;
+      if (!isEdit && !touchesForeign) {
+        rememberPrefs(type, { source: draft.source, destination: draft.destination });
+      }
       onDone();
     }
   }
