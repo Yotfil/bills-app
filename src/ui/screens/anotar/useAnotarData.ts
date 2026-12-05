@@ -105,7 +105,8 @@ export function useAnotarData(): AnotarData {
     frequents: frequentConcepts(memory, { sinceMillis: now - FREQUENT_WINDOW_DAYS * DAY_MS }),
     noAccounts: !accounts.loading && lists.accounts.length === 0,
     spending,
-    // Manda la hora en que se anotó (`createdAt`); null = el servidor aún no lo confirma.
+    // Manda la hora en que se anotó (`createdAt`; lo pendiente llega con la hora estimada del
+    // repositorio). Si aun así faltara, el dominio lo trata como lo más reciente.
     latest: latestEntries(transactions, {
       limit: LATEST_COUNT,
       capturedAt: (t) => (t.createdAt ? t.createdAt.toMillis() : null),
