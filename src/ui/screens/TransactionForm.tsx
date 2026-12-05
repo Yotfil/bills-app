@@ -50,7 +50,7 @@ function valueToRef(value: string): EntityRef | null {
   return { kind: kind as LedgerEntityKind, id: id ?? '' };
 }
 
-export function TransactionForm({ existing, onDone }: TransactionFormProps) {
+export function TransactionForm({ existing, prefill, onDone }: TransactionFormProps) {
   const uid = useSessionStore((s) => s.user?.uid);
   const { items: accounts, loading: accountsLoading } =
     useUserCollection<Account>(subscribeAccounts);
@@ -75,14 +75,23 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
   const isAdjustment = existing?.type === 'adjustment';
   // Un movimiento nuevo SIEMPRE abre en gasto (§5.4), con el medio del último gasto. Al cambiar de
   // tipo se prellena el medio/destino del último movimiento de ESE tipo (ver `changeType`).
-  const [type, setType] = useState<EntryType>((existing?.type as EntryType) ?? 'expense');
-  const [amount, setAmount] = useState(existing ? String(existing.amount) : '');
-  const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? null);
+  // Desde "Más opciones" de Anotar llega lo que ya se había escrito (`prefill`) y se respeta. Un medio
+  // que Anotar no ofrecía (p.ej. una cuenta en divisa) llega vacío: aquí se propone el recordado.
+  const initialType: EntryType = (existing?.type as EntryType) ?? prefill?.type ?? 'expense';
+  const [type, setType] = useState<EntryType>(initialType);
+  const [amount, setAmount] = useState(
+    existing ? String(existing.amount) : (prefill?.amount ?? ''),
+  );
+  const [categoryId, setCategoryId] = useState<string | null>(
+    existing ? existing.categoryId : (prefill?.categoryId ?? null),
+  );
   const [pickedSource, setSource] = useState<EntityRef | null>(
-    existing ? existing.source : (refsByType.expense?.source ?? null),
+    existing ? existing.source : (prefill?.source ?? refsByType[initialType]?.source ?? null),
   );
   const [pickedDestination, setDestination] = useState<EntityRef | null>(
-    existing ? existing.destination : (refsByType.expense?.destination ?? null),
+    existing
+      ? existing.destination
+      : (prefill?.destination ?? refsByType[initialType]?.destination ?? null),
   );
   // Un medio RECORDADO puede haberse archivado después (p.ej. un crédito ya pagado). El selector solo
   // lista los activos, así que se vería vacío mientras el estado seguiría apuntando al archivado y el
@@ -98,9 +107,15 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
   }
   const source = usableRef(pickedSource);
   const destination = usableRef(pickedDestination);
-  const [concept, setConcept] = useState(existing?.concept ?? '');
-  const [dateValue, setDateValue] = useState(toDateInputValue(existing?.date ?? nowTimestamp()));
-  const [hormiga, setHormiga] = useState(existing?.tags.includes('hormiga') ?? false);
+  const [concept, setConcept] = useState(existing?.concept ?? prefill?.concept ?? '');
+  const [dateValue, setDateValue] = useState(
+    existing
+      ? toDateInputValue(existing.date)
+      : (prefill?.date ?? toDateInputValue(nowTimestamp())),
+  );
+  const [hormiga, setHormiga] = useState(
+    existing ? existing.tags.includes('hormiga') : (prefill?.hormiga ?? false),
+  );
   const [note, setNote] = useState(existing?.note ?? '');
   // Aumentos de presupuesto desde un ingreso (§5.9). Prellena desde el ingreso al editar.
   const [boosts, setBoosts] = useState<BoostRow[]>(
@@ -140,7 +155,9 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
   );
   const { busy, error, setError, run } = useAsyncAction();
   // Registro de uso: mide cuánto tarda anotar y qué campos se tocan (no guarda concepto ni monto).
-  const metrics = useCaptureMetrics(existing ? 'edit' : 'new');
+  // Abierto desde "Más opciones" de Anotar (llega con lo ya escrito): se mide aparte de la línea base.
+  const surface = prefill ? 'mas_opciones' : undefined;
+  const metrics = useCaptureMetrics(existing ? 'edit' : 'new', { surface });
   // Error de una comprobación previa del formulario. Al registro va un código fijo, NUNCA el
   // mensaje: algunos mensajes incluyen el nombre de la cuenta.
   // ¿El concepto lo escribió el dueño? Si queda vacío se guarda el nombre de la categoría (o el del
@@ -460,7 +477,7 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
       if (isEdit && existing) {
         await saveEdit(uid, existing.id, draft);
       } else {
-        await saveNew(uid, draft, `${draft.concept} ${formatCop(draft.amount)}`);
+        await saveNew(uid, draft, `${draft.concept} ${formatCop(draft.amount)}`, surface);
       }
     });
     if (!ok) metrics.failed('save_failed');
@@ -476,8 +493,13 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
         foreignCurrency: !!draft.foreignCurrency,
         keptDefaultSource: !!defaultRef && refToValue(usedRef) === refToValue(defaultRef),
       });
-      // Solo lo anotado nuevo enseña los valores por defecto (corregir un movimiento viejo no).
-      if (!isEdit) rememberPrefs(type, { source: draft.source, destination: draft.destination });
+      // Solo lo anotado nuevo enseña los valores por defecto (corregir un movimiento viejo no). Un
+      // movimiento en divisa tampoco: lo recordado es lo que propone Anotar, que solo anota en pesos;
+      // recordar una cuenta en divisa la dejaría sin medio elegido en el siguiente gasto.
+      const touchesForeign = !!draft.foreignCurrency || !!draft.destinationForeignCurrency;
+      if (!isEdit && !touchesForeign) {
+        rememberPrefs(type, { source: draft.source, destination: draft.destination });
+      }
       onDone();
     }
   }

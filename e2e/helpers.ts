@@ -51,7 +51,8 @@ export async function registerNewUser(page: Page, email = uniqueEmail()): Promis
 
 /**
  * Atajo para los tests que necesitan la app ya usable: registra un usuario, siembra UNA
- * cuenta con su saldo en el onboarding y entra al dashboard (saltando el resto de pasos).
+ * cuenta con su saldo en el onboarding y entra a la app, que abre en Anotar (saltando el resto
+ * de pasos).
  */
 export async function signUpWithAccount(
   page: Page,
@@ -65,9 +66,9 @@ export async function signUpWithAccount(
   await page.getByRole('button', { name: 'Crear cuenta' }).click();
   // La cuenta aparece en la lista del onboarding.
   await expect(page.getByText(account.name)).toBeVisible();
-  // Salir del onboarding entra a la app y marca onboardingCompleted.
+  // Salir del onboarding entra a la app (pantalla Anotar, §16.1) y marca onboardingCompleted.
   await page.getByRole('button', { name: 'Saltar por ahora' }).click();
-  await expect(page.getByText('Disponible real')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Anotar' })).toBeVisible();
 }
 
 /** Regex para encontrar un monto COP por su agrupación de miles (evita el NBSP del símbolo). */

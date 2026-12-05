@@ -1,0 +1,57 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { useQueuedTransactionSave } from './useQueuedTransactionSave';
+import { useToastStore } from '../../store/toastStore';
+import { queueTransaction, queueTransactionDelete } from '../../data/transactionService';
+import { track } from '../../data/usageTracker';
+import { makeTxn } from '../../domain/__tests__/fixtures';
+
+// Registro de uso (CLAUDE.md §5.12): los "Deshacer" y errores de sincronización de Anotar llevan su
+// `surface`; los del formulario completo siguen con la forma de la línea base.
+vi.mock('../../data/transactionService', () => ({
+  queueTransaction: vi.fn(() => ({ id: 'txn-1', synced: Promise.resolve() })),
+  queueTransactionEdit: vi.fn(),
+  queueTransactionDelete: vi.fn(async () => ({ synced: Promise.resolve() })),
+}));
+vi.mock('../../data/usageTracker', () => ({ track: vi.fn() }));
+
+beforeEach(() => {
+  vi.mocked(track).mockClear();
+  vi.mocked(queueTransaction).mockClear();
+  useToastStore.setState({ toast: null, error: null });
+});
+
+async function saveAndUndo(surface?: 'anotar') {
+  const { result } = renderHook(() => useQueuedTransactionSave());
+  await act(() => result.current.saveNew('u1', makeTxn(), 'Café $9.500', surface));
+  act(() => useToastStore.getState().toast!.undo!());
+  await vi.waitFor(() => expect(queueTransactionDelete).toHaveBeenCalled());
+}
+
+describe('useQueuedTransactionSave', () => {
+  it('desde Anotar, "Deshacer" lleva la superficie', async () => {
+    await saveAndUndo('anotar');
+    expect(track).toHaveBeenCalledWith('capture_undo', { type: 'expense', surface: 'anotar' });
+  });
+
+  it('sin superficie, el evento queda igual que en la línea base', async () => {
+    await saveAndUndo();
+    expect(track).toHaveBeenCalledWith('capture_undo', { type: 'expense' });
+  });
+
+  it('un rechazo del servidor desde Anotar se registra con su superficie', async () => {
+    vi.mocked(queueTransaction).mockReturnValueOnce({
+      id: 'txn-2',
+      synced: Promise.reject(new Error('permiso')),
+    });
+    const { result } = renderHook(() => useQueuedTransactionSave());
+    await act(() => result.current.saveNew('u1', makeTxn(), 'Café', 'anotar'));
+    await vi.waitFor(() =>
+      expect(track).toHaveBeenCalledWith('capture_error', {
+        mode: 'new',
+        surface: 'anotar',
+        code: 'sync_failed',
+      }),
+    );
+  });
+});
