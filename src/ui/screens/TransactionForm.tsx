@@ -402,8 +402,16 @@ export function TransactionForm({ existing, onDone }: TransactionFormProps) {
         hormiga,
         note,
       });
-      // Al EDITAR se conserva el mes contable original (un fijo pagado por adelantado sigue en su mes).
-      draft = existing ? { ...built, periodMonth: existing.periodMonth ?? null } : built;
+      // Al EDITAR se conservan el mes contable original (un fijo pagado por adelantado sigue en su
+      // mes) y el enlace al fijo que lo generó: sin él, el pago de un fijo pasaría a contar como
+      // gasto anotado a mano y borrarlo ya no devolvería el fijo a pendiente.
+      draft = existing
+        ? {
+            ...built,
+            periodMonth: existing.periodMonth ?? null,
+            fixedMonthlyId: existing.fixedMonthlyId ?? null,
+          }
+        : built;
       // Aumentos de presupuesto: solo en ingresos (array vacío limpia al editar a 0).
       if (type === 'income') {
         draft.budgetBoosts = boosts

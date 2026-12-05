@@ -5,8 +5,18 @@ import { useSessionStore } from '../../store/sessionStore';
 import { useEntryPrefsStore } from '../../store/entryPrefsStore';
 import { useToastStore } from '../../store/toastStore';
 import { formatCop } from '../../lib/currency';
-import { queueTransaction, queueTransactionDelete } from '../../data/transactionService';
-import type { Account, Category, CreditCard, TransactionDraft } from '../../domain/types';
+import {
+  queueTransaction,
+  queueTransactionDelete,
+  queueTransactionEdit,
+} from '../../data/transactionService';
+import type {
+  Account,
+  Category,
+  CreditCard,
+  Transaction,
+  TransactionDraft,
+} from '../../domain/types';
 
 // Mockeamos repos y servicio: el form no debe tocar Firestore en tests (§13.2).
 const sampleAccount = {
@@ -413,6 +423,35 @@ describe('TransactionForm', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Ingresa el monto en USD');
     expect(mockedCreate).not.toHaveBeenCalled();
+  });
+
+  it('editar el pago de un fijo conserva su enlace al fijo y su mes contable', async () => {
+    const existing = {
+      id: 'txn-fijo',
+      type: 'expense',
+      amount: 230_000,
+      concept: 'Luz',
+      categoryId: 'cat-1',
+      source: { kind: 'account', id: 'acc-1' },
+      destination: null,
+      adjustmentDirection: null,
+      tags: [],
+      note: null,
+      fixedMonthlyId: 'fx-luz',
+      periodMonth: '2026-11',
+      date: { toDate: () => new Date(2026, 11, 3, 12) },
+    } as unknown as Transaction;
+    render(<TransactionForm existing={existing} onDone={vi.fn()} />);
+
+    fillAmount('215000');
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    const mockedEdit = vi.mocked(queueTransactionEdit);
+    await vi.waitFor(() => expect(mockedEdit).toHaveBeenCalledTimes(1));
+    const draft = mockedEdit.mock.calls[0]![2];
+    expect(draft.amount).toBe(215_000);
+    expect(draft.fixedMonthlyId).toBe('fx-luz');
+    expect(draft.periodMonth).toBe('2026-11');
   });
 
   it('si el guardado falla, muestra el error y no cierra el form', async () => {
