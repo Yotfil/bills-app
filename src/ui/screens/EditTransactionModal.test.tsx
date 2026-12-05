@@ -18,7 +18,7 @@ vi.mock('./TransactionForm', () => ({
 vi.mock('../../data/transactionService', () => ({
   queueTransaction: vi.fn(),
   queueTransactionEdit: vi.fn(),
-  queueTransactionDelete: vi.fn(async () => ({ synced: Promise.resolve() })),
+  queueTransactionDelete: vi.fn(async () => ({ synced: Promise.resolve(), touchesBudgets: false })),
 }));
 vi.mock('../../data/usageTracker', () => ({ track: vi.fn() }));
 
@@ -63,6 +63,25 @@ describe('EditTransactionModal', () => {
     await waitFor(() => expect(useToastStore.getState().error).not.toBeNull());
     expect(onClose).not.toHaveBeenCalled();
     expect(track).not.toHaveBeenCalledWith('txn_delete', expect.anything());
+  });
+
+  it('un segundo toque mientras se elimina no borra dos veces', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    let applied!: () => void;
+    vi.mocked(queueTransactionDelete).mockReturnValueOnce(
+      new Promise((resolve) => {
+        applied = () => resolve({ synced: Promise.resolve(), touchesBudgets: false });
+      }),
+    );
+    const onClose = vi.fn();
+    render(<EditTransactionModal transaction={txn} onClose={onClose} />);
+    const button = screen.getByRole('button', { name: 'Eliminar movimiento' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(await screen.findByRole('button', { name: 'Eliminando…' })).toBeDisabled();
+    applied();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(queueTransactionDelete).toHaveBeenCalledTimes(1);
   });
 
   it('si no confirma, no borra nada', () => {

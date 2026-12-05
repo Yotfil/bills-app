@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { Modal } from '../components/Modal';
 import { TransactionForm } from './TransactionForm';
 import { useSessionStore } from '../../store/sessionStore';
@@ -16,15 +17,25 @@ export function EditTransactionModal({ transaction, onClose }: EditTransactionMo
   const uid = useSessionStore((s) => s.user?.uid);
   const show = useToastStore((s) => s.show);
   const { saveDelete } = useQueuedTransactionSave();
+  // Doble toque: antes de aplicarse, el borrado lee el movimiento (con red, del servidor). Un segundo
+  // "Eliminar" en ese rato revertiría los saldos dos veces. El ref corta al instante; el estado solo
+  // apaga el botón.
+  const deletingRef = useRef(false);
+  const [deleting, setDeleting] = useState(false);
 
   async function handleDelete(txn: Transaction) {
-    if (!uid) return;
+    if (!uid || deletingRef.current) return;
     if (!confirm('¿Eliminar este movimiento? Se revertirá su efecto en los saldos.')) return;
+    deletingRef.current = true;
+    setDeleting(true);
     try {
       await saveDelete(uid, txn.id);
     } catch (err) {
       show(`No se pudo eliminar: ${describeError(err)}`, { tone: 'error' });
       return;
+    } finally {
+      deletingRef.current = false;
+      setDeleting(false);
     }
     track('txn_delete', { type: txn.type });
     onClose();
@@ -38,10 +49,11 @@ export function EditTransactionModal({ transaction, onClose }: EditTransactionMo
           <button
             data-track="movimiento_eliminar"
             type="button"
+            disabled={deleting}
             onClick={() => handleDelete(transaction)}
-            className="rounded-xl border border-red-200 py-2.5 text-sm font-medium text-red-600"
+            className="rounded-xl border border-red-200 py-2.5 text-sm font-medium text-red-600 disabled:opacity-50"
           >
-            Eliminar movimiento
+            {deleting ? 'Eliminando…' : 'Eliminar movimiento'}
           </button>
         </div>
       )}
