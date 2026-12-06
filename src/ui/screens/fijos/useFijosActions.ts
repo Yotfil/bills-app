@@ -34,7 +34,7 @@ function keptPaidNote(count: number): string {
 // Lo que este hook necesita de las otras capas (Pick para no re-declarar tipos, DRY).
 type FijosActionsDeps = Pick<
   ReturnType<typeof useFijosData>,
-  'fijos' | 'unpaid' | 'syncDiff' | 'syncReady' | 'hasSyncChanges'
+  'loading' | 'fijos' | 'unpaid' | 'syncDiff' | 'syncReady' | 'hasSyncChanges'
 > &
   Pick<ReturnType<typeof useFijosFilters>, 'selectedFijos' | 'clearSelection'> & {
     uid: string | undefined;
@@ -50,6 +50,7 @@ export function useFijosActions(deps: FijosActionsDeps) {
   const {
     uid,
     month,
+    loading,
     fijos,
     unpaid,
     syncDiff,
@@ -133,9 +134,10 @@ export function useFijosActions(deps: FijosActionsDeps) {
   }
 
   // Vaciar el mes: borra los fijos NO pagados del mes; los pagados se conservan (D11). No toca
-  // presupuestos ni la plantilla.
+  // presupuestos ni la plantilla. Mientras carga el mes no hace nada: al cambiar de mes, `fijos`
+  // sigue trayendo los del anterior y la confirmación contaría fijos que no son de este mes.
   async function handleClearMonth() {
-    if (!uid || fijos.length === 0) return;
+    if (!uid || loading || fijos.length === 0) return;
     const { removable, keptPaid } = splitForCleanup(fijos);
     if (removable.length === 0) {
       showToast('Todos los fijos del mes están pagados: se conservan.');

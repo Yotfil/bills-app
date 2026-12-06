@@ -38,13 +38,14 @@ const pagado2 = makeFixed({ id: 'pagado-2', status: 'paid', transactionId: null,
 function renderActions(
   fijos: FixedObligationMonthly[],
   selected: FixedObligationMonthly[],
-  state: { syncReady?: boolean } = {},
+  state: { loading?: boolean; syncReady?: boolean } = {},
 ) {
   const clearSelection = vi.fn();
   const { result } = renderHook(() =>
     useFijosActions({
       uid: 'uid-1',
       month: MONTH,
+      loading: state.loading ?? false,
       syncReady: state.syncReady ?? true,
       fijos,
       unpaid: fijos.filter((f) => f.status !== 'paid'),
@@ -121,6 +122,15 @@ describe('Vaciar mes', () => {
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(repo.clearFixedMonthly).not.toHaveBeenCalled();
     expect(useToastStore.getState().toast?.text).toContain('pagados');
+  });
+
+  it('mientras carga el mes no hace nada (los fijos en pantalla pueden ser del mes anterior)', async () => {
+    const { result } = renderActions([pendiente, pagado], [], { loading: true });
+    await act(() => result.current.handleClearMonth());
+
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(repo.clearFixedMonthly).not.toHaveBeenCalled();
+    expect(useToastStore.getState().toast).toBeNull();
   });
 
   it('si el dueño cancela, no vacía nada', async () => {
