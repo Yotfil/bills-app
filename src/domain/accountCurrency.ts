@@ -16,7 +16,7 @@ export type AccountCurrencyError =
   | 'peso_movement_on_foreign_account'
   | 'foreign_movement_on_other_currency_account';
 
-type AccountSide = 'source' | 'destination';
+export type AccountSide = 'source' | 'destination';
 
 type CurrencyTxn = Pick<
   TransactionDraft,
@@ -49,7 +49,7 @@ export function pesoAccounts<T extends Pick<Account, 'foreignCurrency'>>(account
  * (`destinationAmount` presente) el destino lleva su propia moneda. Una transferencia sin montos
  * por lado es de una sola moneda: el destino comparte la del origen.
  */
-function sideCurrency(txn: CurrencyTxn, side: AccountSide): string | null {
+export function movementCurrencyOn(txn: CurrencyTxn, side: AccountSide): string | null {
   const isCrossTransfer = txn.type === 'transfer' && txn.destinationAmount != null;
   if (side === 'destination' && isCrossTransfer) return txn.destinationForeignCurrency || null;
   return txn.foreignCurrency || null;
@@ -80,11 +80,11 @@ export function checkAccountCurrencies(
   for (const side of sides) {
     const ref = txn[side];
     if (ref?.kind !== 'account') continue;
-    const movementCurrency = sideCurrency(txn, side);
+    const movementCurrency = movementCurrencyOn(txn, side);
     const unchanged =
       previous !== null &&
       isSameAccount(previous[side], ref.id) &&
-      sideCurrency(previous, side) === movementCurrency;
+      movementCurrencyOn(previous, side) === movementCurrency;
     if (unchanged) continue;
     const account = accounts.find((a) => a.id === ref.id);
     if (!account) continue;

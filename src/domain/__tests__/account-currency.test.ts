@@ -3,6 +3,7 @@ import {
   accountCurrencyErrorMessage,
   checkAccountCurrencies,
   isPesoAccount,
+  movementCurrencyOn,
   pesoAccounts,
 } from '../accountCurrency';
 import { accountRef, cardRef, loanRef, makeAccount, makeTxn } from './fixtures';
@@ -270,6 +271,35 @@ describe('checkAccountCurrencies — edición', () => {
     expect(checkAccountCurrencies(editado, accounts, anterior)).toEqual([
       'peso_movement_on_foreign_account',
     ]);
+  });
+});
+
+describe('movementCurrencyOn', () => {
+  it('el origen y el destino de un ingreso usan la moneda del movimiento', () => {
+    const ingreso = makeTxn({
+      type: 'income',
+      source: null,
+      destination: accountRef('usd-1'),
+      categoryId: null,
+      foreignCurrency: 'USD',
+      foreignAmount: 10,
+    });
+    expect(movementCurrencyOn(ingreso, 'destination')).toBe('USD');
+    expect(movementCurrencyOn(makeTxn(), 'source')).toBeNull();
+  });
+
+  it('en una transferencia entre monedas el destino lleva su propia moneda', () => {
+    const txn = makeTxn({
+      type: 'transfer',
+      source: accountRef('cop-1'),
+      destination: accountRef('usd-1'),
+      categoryId: null,
+      destinationAmount: 400_000,
+      destinationForeignCurrency: 'USD',
+      destinationForeignAmount: 100,
+    });
+    expect(movementCurrencyOn(txn, 'source')).toBeNull();
+    expect(movementCurrencyOn(txn, 'destination')).toBe('USD');
   });
 });
 

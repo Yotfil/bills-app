@@ -653,6 +653,57 @@ describe('TransactionForm', () => {
       expect(draft.foreignAmount).toBe(250);
     });
 
+    // Antes de la regla se anotaron movimientos en pesos sobre cuentas en dólares. Se corrigen o se
+    // borran tal como están: editarlos no obliga a pasarlos a dólares (ni a tener la tasa del día).
+    const oldPesoExpense = {
+      ...oldUsdIncome,
+      id: 'txn-cop-old',
+      type: 'expense',
+      amount: 200_000,
+      concept: 'Hosting',
+      categoryId: 'cat-1',
+      source: { kind: 'account', id: 'acc-usd-old' },
+      destination: null,
+      foreignCurrency: null,
+      foreignAmount: null,
+    } as unknown as Transaction;
+
+    it('un gasto viejo en pesos sobre la cuenta en dólares se edita en pesos', async () => {
+      render(<TransactionForm existing={oldPesoExpense} onDone={vi.fn()} />);
+      expect(screen.getByText('Monto (COP)')).toBeInTheDocument();
+      fireEvent.change(screen.getByPlaceholderText('Nota (opcional)'), {
+        target: { value: 'corregido' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+      const mockedEdit = vi.mocked(queueTransactionEdit);
+      await vi.waitFor(() => expect(mockedEdit).toHaveBeenCalledTimes(1));
+      const draft = mockedEdit.mock.calls[0]![2];
+      expect(draft.amount).toBe(200_000);
+      expect(draft.foreignCurrency).toBeNull();
+      expect(draft.foreignAmount).toBeNull();
+    });
+
+    it('una transferencia vieja en pesos hacia la cuenta en dólares se edita con un solo monto', async () => {
+      const oldPesoTransfer = {
+        ...oldPesoExpense,
+        id: 'txn-transfer-old',
+        type: 'transfer',
+        categoryId: null,
+        source: { kind: 'account', id: 'acc-1' },
+        destination: { kind: 'account', id: 'acc-usd-old' },
+      } as unknown as Transaction;
+      render(<TransactionForm existing={oldPesoTransfer} onDone={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+      const mockedEdit = vi.mocked(queueTransactionEdit);
+      await vi.waitFor(() => expect(mockedEdit).toHaveBeenCalledTimes(1));
+      const draft = mockedEdit.mock.calls[0]![2];
+      expect(draft.amount).toBe(200_000);
+      expect(draft.destinationAmount ?? null).toBeNull();
+      expect(draft.foreignCurrency).toBeNull();
+    });
+
     it('editar no deja guardar mientras cargan las cuentas', () => {
       accountsFeed.deliver = false;
       render(<TransactionForm existing={oldUsdIncome} onDone={vi.fn()} />);
