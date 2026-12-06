@@ -68,6 +68,7 @@ describe('FixedTemplateForm — medio por defecto', () => {
     renderForm(makeTemplate({ defaultPaymentMethod: accountRef('usd-1') }));
     expect(screen.getByText(/Global66 es una cuenta en USD/)).toBeInTheDocument();
 
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(data.updateFixedTemplate).not.toHaveBeenCalled();
 
