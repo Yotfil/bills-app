@@ -114,7 +114,9 @@ export function useFijosActions(deps: FijosActionsDeps) {
       return;
     }
     const question =
-      removable.length === 1 ? '¿Eliminar 1 fijo de este mes?' : `¿Eliminar ${removable.length} fijos de este mes?`;
+      removable.length === 1
+        ? '¿Eliminar 1 fijo de este mes?'
+        : `¿Eliminar ${removable.length} fijos de este mes?`;
     if (!confirm(`${question} No se puede deshacer.${keptPaidNote(keptPaid.length)}`)) {
       return;
     }
@@ -144,7 +146,9 @@ export function useFijosActions(deps: FijosActionsDeps) {
       return;
     }
     const removedText =
-      removable.length === 1 ? 'Se elimina 1 fijo sin pagar' : `Se eliminan ${removable.length} fijos sin pagar`;
+      removable.length === 1
+        ? 'Se elimina 1 fijo sin pagar'
+        : `Se eliminan ${removable.length} fijos sin pagar`;
     if (
       !confirm(
         `¿Vaciar este mes? ${removedText}.${keptPaidNote(keptPaid.length)} La plantilla y los presupuestos no se tocan.`,
