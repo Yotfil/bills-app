@@ -204,11 +204,8 @@ export function FixedSyncModal({
                   />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-slate-800">{f.name}</p>
-                    <p className="text-xs text-slate-400">
-                      {f.status === 'paid'
-                        ? 'Estaba pagado: se revertirá su movimiento'
-                        : 'Su plantilla fue eliminada o archivada'}
-                    </p>
+                    {/* Solo llegan no pagados: un pagado nunca entra en "Quitar" (fixedTemplateSync). */}
+                    <p className="text-xs text-slate-400">Su plantilla fue eliminada o archivada</p>
                   </div>
                 </li>
               ))}

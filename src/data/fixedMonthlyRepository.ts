@@ -16,7 +16,7 @@ import { fixedMonthlyCol, fixedTemplatesCol } from './collections';
 import { createMany, hardDelete, listAll } from './crud';
 import { addTransactionToBatch, deleteTransaction } from './transactionService';
 import { generateMonthlyFixeds } from '../domain/rollover';
-import { buildTransactionFromFixed } from '../domain/fixed';
+import { buildTransactionFromFixed, splitForCleanup } from '../domain/fixed';
 import { nowTimestamp } from '../lib/date';
 import type { PayFixedInput } from './PayFixedInput';
 import type { EntityRef, FixedObligationMonthly, FixedObligationTemplate } from '../domain/types';
@@ -260,31 +260,31 @@ export async function payFixed(
 }
 
 /**
- * Elimina la instancia mensual de un fijo (lo quita del checklist del mes). Si el fijo había
- * creado un movimiento al pagarse, primero lo elimina: eso REVIERTE su efecto en los saldos
- * (§9.3), para no dejar un movimiento huérfano. No toca la plantilla (el molde sigue), así que
- * el fijo puede volver a generarse el próximo mes (o regenerarse este con "Generar fijos").
+ * Elimina la instancia mensual de un fijo NO pagado (lo quita del checklist del mes). No toca la
+ * plantilla (el molde sigue), así que el fijo puede volver a generarse el próximo mes (o este, con
+ * la sincronización). Un fijo PAGADO no se elimina (D11, plan Etapa 2): borrarlo arrastraría su
+ * movimiento y devolvería la plata. Su pago se deshace con `revertFixedPayment`. Un fijo no pagado
+ * nunca tiene movimiento (deshacer el pago lo deja en null), así que aquí no hay saldos que mover.
  */
 export async function deleteFixedMonthly(
   uid: string,
   fixed: FixedObligationMonthly,
 ): Promise<void> {
-  if (fixed.transactionId) {
-    await deleteTransaction(uid, fixed.transactionId);
+  if (fixed.status === 'paid') {
+    throw new Error('Un fijo pagado no se elimina: primero deshaz su pago.');
   }
   await hardDelete(fixedMonthlyCol(uid), fixed.id);
 }
 
 /**
- * Vacía un mes: elimina TODAS las instancias de fijos de ese mes (gastos, ítems de bolsa y los
- * respaldados dormidos), revirtiendo los movimientos de los pagados (§9.3). Deja el mes "como nuevo"
- * (sin plantilla cargada): vuelve a ofrecer "Generar". No toca la plantilla ni los presupuestos.
- * Devuelve cuántos eliminó.
+ * Vacía un mes: elimina las instancias NO pagadas de ese mes (gastos e ítems de bolsa). Los pagados
+ * se conservan con su movimiento (D11). No toca la plantilla ni los presupuestos; lo quitado se puede
+ * volver a agregar con la sincronización. Devuelve cuántos eliminó.
  */
 export async function clearFixedMonthly(uid: string, month: string): Promise<number> {
-  const fijos = await listFixedMonthlyForMonth(uid, month);
-  await Promise.all(fijos.map((f) => deleteFixedMonthly(uid, f)));
-  return fijos.length;
+  const { removable } = splitForCleanup(await listFixedMonthlyForMonth(uid, month));
+  await Promise.all(removable.map((f) => deleteFixedMonthly(uid, f)));
+  return removable.length;
 }
 
 /**
