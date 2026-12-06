@@ -11,6 +11,7 @@ import { OnboardingStep } from './OnboardingStep';
 import { OnboardingStepper } from './OnboardingStepper';
 import { OnboardingItemList } from './OnboardingItemList';
 import { formatCop } from '../../../lib/currency';
+import { pesoAccounts } from '../../../domain/accountCurrency';
 import { completeOnboarding } from '../../../data/userRepository';
 import { seedSuggestedFixedTemplates } from '../../../data/suggestedFixedTemplates';
 import { subscribeAccounts } from '../../../data/accountRepository';
@@ -58,8 +59,13 @@ export function OnboardingScreen() {
   }
 
   async function handleSeedSuggested() {
-    const firstAccount = activeAccounts[0];
-    if (!uid || !firstAccount) return;
+    if (!uid) return;
+    // Los fijos son en pesos: su medio por defecto es la primera cuenta en pesos (§5.1).
+    const firstAccount = pesoAccounts(activeAccounts)[0];
+    if (!firstAccount) {
+      setSeedNote('Crea primero una cuenta en pesos: los fijos se pagan desde ella.');
+      return;
+    }
     setSeeding(true);
     setSeedNote(null);
     try {
