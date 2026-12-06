@@ -14,10 +14,11 @@ export interface ReconcileTarget {
   reconcile: (realValue: number, note: string) => Promise<boolean>;
 
   // --- Cuenta en moneda extranjera (opcional): reconciliar EN LA DIVISA (decisión 2026-07-05).
-  // Si los tres campos vienen, el modal pide el saldo real en la divisa y el COP es solo el
-  // reflejo de la conversión. Sin tasa disponible (offline sin caché) se omiten → modo COP.
+  // Con `foreignCurrency` y `reconcileForeign`, el modal pide el saldo real en la divisa y el COP es
+  // solo el reflejo de la conversión. Sin tasa (`copPerUnit` null: cargando o sin conexión) avisa y
+  // no deja reconciliar; nunca cae a pesos (Etapa 2, PR 2).
   foreignCurrency?: string | null; // p.ej. 'USD'
   foreignAmount?: number | null; // monto registrado en la divisa (referencia en el modal)
-  copPerUnit?: number | null; // tasa divisa→COP del día
+  copPerUnit?: number | null; // tasa divisa→COP del día; null = aún no hay tasa
   reconcileForeign?: (realForeign: number, note: string) => Promise<boolean>;
 }

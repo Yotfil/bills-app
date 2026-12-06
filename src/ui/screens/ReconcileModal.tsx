@@ -14,8 +14,8 @@ import { amountBucket } from '../../domain/usage';
 // Reconciliar cuenta / tarjeta / crédito (CLAUDE.md §5.7): el usuario indica el valor real y la
 // app crea un movimiento de ajuste por el desfase. Muestra una vista previa antes de confirmar.
 // Es genérico: cada pantalla arma el `target` con su etiqueta y su función de reconciliación.
-// Si la cuenta vive en otra moneda (y hay tasa del día), se reconcilia EN LA DIVISA y el COP
-// es solo el reflejo de la conversión (decisión 2026-07-05).
+// Si la cuenta vive en otra moneda, se reconcilia EN LA DIVISA y el COP es solo el reflejo de la
+// conversión (decisión 2026-07-05); sin la tasa del día no se reconcilia (Etapa 2, PR 2).
 export function ReconcileModal({ open, target, onClose }: ReconcileModalProps) {
   if (!target) return null;
   return (
@@ -30,15 +30,19 @@ function ReconcileForm({ target, onClose }: { target: ReconcileTarget; onClose: 
   const [note, setNote] = useState('');
   const { busy, error, run } = useAsyncAction();
 
-  // Modo divisa: solo si la pantalla pasó moneda + tasa + acción (sin tasa se degrada a COP).
+  // Modo divisa: lo decide la MONEDA de la cuenta, no la tasa, así que no cambia con el modal abierto.
+  // Sin la tasa del día (cargando o sin conexión) no se reconcilia: antes caía a pesos y el ajuste
+  // quedaba en pesos sobre la cuenta en dólares, y si la tasa llegaba con el modal abierto lo escrito
+  // en pesos pasaba a leerse como dólares.
   const foreign =
-    target.foreignCurrency && target.copPerUnit != null && target.reconcileForeign
+    target.foreignCurrency && target.reconcileForeign
       ? {
           currency: target.foreignCurrency,
-          rate: target.copPerUnit,
+          rate: target.copPerUnit ?? null,
           submit: target.reconcileForeign,
         }
       : null;
+  const missingRate = foreign !== null && foreign.rate === null;
 
   const parsedForeign = foreign ? parseDecimal(realValue) : null;
   // Modo divisa: el desfase se calcula EN LA DIVISA (el ajuste vive en esa moneda y el COP es
@@ -66,7 +70,7 @@ function ReconcileForm({ target, onClose }: { target: ReconcileTarget; onClose: 
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!hasValue || !hasChange) return;
+    if (!hasValue || !hasChange || missingRate) return;
     const ok = await run(() =>
       foreign && parsedForeign !== null
         ? foreign.submit(parsedForeign, note)
@@ -91,10 +95,17 @@ function ReconcileForm({ target, onClose }: { target: ReconcileTarget; onClose: 
             ? `${formatForeignAmount(target.foreignAmount)} ${foreign.currency}`
             : formatCop(target.registeredValue)}
         </span>
-        {foreign && target.foreignAmount != null && (
+        {foreign && foreign.rate !== null && target.foreignAmount != null && (
           <span className="text-slate-400"> (≈ {formatCop(target.registeredValue)})</span>
         )}
       </p>
+
+      {missingRate && foreign && (
+        <p role="status" className="text-sm text-amber-600">
+          Sin la tasa del día para {foreign.currency} no se puede reconciliar esta cuenta. Revisa tu
+          conexión e intenta de nuevo.
+        </p>
+      )}
 
       <label className="flex flex-col gap-1">
         <span className="text-xs text-slate-400">{target.inputLabel}</span>
@@ -115,7 +126,7 @@ function ReconcileForm({ target, onClose }: { target: ReconcileTarget; onClose: 
         )}
       </label>
 
-      {foreign && parsedForeign !== null && (
+      {foreign && foreign.rate !== null && parsedForeign !== null && (
         <p className="text-xs text-slate-400">
           ≈ {formatCop(foreignToCop(parsedForeign, foreign.rate))} con la tasa del día (
           {formatCop(foreign.rate)} por {foreign.currency})
@@ -135,10 +146,12 @@ function ReconcileForm({ target, onClose }: { target: ReconcileTarget; onClose: 
             {deltaForeign > 0 ? '+' : '−'}
             {formatForeignAmount(Math.abs(deltaForeign))} {foreign.currency}
           </span>{' '}
-          <span className="text-slate-400">
-            (≈ {deltaForeign > 0 ? '+' : '−'}
-            {formatCop(Math.max(1, foreignToCop(Math.abs(deltaForeign), foreign.rate)))})
-          </span>
+          {foreign.rate !== null && (
+            <span className="text-slate-400">
+              (≈ {deltaForeign > 0 ? '+' : '−'}
+              {formatCop(Math.max(1, foreignToCop(Math.abs(deltaForeign), foreign.rate)))})
+            </span>
+          )}
           .
         </p>
       )}
@@ -173,7 +186,7 @@ function ReconcileForm({ target, onClose }: { target: ReconcileTarget; onClose: 
       <button
         data-track="reconciliar_confirmar"
         type="submit"
-        disabled={busy || !hasValue || !hasChange}
+        disabled={busy || !hasValue || !hasChange || missingRate}
         className="rounded-xl bg-slate-800 py-3 font-medium text-white disabled:opacity-50"
       >
         {hasValue && !hasChange ? 'Sin cambios' : 'Reconciliar'}
