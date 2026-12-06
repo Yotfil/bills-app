@@ -34,7 +34,7 @@ function keptPaidNote(count: number): string {
 // Lo que este hook necesita de las otras capas (Pick para no re-declarar tipos, DRY).
 type FijosActionsDeps = Pick<
   ReturnType<typeof useFijosData>,
-  'fijos' | 'unpaid' | 'syncDiff' | 'hasSyncChanges'
+  'fijos' | 'unpaid' | 'syncDiff' | 'syncReady' | 'hasSyncChanges'
 > &
   Pick<ReturnType<typeof useFijosFilters>, 'selectedFijos' | 'clearSelection'> & {
     uid: string | undefined;
@@ -47,8 +47,17 @@ type FijosActionsDeps = Pick<
  * Los datos y la selección llegan de `useFijosData` / `useFijosFilters`; aquí solo se orquesta.
  */
 export function useFijosActions(deps: FijosActionsDeps) {
-  const { uid, month, fijos, unpaid, syncDiff, hasSyncChanges, selectedFijos, clearSelection } =
-    deps;
+  const {
+    uid,
+    month,
+    fijos,
+    unpaid,
+    syncDiff,
+    syncReady,
+    hasSyncChanges,
+    selectedFijos,
+    clearSelection,
+  } = deps;
 
   const [paying, setPaying] = useState<FixedObligationMonthly | null>(null);
   const [allocating, setAllocating] = useState<FixedObligationMonthly | null>(null);
@@ -65,9 +74,11 @@ export function useFijosActions(deps: FijosActionsDeps) {
   const undismissSync = useFixedSyncStore((s) => s.undismiss);
 
   // Si el mes quedó sin cambios, se "reabre" el banner para que cambios nuevos se vuelvan a mostrar.
+  // Solo con los datos cargados (`syncReady`): mientras cargan no hay diff, y tomarlo por "sin
+  // cambios" borraría el descarte guardado en cada recarga o cambio de mes.
   useEffect(() => {
-    if (!hasSyncChanges && dismissed) undismissSync(month);
-  }, [hasSyncChanges, dismissed, month, undismissSync]);
+    if (syncReady && !hasSyncChanges && dismissed) undismissSync(month);
+  }, [syncReady, hasSyncChanges, dismissed, month, undismissSync]);
 
   async function handleBulkMarkPaid() {
     if (!uid) return;

@@ -57,6 +57,7 @@ describe('useFijosData — sincronización plantilla→mes', () => {
     expect(result.current.syncCount).toBe(0);
     expect(result.current.syncDiff.toRemove).toHaveLength(0);
     expect(result.current.syncDiff.toAdd).toHaveLength(0);
+    expect(result.current.syncReady).toBe(false);
   });
 
   it('mientras carga el mes (al cambiarlo quedan los fijos del anterior) no propone cambios', () => {
@@ -68,6 +69,7 @@ describe('useFijosData — sincronización plantilla→mes', () => {
     const { result } = renderHook(() => useFijosData(MONTH));
     expect(result.current.hasSyncChanges).toBe(false);
     expect(result.current.syncDiff.toRemove).toHaveLength(0);
+    expect(result.current.syncReady).toBe(false);
   });
 
   it('con las plantillas cargadas, propone quitar el fijo cuya plantilla ya no existe', () => {
@@ -76,6 +78,7 @@ describe('useFijosData — sincronización plantilla→mes', () => {
       loading: false,
     };
     const { result } = renderHook(() => useFijosData(MONTH));
+    expect(result.current.syncReady).toBe(true);
     expect(result.current.hasSyncChanges).toBe(true);
     expect(result.current.syncDiff.toRemove.map((f) => f.id)).toEqual(['fx-agua']);
   });

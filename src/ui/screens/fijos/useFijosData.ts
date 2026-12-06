@@ -96,9 +96,10 @@ export function useFijosData(month: string) {
   // Diferencias plantilla→mes (§5.10). Mientras algo carga no hay diff: sin plantillas, todos los
   // fijos del mes parecerían huérfanos y caerían en "Quitar"; y al cambiar de mes, `fijos` sigue
   // trayendo los del mes anterior hasta que llega el nuevo.
-  const syncDiff: FixedSyncDiff = loading || templatesLoading
-    ? { toAdd: [], toUpdate: [], toRemove: [] }
-    : computeFixedSyncDiff(templates, activeFijos);
+  const syncReady = !loading && !templatesLoading;
+  const syncDiff: FixedSyncDiff = syncReady
+    ? computeFixedSyncDiff(templates, activeFijos)
+    : { toAdd: [], toUpdate: [], toRemove: [] };
   const hasSyncChanges = activeFijos.length > 0 && hasFixedSyncChanges(syncDiff);
   const syncCount = fixedSyncChangeCount(syncDiff);
 
@@ -118,6 +119,7 @@ export function useFijosData(month: string) {
     activeTemplates,
     unpaid,
     syncDiff,
+    syncReady,
     hasSyncChanges,
     syncCount,
     // Colecciones para modales/selectores (mismas claves que expone useFijos).

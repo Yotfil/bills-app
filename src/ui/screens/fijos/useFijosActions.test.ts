@@ -3,6 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import { useFijosActions } from './useFijosActions';
 import { makeFixed } from '../../../domain/__tests__/fixtures';
 import { useToastStore } from '../../../store/toastStore';
+import { useFixedSyncStore } from '../../../store/fixedSyncStore';
 import type { FixedObligationMonthly } from '../../../domain/types';
 
 // Acciones de la pantalla de Fijos (CLAUDE.md §8.3). D11 (plan Etapa 2): "Eliminar" por selección y
@@ -34,12 +35,17 @@ const pendiente = makeFixed({ id: 'pendiente', status: 'pending', month: MONTH }
 const pagado = makeFixed({ id: 'pagado', status: 'paid', transactionId: 'txn-1', month: MONTH });
 const pagado2 = makeFixed({ id: 'pagado-2', status: 'paid', transactionId: null, month: MONTH });
 
-function renderActions(fijos: FixedObligationMonthly[], selected: FixedObligationMonthly[]) {
+function renderActions(
+  fijos: FixedObligationMonthly[],
+  selected: FixedObligationMonthly[],
+  state: { syncReady?: boolean } = {},
+) {
   const clearSelection = vi.fn();
   const { result } = renderHook(() =>
     useFijosActions({
       uid: 'uid-1',
       month: MONTH,
+      syncReady: state.syncReady ?? true,
       fijos,
       unpaid: fijos.filter((f) => f.status !== 'paid'),
       syncDiff: { toAdd: [], toUpdate: [], toRemove: [] },
@@ -56,6 +62,7 @@ let confirmSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   vi.clearAllMocks();
   useToastStore.setState({ toast: null, error: null });
+  useFixedSyncStore.setState({ dismissedMonths: {} });
   confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
 
@@ -121,5 +128,20 @@ describe('Vaciar mes', () => {
     const { result } = renderActions([pendiente, pagado], []);
     await act(() => result.current.handleClearMonth());
     expect(repo.clearFixedMonthly).not.toHaveBeenCalled();
+  });
+});
+
+describe('Banner de sincronizar', () => {
+  it('mientras cargan los datos no olvida que el dueño lo cerró', () => {
+    useFixedSyncStore.setState({ dismissedMonths: { [MONTH]: true } });
+    const { result } = renderActions([pendiente], [], { syncReady: false });
+    expect(result.current.dismissed).toBe(true);
+    expect(useFixedSyncStore.getState().dismissedMonths[MONTH]).toBe(true);
+  });
+
+  it('con los datos cargados y el mes sin cambios, lo reabre para avisar de cambios nuevos', () => {
+    useFixedSyncStore.setState({ dismissedMonths: { [MONTH]: true } });
+    renderActions([pendiente], []);
+    expect(useFixedSyncStore.getState().dismissedMonths[MONTH]).toBeUndefined();
   });
 });
