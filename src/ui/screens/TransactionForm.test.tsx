@@ -690,6 +690,27 @@ describe('TransactionForm', () => {
           periodMonth: null,
           date: { toDate: () => new Date(2026, 10, 20, 12) },
         }) as unknown as Transaction;
+      const optionValues = () =>
+        Array.from((screen.getByRole('combobox') as HTMLSelectElement).options).map((o) => o.value);
+
+      it('el de una cuenta solo se puede mover a otra cuenta', () => {
+        render(
+          <TransactionForm
+            existing={adjustment({ kind: 'account', id: 'acc-1' })}
+            onDone={vi.fn()}
+          />,
+        );
+        expect(optionValues()).toContain('account:acc-1');
+        expect(optionValues()).not.toContain('card:tc-1');
+      });
+
+      it('el de una tarjeta solo se puede mover a otra tarjeta', () => {
+        render(
+          <TransactionForm existing={adjustment({ kind: 'card', id: 'tc-1' })} onDone={vi.fn()} />,
+        );
+        expect(optionValues()).toContain('card:tc-1');
+        expect(optionValues()).not.toContain('account:acc-1');
+      });
 
       it('uno en pesos no se puede mover a una cuenta en dólares', async () => {
         render(

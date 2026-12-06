@@ -297,13 +297,18 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       value: refToValue({ kind: 'card', id: c.id }),
       label: `${c.name} (TC)`,
     }));
-    // Un ajuste reconcilia una cuenta, una tarjeta o un crédito (§5.7): se puede mover a cualquiera.
+    // Un ajuste reconcilia una cuenta, una tarjeta o un crédito (§5.7) y solo se mueve a otra entidad
+    // del MISMO tipo: su dirección significa cosas distintas en un saldo y en una deuda, y su moneda
+    // es la de esa entidad. Entre cuentas, la regla de moneda revisa el cambio al guardar.
     if (isAdjustment) {
-      const loanOpts = activeLoans.map((l) => ({
-        value: refToValue({ kind: 'loan', id: l.id }),
-        label: `${l.name} (crédito)`,
-      }));
-      return [...accountOpts, ...cardOpts, ...loanOpts];
+      if (existing?.source?.kind === 'card') return cardOpts;
+      if (existing?.source?.kind === 'loan') {
+        return activeLoans.map((l) => ({
+          value: refToValue({ kind: 'loan', id: l.id }),
+          label: `${l.name} (crédito)`,
+        }));
+      }
+      return accountOpts;
     }
     if (type === 'expense') {
       return [...accountOpts, ...cardOpts];
