@@ -33,10 +33,14 @@ export function AutoPayWatcher() {
     );
     if (due.length === 0) return;
     due.forEach((f) => attempted.current.add(f.id));
-    // Registro de uso: deja rastro de cada auto-pago (sirve para detectar pagos duplicados).
-    void autoPayDueFixeds(uid, due, todayDay, cards, loans, daysInMonth).then((count) => {
-      if (count > 0) track('auto_pay', { count });
-    });
+    // Registro de uso: deja rastro de cada auto-pago (sirve para detectar pagos duplicados) y de los
+    // que fallaron (un fallo ya no detiene a los demás; antes se perdía en silencio). Solo conteos.
+    void autoPayDueFixeds(uid, due, todayDay, cards, loans, daysInMonth)
+      .then(({ paid, failed }) => {
+        if (paid > 0) track('auto_pay', { count: paid });
+        if (failed > 0) track('auto_pay_error', { count: failed });
+      })
+      .catch(() => track('auto_pay_error', { count: due.length }));
   }, [uid, loading, cardsLoading, loansLoading, fijos, cards, loans]);
 
   return null;

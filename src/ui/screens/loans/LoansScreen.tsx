@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useUserCollection } from '../../hooks/useUserCollection';
 import { useFixedMonthly } from '../../hooks/useFixedMonthly';
 import { useSessionStore } from '../../../store/sessionStore';
+import { useKeyedAsyncAction } from '../../hooks/useKeyedAsyncAction';
 import { LoanCard } from './LoanCard';
 import { LoanForm } from './LoanForm';
 import { PayLoanModal } from './PayLoanModal';
@@ -37,6 +38,7 @@ export function LoansScreen() {
   const [deleting, setDeleting] = useState<Loan | null>(null);
   const [reconciling, setReconciling] = useState<Loan | null>(null);
   const [creating, setCreating] = useState(false);
+  const cuotaAction = useKeyedAsyncAction();
 
   const active = loans.filter((l) => !l.archived);
 
@@ -58,17 +60,20 @@ export function LoansScreen() {
   }, [uid, loans, templates, monthlyFixeds, month]);
 
   // Pagar la cuota: 1 toque si está ligada (marca el fijo del mes), o abrir el modal si no.
+  // `cuotaAction` protege del doble toque POR CRÉDITO (dos toques = dos pagos) y guarda el error de
+  // ese crédito; los demás siguen disponibles (sin conexión, un pago espera hasta que vuelve la red).
   function handlePay(loan: Loan, linked: boolean) {
-    if (linked) {
-      if (uid) void payLinkedCuota(uid, { kind: 'loan', id: loan.id }, month);
-    } else {
+    if (!linked) {
       setPaying(loan);
+      return;
     }
+    if (!uid) return;
+    void cuotaAction.run(loan.id, () => payLinkedCuota(uid, { kind: 'loan', id: loan.id }, month));
   }
 
   function handleUndoCuota(loan: Loan) {
     const cuota = cuotaMonthlyFor(loan.id, monthlyFixeds);
-    if (uid && cuota) void revertFixedPayment(uid, cuota);
+    if (uid && cuota) void cuotaAction.run(loan.id, () => revertFixedPayment(uid, cuota));
   }
 
   async function handleArchive(loan: Loan) {
@@ -136,6 +141,8 @@ export function LoansScreen() {
               loan={loan}
               linked={linked}
               cuotaPaid={cuota?.status === 'paid'}
+              cuotaBusy={cuotaAction.isBusy(loan.id)}
+              cuotaError={cuotaAction.errorFor(loan.id)}
               monthLabel={monthLabel}
               onPay={() => handlePay(loan, linked)}
               onUndoCuota={() => handleUndoCuota(loan)}

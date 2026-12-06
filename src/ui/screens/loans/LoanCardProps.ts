@@ -6,6 +6,10 @@ export interface LoanCardProps {
   linked: boolean;
   /** `true` si la cuota del mes ya está pagada (derivado del fijo ligado). */
   cuotaPaid: boolean;
+  /** `true` mientras se paga o se deshace la cuota: los botones se deshabilitan (doble toque). */
+  cuotaBusy?: boolean;
+  /** Error al pagar o deshacer la cuota de ESTE crédito, si lo hubo. */
+  cuotaError?: string | null;
   /** Etiqueta del mes en curso, p.ej. "junio 2026". */
   monthLabel: string;
   /** Pagar la cuota: 1 toque si está ligada, o abrir el modal de abono si no. */

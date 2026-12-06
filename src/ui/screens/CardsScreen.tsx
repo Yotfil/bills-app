@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useUserCollection } from '../hooks/useUserCollection';
 import { useFixedMonthly } from '../hooks/useFixedMonthly';
 import { useSessionStore } from '../../store/sessionStore';
+import { useKeyedAsyncAction } from '../hooks/useKeyedAsyncAction';
 import { CardForm } from './CardForm';
 import { BackButton } from '../components/BackButton';
 import { Pencil, Scale, Archive, Trash2, ChevronRight } from 'lucide-react';
@@ -38,18 +39,22 @@ export function CardsScreen() {
   // Reconciliar: el modal elige la moneda (COP o divisa) de la deuda a cuadrar.
   const [reconciling, setReconciling] = useState<CreditCard | null>(null);
   const [creating, setCreating] = useState(false);
+  const cuotaAction = useKeyedAsyncAction();
   const { table } = useUsdRateTable();
 
   const cards = items.filter((c) => !c.archived).sort((a, b) => a.sortOrder - b.sortOrder);
 
   // Pagar en 1 toque la cuota del mes ligada a la tarjeta (fijo "abono a deuda" que apunta a ella).
+  // `cuotaAction` protege del doble toque POR TARJETA (dos toques = dos pagos) y guarda el error de
+  // esa tarjeta; las demás siguen disponibles (sin conexión, un pago espera hasta que vuelve la red).
   function handlePayCuota(card: CreditCard) {
-    if (uid) void payLinkedCuota(uid, { kind: 'card', id: card.id }, month);
+    if (!uid) return;
+    void cuotaAction.run(card.id, () => payLinkedCuota(uid, { kind: 'card', id: card.id }, month));
   }
 
   function handleUndoCuota(card: CreditCard) {
     const cuota = cuotaMonthlyFor(card.id, monthlyFixeds);
-    if (uid && cuota) void revertFixedPayment(uid, cuota);
+    if (uid && cuota) void cuotaAction.run(card.id, () => revertFixedPayment(uid, cuota));
   }
 
   async function handleArchive(card: CreditCard) {
@@ -186,7 +191,8 @@ export function CardsScreen() {
                       data-track="cuota_deshacer"
                       type="button"
                       onClick={() => handleUndoCuota(card)}
-                      className="mt-2 w-full rounded-lg border border-slate-300 py-2 text-sm font-medium text-slate-600"
+                      disabled={cuotaAction.isBusy(card.id)}
+                      className="mt-2 w-full rounded-lg border border-slate-300 py-2 text-sm font-medium text-slate-600 disabled:opacity-50"
                     >
                       Deshacer pago de la cuota
                     </button>
@@ -195,10 +201,16 @@ export function CardsScreen() {
                       data-track="cuota_pagar"
                       type="button"
                       onClick={() => handlePayCuota(card)}
-                      className="mt-2 w-full rounded-lg bg-slate-800 py-2 text-sm font-medium text-white"
+                      disabled={cuotaAction.isBusy(card.id)}
+                      className="mt-2 w-full rounded-lg bg-slate-800 py-2 text-sm font-medium text-white disabled:opacity-50"
                     >
                       Pagar cuota
                     </button>
+                  )}
+                  {cuotaAction.errorFor(card.id) && (
+                    <p role="alert" className="mt-2 text-sm text-red-600">
+                      No se pudo actualizar la cuota: {cuotaAction.errorFor(card.id)}
+                    </p>
                   )}
                 </>
               )}
