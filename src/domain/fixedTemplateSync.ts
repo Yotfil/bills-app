@@ -64,14 +64,17 @@ export function computeFixedSyncDiff(
   const toRemove: FixedObligationMonthly[] = [];
 
   for (const fixed of fijos) {
+    // Un fijo PAGADO es histórico (§5.2): ni se actualiza ni se quita. Quitarlo borraría su
+    // movimiento y devolvería la plata (p.ej. al archivar la cuota de un crédito ya terminado). Un
+    // pago se deshace desde el pago, no desde una sincronización.
+    if (fixed.status === 'paid') continue;
     const template = templateById.get(fixed.templateId);
     // Quitar: la plantilla ya no existe, o quedó archivada/inactiva → este fijo ya no aplica.
     if (!template || !isUsable(template)) {
       toRemove.push(fixed);
       continue;
     }
-    // Actualizar: solo NO pagados (los pagados conservan su registro histórico, §5.2).
-    if (fixed.status === 'paid') continue;
+    // Actualizar: el snapshot del mes difiere de su plantilla.
     const changed = changedFields(fixed, template, comparePaymentMethod);
     if (changed.length > 0) toUpdate.push({ fixed, template, changedFields: changed });
   }

@@ -77,6 +77,35 @@ describe('computeFixedSyncDiff', () => {
     expect(diff.toRemove.map((f) => f.id).sort()).toEqual(['fx-arch', 'fx-huerfano']);
   });
 
+  // Un fijo pagado es historia: quitarlo borraría su movimiento y devolvería la plata (D11, plan
+  // Etapa 2). Pasa al archivar la plantilla de un crédito terminado o de una suscripción cancelada.
+  it('NO quita fijos PAGADOS aunque su plantilla esté archivada, inactiva o borrada', () => {
+    const templates = [
+      makeTemplate({ id: 'arch', archived: true }),
+      makeTemplate({ id: 'inact', active: false }),
+    ];
+    const fijos = [
+      makeFixed({ id: 'fx-arch', templateId: 'arch', status: 'paid', transactionId: 'txn-1' }),
+      makeFixed({ id: 'fx-inact', templateId: 'inact', status: 'paid', transactionId: 'txn-2' }),
+      makeFixed({ id: 'fx-borrada', templateId: 'no-existe', status: 'paid', transactionId: null }),
+    ];
+    const diff = computeFixedSyncDiff(templates, fijos);
+    expect(diff.toRemove).toHaveLength(0);
+    expect(diff.toUpdate).toHaveLength(0);
+    expect(hasFixedSyncChanges(diff)).toBe(false);
+  });
+
+  it('con plantilla archivada, quita el pendiente y deja el pagado', () => {
+    const templates = [makeTemplate({ id: 'arch', archived: true })];
+    const fijos = [
+      makeFixed({ id: 'fx-pagado', templateId: 'arch', status: 'paid', transactionId: 'txn-1' }),
+      makeFixed({ id: 'fx-pendiente', templateId: 'arch', status: 'pending' }),
+      makeFixed({ id: 'fx-destinado', templateId: 'arch', status: 'allocated' }),
+    ];
+    const diff = computeFixedSyncDiff(templates, fijos);
+    expect(diff.toRemove.map((f) => f.id).sort()).toEqual(['fx-destinado', 'fx-pendiente']);
+  });
+
   it('hasFixedSyncChanges / count reflejan el total', () => {
     const templates = [makeTemplate({ id: 'a', budgetedAmount: 1 }), makeTemplate({ id: 'b' })];
     const fijos = [makeFixed({ id: 'fx-a', templateId: 'a', budgetedAmount: 2 })];

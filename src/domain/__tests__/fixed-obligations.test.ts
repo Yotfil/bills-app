@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildTransactionFromFixed, canTransition } from '../fixed';
+import { buildTransactionFromFixed, canTransition, splitForCleanup } from '../fixed';
 import { accountReserved, disponibleReal } from '../derived';
 import { transactionDelta } from '../ledger';
 import { accountRef, cardRef, makeAccount, makeFixed, STUB_TS } from './fixtures';
@@ -108,5 +108,25 @@ describe('Obligaciones fijas: transiciones de estado', () => {
       expect(txn.categoryId).toBeNull();
       expect(txn.destination).toEqual(cardRef('card-1'));
     });
+  });
+});
+
+// D11 (plan Etapa 2): "Eliminar" por selección y "Vaciar mes" no tocan los fijos PAGADOS. Un pago
+// se deshace desde el pago; una limpieza que lo borrara también borraría su movimiento.
+describe('Limpiezas de fijos: los pagados se conservan', () => {
+  it('separa los que se pueden quitar de los pagados', () => {
+    const fijos = [
+      makeFixed({ id: 'pendiente', status: 'pending' }),
+      makeFixed({ id: 'destinado', status: 'allocated' }),
+      makeFixed({ id: 'pagado', status: 'paid', transactionId: 'txn-1' }),
+      makeFixed({ id: 'pagado-sin-mov', status: 'paid', transactionId: null }),
+    ];
+    const { removable, keptPaid } = splitForCleanup(fijos);
+    expect(removable.map((f) => f.id)).toEqual(['pendiente', 'destinado']);
+    expect(keptPaid.map((f) => f.id)).toEqual(['pagado', 'pagado-sin-mov']);
+  });
+
+  it('sin fijos no hay nada que quitar ni conservar', () => {
+    expect(splitForCleanup([])).toEqual({ removable: [], keptPaid: [] });
   });
 });
