@@ -21,6 +21,7 @@ import {
   ENTRY_TYPE_LABELS,
 } from '../../domain/transactionDraft';
 import { validateTransaction, validationErrorMessage } from '../../domain/validation';
+import { accountCurrencyErrorMessage, checkAccountCurrencies } from '../../domain/accountCurrency';
 import {
   dayStartMillis,
   fromDateInputValue,
@@ -179,10 +180,11 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       : type === 'expense' || type === 'transfer'
         ? source
         : null;
-  const entryAccount =
-    entryAccountRef?.kind === 'account'
-      ? (activeAccounts.find((a) => a.id === entryAccountRef.id) ?? null)
-      : null;
+  // La moneda se lee de TODAS las cuentas, también las archivadas: un movimiento viejo de una cuenta
+  // en dólares archivada se sigue editando en dólares. Si se buscara solo entre las activas, editar su
+  // nota guardaría el movimiento en pesos y borraría su monto en dólares.
+  const accountById = (id: string): Account | null => accounts.find((a) => a.id === id) ?? null;
+  const entryAccount = entryAccountRef?.kind === 'account' ? accountById(entryAccountRef.id) : null;
   // ¿El gasto usa una tarjeta? (entonces se ofrece elegir la moneda).
   const isCardExpense = type === 'expense' && source?.kind === 'card';
   // La divisa de captura: forzada por una cuenta en divisa (monomoneda), o la moneda elegida para un
@@ -213,13 +215,11 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   const incomeAmount = entryCurrency ? (foreignCop ?? 0) : Math.round(Number(amount)) || 0;
   const boostsExceedIncome = type === 'income' && boostsTotal > incomeAmount;
 
-  // Moneda de una cuenta por su ref (null = COP o no es cuenta).
+  // Moneda de una cuenta por su ref (null = COP o no es cuenta). Archivadas incluidas (ver arriba).
   const currencyOf = (ref: EntityRef | null): string | null =>
-    ref?.kind === 'account'
-      ? (activeAccounts.find((a) => a.id === ref.id)?.foreignCurrency ?? null)
-      : null;
+    ref?.kind === 'account' ? (accountById(ref.id)?.foreignCurrency ?? null) : null;
   const accountOf = (ref: EntityRef | null): Account | null =>
-    ref?.kind === 'account' ? (activeAccounts.find((a) => a.id === ref.id) ?? null) : null;
+    ref?.kind === 'account' ? accountById(ref.id) : null;
 
   // Transferencia entre cuentas de DISTINTA moneda: se capturan dos montos manuales (lo que sale
   // del origen y lo que entra al destino), cada uno en la moneda de su cuenta. El cambio real (la
@@ -320,7 +320,9 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!uid) return;
+    // Sin las cuentas no se sabe su moneda: guardar ahora podría dejar en pesos un movimiento en
+    // dólares (el botón ya está deshabilitado mientras cargan).
+    if (!uid || accountsLoading) return;
     setError(null);
     if (boostsExceedIncome) return; // los aumentos no pueden exceder el ingreso (mensaje inline)
 
@@ -468,6 +470,15 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
     if (errors.length > 0) {
       metrics.failed(errors[0]!);
       setError(validationErrorMessage(errors[0]!));
+      return;
+    }
+    // Cada movimiento en la moneda de su cuenta (§5.1). Al editar, un lado que conserva su cuenta y
+    // su moneda no se revisa: los movimientos viejos en pesos sobre cuentas en dólares se pueden
+    // corregir o borrar.
+    const currencyErrors = checkAccountCurrencies(draft, accounts, existing ?? null);
+    if (currencyErrors.length > 0) {
+      metrics.failed(currencyErrors[0]!);
+      setError(accountCurrencyErrorMessage(currencyErrors[0]!));
       return;
     }
 
@@ -845,7 +856,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       <button
         data-track="captura_guardar"
         type="submit"
-        disabled={busy || boostsExceedIncome}
+        disabled={busy || boostsExceedIncome || accountsLoading}
         className="rounded-xl bg-slate-800 py-3 font-medium text-white disabled:opacity-50"
       >
         {isEdit ? 'Guardar cambios' : 'Guardar'}
