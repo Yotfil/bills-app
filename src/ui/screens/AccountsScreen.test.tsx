@@ -107,7 +107,10 @@ describe('AccountsScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Acciones de Global66' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Reconciliar' }));
 
-    expect(screen.getByLabelText('Saldo real de la cuenta (USD)')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Saldo real de la cuenta (USD)'), {
+      target: { value: '120' },
+    });
     expect(screen.getByText(/Sin la tasa del día para USD/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reconciliar' })).toBeDisabled();
   });
 });

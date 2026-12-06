@@ -44,14 +44,15 @@ describe('ReconcileModal — cuenta en divisa', () => {
   it('si la tasa llega con el modal abierto, lo escrito sigue siendo en dólares', async () => {
     const onClose = vi.fn();
     const { rerender } = render(<ReconcileModal open target={usdTarget(null)} onClose={onClose} />);
-    typeRealValue('120');
+    // Con decimales: el campo en pesos los descartaría (quedaría 125) y el de dólares los conserva.
+    typeRealValue('12,5');
 
     const withRate = usdTarget(4000);
     rerender(<ReconcileModal open target={withRate} onClose={onClose} />);
     expect(screen.queryByText(/Sin la tasa del día/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reconciliar' }));
 
-    await vi.waitFor(() => expect(withRate.reconcileForeign).toHaveBeenCalledWith(120, ''));
+    await vi.waitFor(() => expect(withRate.reconcileForeign).toHaveBeenCalledWith(12.5, ''));
     expect(withRate.reconcile).not.toHaveBeenCalled();
   });
 });
