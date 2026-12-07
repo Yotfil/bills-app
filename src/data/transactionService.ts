@@ -17,7 +17,6 @@ import {
   serverTimestamp,
   writeBatch,
   type DocumentReference,
-  type WriteBatch,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import {
@@ -42,6 +41,7 @@ import { applyBudgetBoosts } from './budgetBoostService';
 import { foreignDelta } from '../domain/foreignLedger';
 import { foreignCardDelta } from '../domain/foreignCardLedger';
 import type { TransactionDraft } from '../domain/types';
+import type { LedgerWriter } from './LedgerWriter';
 import type { RecalculationCorrections } from './RecalculationCorrections';
 import type { QueuedTransaction } from './QueuedTransaction';
 import type { QueuedEdit } from './QueuedEdit';
@@ -71,7 +71,7 @@ function newRawDoc(col: { path: string }): DocumentReference {
  * mapa del delta dice cuánto cambia esa caché (con `increment()`, conmutativo):
  *   cuentas → cachedBalance | tarjetas → cachedDebt | créditos → cachedBalance
  */
-function applyDeltaToBatch(batch: WriteBatch, uid: string, delta: LedgerDelta): void {
+function applyDeltaToBatch(batch: LedgerWriter, uid: string, delta: LedgerDelta): void {
   const stamp = serverTimestamp();
   for (const [id, amount] of Object.entries(delta.accounts)) {
     if (amount === 0) continue;
@@ -99,7 +99,7 @@ function applyDeltaToBatch(batch: WriteBatch, uid: string, delta: LedgerDelta): 
  * el nuevo (+1) en una sola escritura por cuenta.
  */
 function applyForeignDeltaToBatch(
-  batch: WriteBatch,
+  batch: LedgerWriter,
   uid: string,
   entries: Array<{
     txn: Pick<
@@ -136,7 +136,7 @@ function applyForeignDeltaToBatch(
 // deuda COP, §ledger). Se escribe con notación de punto (`foreignDebts.USD`), que crea el mapa/clave
 // si no existe; `increment` es conmutativo y se encola offline.
 function applyForeignCardDeltaToBatch(
-  batch: WriteBatch,
+  batch: LedgerWriter,
   uid: string,
   entries: Array<{
     txn: Pick<
@@ -167,13 +167,14 @@ function applyForeignCardDeltaToBatch(
 }
 
 /**
- * Agrega a un `batch` EXISTENTE el documento del movimiento y su efecto en los saldos, SIN
- * commitear: el caller decide qué más entra en el mismo commit atómico (p.ej. pagar un fijo
- * escribe el movimiento y la marca de pagado juntos, §5.3). Devuelve el id que tendrá el
- * movimiento. No hace lecturas → el commit del caller se ENCOLA offline.
+ * Agrega a un lote o transacción EXISTENTE (`LedgerWriter`) el documento del movimiento y su efecto en
+ * los saldos, SIN commitear: el caller decide qué más entra en el mismo commit atómico (p.ej. pagar un
+ * fijo escribe el movimiento y la marca de pagado juntos, §5.3). Devuelve el id que tendrá el
+ * movimiento. No hace lecturas: en un lote, el commit del caller se ENCOLA offline; en una
+ * transacción (auto-pago, Etapa 2, PR 3), las lecturas las hace el caller antes de llamar aquí.
  */
-export function addTransactionToBatch(
-  batch: WriteBatch,
+export function addTransactionToWriter(
+  batch: LedgerWriter,
   uid: string,
   draft: TransactionDraft,
 ): string {
@@ -202,7 +203,7 @@ export function addTransactionToBatch(
  */
 export function queueTransaction(uid: string, draft: TransactionDraft): QueuedTransaction {
   const batch = writeBatch(requireDb());
-  const id = addTransactionToBatch(batch, uid, draft);
+  const id = addTransactionToWriter(batch, uid, draft);
   // Aumentos de presupuesto ligados al ingreso (§5.9): suben el tope del mes elegido. Paso aparte
   // del batch (no afectan saldos), tras la confirmación del movimiento.
   const synced = batch.commit().then(() => applyBudgetBoosts(uid, draft.budgetBoosts, 1));

@@ -17,7 +17,7 @@ import {
 } from 'firebase/firestore';
 import { CURRENT_SCHEMA_VERSION, fixedMonthlyCol, fixedTemplatesCol } from './collections';
 import { hardDelete, listAll } from './crud';
-import { addTransactionToBatch, deleteTransaction } from './transactionService';
+import { addTransactionToWriter, deleteTransaction } from './transactionService';
 import { fixedMonthlyDocId, generateMonthlyFixeds } from '../domain/rollover';
 import { buildTransactionFromFixed, splitForCleanup } from '../domain/fixed';
 import { nowTimestamp } from '../lib/date';
@@ -280,7 +280,7 @@ export async function payFixed(
   });
 
   const batch = writeBatch(fixedMonthlyCol(uid).firestore);
-  const transactionId = addTransactionToBatch(batch, uid, draft);
+  const transactionId = addTransactionToWriter(batch, uid, draft);
   batch.update(rawDoc(uid, fixed.id), {
     status: 'paid',
     paymentMethod: input.paymentMethod,
