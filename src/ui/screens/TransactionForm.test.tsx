@@ -642,7 +642,6 @@ describe('TransactionForm', () => {
     });
   });
 
-  // Etapa 2, PR 2: cada movimiento en la moneda de su cuenta.
   // Etapa 2, PR 7 (D3): abonar a la deuda en dólares de una tarjeta. Los pesos que salen de la cuenta
   // van en el monto; los dólares del extracto, en la pata de destino.
   describe('abono a la deuda en dólares de una tarjeta', () => {
@@ -713,8 +712,8 @@ describe('TransactionForm', () => {
       const draft = mockedCreate.mock.calls[0]![1] as TransactionDraft;
       expect(draft.destination).toEqual({ kind: 'card', id: 'tc-1' });
       expect(draft.destinationForeignCurrency).toBeUndefined();
-
     });
+
     // Su cuenta (en pesos) y su tarjeta sirven igual para el siguiente abono, también en Anotar.
     it('un abono en dólares también enseña el medio por defecto', async () => {
       startPayment('card:tc-usd');
@@ -729,6 +728,7 @@ describe('TransactionForm', () => {
         }),
       );
     });
+
     // La elección "a la deuda en USD" es de ESA tarjeta en ESE abono: no debe reaparecer sola, con
     // el monto anterior, al volver a la tarjeta o al tipo.
     it('ir a otra tarjeta y volver deja el abono en pesos', async () => {
@@ -759,6 +759,20 @@ describe('TransactionForm', () => {
       expect(screen.queryByText('Abonas a la deuda (USD)')).toBeNull();
     });
 
+    it('pasarlo a gasto no lleva los dólares del abono', async () => {
+      startPayment('card:tc-usd');
+      fireEvent.change(debtSelect(), { target: { value: 'USD' } });
+      fireEvent.change(screen.getAllByPlaceholderText('0')[1]!, { target: { value: '120,5' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Gasto' }));
+      fireEvent.click(screen.getByRole('button', { name: /Comidas/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      await vi.waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+      const draft = mockedCreate.mock.calls[0]![1] as TransactionDraft;
+      expect(draft.type).toBe('expense');
+      expect(draft.destinationForeignCurrency).toBeUndefined();
+      expect(draft.destinationForeignAmount).toBeUndefined();
+    });
 
     describe('al editar', () => {
       const usdPayment = {
@@ -810,6 +824,32 @@ describe('TransactionForm', () => {
         expect(queueTransactionEdit).not.toHaveBeenCalled();
       });
 
+      it('cambiarlo a una tarjeta sin deuda en dólares suelta los dólares', async () => {
+        const onUsdCard = { ...usdPayment, destination: { kind: 'card', id: 'tc-usd' } };
+        render(<TransactionForm existing={onUsdCard as Transaction} onDone={vi.fn()} />);
+        expect(debtSelect()).toHaveValue('USD');
+        fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'card:tc-1' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+        await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+        expect(editedDraft().destination).toEqual({ kind: 'card', id: 'tc-1' });
+        expect(editedDraft().destinationForeignCurrency).toBeUndefined();
+        expect(editedDraft().destinationForeignAmount).toBeUndefined();
+      });
+
+      it('pasarlo a transferencia no lleva los dólares del abono', async () => {
+        render(<TransactionForm existing={usdPayment} onDone={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Transferencia' }));
+        fireEvent.change(screen.getAllByRole('combobox')[1]!, {
+          target: { value: 'account:acc-usd' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+        // Queda una transferencia entre monedas sin sus dos montos: no se guarda con los del abono.
+        await vi.waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+        expect(queueTransactionEdit).not.toHaveBeenCalled();
+      });
+
       it('pasarlo a la deuda en pesos suelta los dólares', async () => {
         render(<TransactionForm existing={usdPayment} onDone={vi.fn()} />);
         fireEvent.change(debtSelect(), { target: { value: '' } });
@@ -822,6 +862,7 @@ describe('TransactionForm', () => {
     });
   });
 
+  // Etapa 2, PR 2: cada movimiento en la moneda de su cuenta.
   describe('moneda de la cuenta', () => {
     // Ingreso de 250 USD a una cuenta en dólares que después se archivó.
     const oldUsdIncome = {
