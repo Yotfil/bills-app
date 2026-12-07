@@ -5,15 +5,18 @@
 //
 // Qué se busca:
 //   - Pago repetido: dos o más movimientos con el mismo `fixedMonthlyId`.
-//   - Pago suelto: un movimiento con `fixedMonthlyId` cuyo fijo no existe o no apunta a él
-//     (`transactionId`). Un movimiento enlazado con "Ya lo anoté" (`fixedLinkedByOwner`) es legítimo
-//     mientras su fijo lo reconozca, como cualquier otro.
+//   - Pago suelto: un movimiento con `fixedMonthlyId` cuyo fijo no existe o no lo reconoce. Un fijo
+//     reconoce un pago solo si está PAGADO y apunta a él (`transactionId`): un fijo que volvió a
+//     pendiente o destinado desde un dispositivo con copia vieja conserva el `transactionId`, pero se ve
+//     sin pagar y pagarlo de nuevo lo duplicaría. Un movimiento enlazado con "Ya lo anoté"
+//     (`fixedLinkedByOwner`) es legítimo mientras su fijo lo reconozca, como cualquier otro.
 //   - Pago perdido: un fijo pagado cuyo `transactionId` apunta a un movimiento que ya no existe. Los
 //     fijos que la versión anterior daba por pagados sin movimiento (`transactionId` null) no cuentan.
 //   - Fijo repetido: dos o más fijos con el mismo `templateId` en el mismo `month`.
 import type { AuditFixed } from './AuditFixed';
 import type { AuditPayment } from './AuditPayment';
 import type { FixedPaymentAudit } from './FixedPaymentAudit';
+import type { OrphanReason } from './OrphanPayment';
 import type { FixedObligationMonthly, Transaction } from './types';
 
 export type { AuditFixed } from './AuditFixed';
@@ -28,13 +31,24 @@ function toAuditFixed(fixed: FixedObligationMonthly): AuditFixed {
   return { id: fixed.id, name: fixed.name, month: fixed.month, status: fixed.status };
 }
 
+/** ¿El fijo reconoce este movimiento como su pago? Solo si está pagado y apunta a él. */
+function recognizesPayment(fixed: FixedObligationMonthly | undefined, txn: Transaction): boolean {
+  return fixed?.status === 'paid' && fixed.transactionId === txn.id;
+}
+
+/** Por qué un pago quedó suelto. */
+function orphanReason(fixed: FixedObligationMonthly | undefined, txn: Transaction): OrphanReason {
+  if (!fixed) return 'fixed_missing';
+  return fixed.transactionId === txn.id ? 'fixed_not_paid' : 'fixed_points_elsewhere';
+}
+
 function toAuditPayment(txn: Transaction, fixed: FixedObligationMonthly | undefined): AuditPayment {
   return {
     id: txn.id,
     concept: txn.concept,
     date: txn.date,
     amount: txn.amount,
-    linkedToFixed: fixed?.transactionId === txn.id,
+    linkedToFixed: recognizesPayment(fixed, txn),
     linkedByOwner: txn.fixedLinkedByOwner === true,
   };
 }
@@ -75,12 +89,12 @@ export function auditFixedPayments(
         fixed: fixed ? toAuditFixed(fixed) : null,
         payments: group.map((t) => toAuditPayment(t, fixed)),
       });
-    } else if (only && fixed?.transactionId !== only.id) {
+    } else if (only && !recognizesPayment(fixed, only)) {
       audit.orphanPayments.push({
         payment: toAuditPayment(only, fixed),
         fixedMonthlyId,
         fixed: fixed ? toAuditFixed(fixed) : null,
-        reason: fixed ? 'fixed_points_elsewhere' : 'fixed_missing',
+        reason: orphanReason(fixed, only),
       });
     }
   }

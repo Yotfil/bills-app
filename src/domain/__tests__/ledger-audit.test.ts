@@ -70,6 +70,34 @@ describe('auditFixedPayments', () => {
     ]);
   });
 
+  it('un fijo que apunta a su movimiento pero ya no figura pagado deja el pago suelto', () => {
+    // Un dispositivo con copia vieja deshizo "destinado" sobre un fijo que otro ya había pagado: el
+    // estado volvió a pendiente y el `transactionId` quedó. Pagarlo de nuevo lo duplicaría.
+    const audit = auditFixedPayments(
+      [txn('t1', { fixedMonthlyId: 'fx-1' }), txn('t2', { fixedMonthlyId: 'fx-2' })],
+      [
+        makeFixed({ id: 'fx-1', status: 'pending', transactionId: 't1' }),
+        makeFixed({ id: 'fx-2', templateId: 'tpl-2', status: 'allocated', transactionId: 't2' }),
+      ],
+    );
+    expect(
+      audit.orphanPayments.map((o) => [o.payment.id, o.reason, o.payment.linkedToFixed]),
+    ).toEqual([
+      ['t1', 'fixed_not_paid', false],
+      ['t2', 'fixed_not_paid', false],
+    ]);
+    expect(audit.missingPayments).toEqual([]);
+  });
+
+  it('un fijo enlazado con "Ya lo anoté" y reconocido no deja nada que revisar', () => {
+    const audit = auditFixedPayments(
+      [txn('t1', { fixedMonthlyId: 'fx-1', fixedLinkedByOwner: true })],
+      [makeFixed({ id: 'fx-1', status: 'paid', transactionId: 't1', paidByLink: true })],
+    );
+    expect(audit.orphanPayments).toEqual([]);
+    expect(audit.duplicatePayments).toEqual([]);
+  });
+
   it('marca el pago suelto que anotó el dueño (borrarlo quitaría un gasto real)', () => {
     const audit = auditFixedPayments(
       [txn('t1', { fixedMonthlyId: 'fx-borrado', fixedLinkedByOwner: true })],

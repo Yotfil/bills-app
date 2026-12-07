@@ -6,7 +6,7 @@ export interface AuditPayment {
   concept: string;
   date: Timestamp;
   amount: number;
-  // El fijo apunta a este movimiento (`transactionId`): es el pago que el fijo reconoce.
+  // El fijo está pagado y apunta a este movimiento (`transactionId`): es el pago que el fijo reconoce.
   linkedToFixed: boolean;
   // Lo anotó el dueño y lo enlazó con "Ya lo anoté": borrarlo quitaría un gasto real.
   linkedByOwner: boolean;
