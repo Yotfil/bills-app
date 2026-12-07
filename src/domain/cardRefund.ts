@@ -6,6 +6,9 @@
 // Tampoco resta del gasto de la categoría de la compra: eso se evalúa en la Etapa 3.
 import type { TransactionDraft } from './types';
 
+/** Concepto con que se guarda una devolución si el dueño no escribe uno. */
+export const CARD_REFUND_CONCEPT = 'Devolución';
+
 /** ¿Es un ingreso que llega a una tarjeta (devolución o cashback)? */
 export function isCardRefund(txn: Pick<TransactionDraft, 'type' | 'destination'>): boolean {
   return txn.type === 'income' && txn.destination?.kind === 'card';

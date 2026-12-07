@@ -113,9 +113,11 @@ vi.mock('../../data/categoryRepository', () => ({
     return () => {};
   },
 }));
+// Presupuestos activos (vacío por defecto): con alguno, un ingreso ofrece "Aumentar presupuestos".
+const budgetsFeed = vi.hoisted(() => ({ items: [] as unknown[] }));
 vi.mock('../../data/budgetRepository', () => ({
   subscribeBudgets: (_uid: string, cb: (items: unknown[]) => void) => {
-    cb([]);
+    cb(budgetsFeed.items);
     return () => {};
   },
 }));
@@ -144,6 +146,7 @@ beforeEach(() => {
   useToastStore.setState({ toast: null, error: null });
   accountsFeed.deliver = true;
   cardsFeed.deliver = true;
+  budgetsFeed.items = [];
 });
 
 // Pago de un fijo ya registrado (para los tests de edición).
@@ -639,6 +642,112 @@ describe('TransactionForm', () => {
     expect(useEntryPrefsStore.getState().refsByType.income?.destination).toEqual({
       kind: 'account',
       id: 'acc-1',
+    });
+  });
+
+  // Etapa 2, PR 8 (D4 y D14): una devolución o un cashback se anota como un ingreso que llega a la
+  // tarjeta. Baja su deuda; no es plata nueva, así que no sube presupuestos ni se recuerda como el
+  // destino habitual de los ingresos.
+  describe('devolución o cashback a una tarjeta', () => {
+    const startRefund = () => {
+      render(<TransactionForm onDone={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Ingreso' }));
+      fillAmount('35000');
+      fireEvent.change(screen.getByLabelText('Entra a'), { target: { value: 'card:tc-1' } });
+    };
+
+    it('un ingreso ofrece las tarjetas además de las cuentas', () => {
+      render(<TransactionForm onDone={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Ingreso' }));
+      const select = screen.getByLabelText('Entra a') as HTMLSelectElement;
+      const values = Array.from(select.options).map((o) => o.value);
+      expect(values).toEqual(expect.arrayContaining(['account:acc-1', 'card:tc-1', 'card:tc-usd']));
+    });
+
+    it('guarda un ingreso que llega a la tarjeta, sin aumentos y con "Devolución" de concepto', async () => {
+      startRefund();
+      expect(screen.getByText(/baja la deuda de la tarjeta/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      await vi.waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+      const draft = mockedCreate.mock.calls[0]![1] as TransactionDraft;
+      expect(draft).toMatchObject({
+        type: 'income',
+        amount: 35_000,
+        concept: 'Devolución',
+        source: null,
+        destination: { kind: 'card', id: 'tc-1' },
+        categoryId: null,
+        budgetBoosts: [],
+        foreignCurrency: null,
+        foreignAmount: null,
+      });
+    });
+
+    it('no ofrece aumentar presupuestos, y vuelve a ofrecerlo al elegir una cuenta', () => {
+      budgetsFeed.items = [
+        { id: 'b-1', categoryId: 'cat-1', monthlyLimit: 400_000, active: true, archived: false },
+      ];
+      startRefund();
+      expect(screen.queryByText(/Aumentar presupuestos/)).toBeNull();
+      fireEvent.change(screen.getByLabelText('Entra a'), { target: { value: 'account:acc-1' } });
+      expect(screen.getByText(/Aumentar presupuestos/)).toBeInTheDocument();
+    });
+
+    it('los aumentos que ya se habían agregado no viajan ni bloquean el guardado', async () => {
+      budgetsFeed.items = [
+        { id: 'b-1', categoryId: 'cat-1', monthlyLimit: 400_000, active: true, archived: false },
+      ];
+      render(<TransactionForm onDone={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Ingreso' }));
+      fillAmount('35000');
+      fireEvent.change(screen.getByLabelText('Entra a'), { target: { value: 'account:acc-1' } });
+      fireEvent.click(screen.getByRole('button', { name: /Agregar/ }));
+      // Un aumento mayor que el ingreso bloquea guardar... mientras el destino sea una cuenta.
+      fireEvent.change(screen.getByPlaceholderText('Monto'), { target: { value: '900000' } });
+      fireEvent.change(screen.getByLabelText('Entra a'), { target: { value: 'card:tc-1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      await vi.waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+      expect((mockedCreate.mock.calls[0]![1] as TransactionDraft).budgetBoosts).toEqual([]);
+    });
+
+    it('no se recuerda como destino de los ingresos (Anotar solo ofrece cuentas)', async () => {
+      useEntryPrefsStore.setState({
+        refsByType: { income: { source: null, destination: { kind: 'account', id: 'acc-1' } } },
+      });
+      const onDone = vi.fn();
+      render(<TransactionForm onDone={onDone} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Ingreso' }));
+      fillAmount('35000');
+      fireEvent.change(screen.getByLabelText('Entra a'), { target: { value: 'card:tc-1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+      expect(useEntryPrefsStore.getState().refsByType.income?.destination).toEqual({
+        kind: 'account',
+        id: 'acc-1',
+      });
+    });
+
+    it('al editar una devolución, "Entra a" muestra su tarjeta', () => {
+      const refund = {
+        id: 'txn-dev',
+        type: 'income',
+        amount: 35_000,
+        concept: 'Devolución',
+        categoryId: null,
+        source: null,
+        destination: { kind: 'card', id: 'tc-1' },
+        adjustmentDirection: null,
+        tags: [],
+        note: null,
+        fixedMonthlyId: null,
+        periodMonth: null,
+        date: { toDate: () => new Date(2026, 10, 20, 12) },
+      } as unknown as Transaction;
+      render(<TransactionForm existing={refund} onDone={vi.fn()} />);
+      expect(screen.getByLabelText('Entra a')).toHaveValue('card:tc-1');
     });
   });
 
