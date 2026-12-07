@@ -232,24 +232,36 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
   const movementsOf = async (fixedId: string) =>
     (await getDocs(query(transactionsCol(uid), where('fixedMonthlyId', '==', fixedId)))).size;
 
+  /** Fijo del mes con día de cobro (por defecto el 1: con `todayDay` 28 ya toca pagarlo). */
+  const seedAutoFixed = async (accId: string, amount: number, autoPayDay = 1) =>
+    create(fixedMonthlyCol(uid), { ...fixedDraft(accId, amount, '2026-07'), autoPayDay });
+
+  /** Opciones del auto-pago: hoy es el 28 y la cuenta del pago es la que está en el servidor. */
+  const autoOptions = async (accId: string, todayDay = 28) => ({
+    todayDay,
+    daysInMonth: 31,
+    context: { accounts: [(await getById(accountsCol(uid), accId))!], cards: [], loans: [] },
+  });
+
   it('dos auto-pagos simultáneos del mismo fijo crean un solo movimiento', async () => {
     const accId = await createAccount(uid, {
       name: 'Auto',
       type: 'savings',
       initialBalance: 1_000_000,
     });
-    const fixed = await seedFixed(accId, 100_000);
+    const fixedId = await seedAutoFixed(accId, 100_000);
+    const options = await autoOptions(accId);
 
     const results = await Promise.all([
-      autoPayFixed(uid, fixed.id, null),
-      autoPayFixed(uid, fixed.id, null),
+      autoPayFixed(uid, fixedId, options),
+      autoPayFixed(uid, fixedId, options),
     ]);
 
-    expect(results.filter(Boolean)).toHaveLength(1);
-    const paid = await getById(fixedMonthlyCol(uid), fixed.id);
+    expect(results.sort()).toEqual(['not_due', 'paid']);
+    const paid = await getById(fixedMonthlyCol(uid), fixedId);
     expect(paid?.status).toBe('paid');
     expect(paid?.autoPaidAt).toBeTruthy();
-    expect(await movementsOf(fixed.id)).toBe(1);
+    expect(await movementsOf(fixedId)).toBe(1);
     expect(await balanceOf(accId)).toBe(900_000);
   });
 
@@ -259,12 +271,28 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
       type: 'savings',
       initialBalance: 1_000_000,
     });
-    const fixed = await seedFixed(accId, 100_000);
+    const fixedId = await seedAutoFixed(accId, 100_000);
+    const fixed = (await getById(fixedMonthlyCol(uid), fixedId))!;
     await payFixed(uid, fixed, { amount: 100_000, paymentMethod: fixed.paymentMethod });
 
-    expect(await autoPayFixed(uid, fixed.id, null)).toBe(false);
-    expect(await movementsOf(fixed.id)).toBe(1);
+    expect(await autoPayFixed(uid, fixedId, await autoOptions(accId))).toBe('not_due');
+    expect(await movementsOf(fixedId)).toBe(1);
     expect(await balanceOf(accId)).toBe(900_000);
+  });
+
+  // La decisión se toma con la copia del SERVIDOR: la del dispositivo puede estar vieja.
+  it('si en el servidor el día de cobro ya cambió y aún no llega, no lo paga', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Auto día movido',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    // Otro dispositivo movió el cobro al 25; este cree que hoy (10) ya tocaba.
+    const fixedId = await seedAutoFixed(accId, 100_000, 25);
+
+    expect(await autoPayFixed(uid, fixedId, await autoOptions(accId, 10))).toBe('not_due');
+    expect(await movementsOf(fixedId)).toBe(0);
+    expect(await balanceOf(accId)).toBe(1_000_000);
   });
 
   // D9: el auto-pago se fecha el día de cobro, no el día en que se abre la app.
@@ -274,14 +302,11 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
       type: 'savings',
       initialBalance: 1_000_000,
     });
-    const id = await create(fixedMonthlyCol(uid), {
-      ...fixedDraft(accId, 50_000, '2026-07'),
-      autoPayDay: 3,
-    });
+    const fixedId = await seedAutoFixed(accId, 50_000, 3);
 
-    await autoPayFixed(uid, id, null);
+    expect(await autoPayFixed(uid, fixedId, await autoOptions(accId))).toBe('paid');
 
-    const paid = await getById(fixedMonthlyCol(uid), id);
+    const paid = await getById(fixedMonthlyCol(uid), fixedId);
     const txn = await getById(transactionsCol(uid), paid!.transactionId!);
     expect(toDateInputValue(txn!.date)).toBe('2026-07-03');
   });
@@ -301,7 +326,15 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     await expect(
       payFixed(uid, fixed, { amount: 50_000, paymentMethod: fixed.paymentMethod }),
     ).rejects.toThrow(/Global66 es una cuenta en USD/);
-    await expect(autoPayFixed(uid, fixed.id, null)).rejects.toThrow(/cuenta en USD/);
+    // El auto-pago relee la cuenta en la transacción: aunque la copia del dispositivo la creyera en
+    // pesos, se salta (D9) sin escribir nada.
+    const autoFixedId = await seedAutoFixed(usdId, 50_000);
+    const staleOptions = await autoOptions(usdId);
+    staleOptions.context.accounts = [
+      { ...staleOptions.context.accounts[0]!, foreignCurrency: null },
+    ];
+    expect(await autoPayFixed(uid, autoFixedId, staleOptions)).toBe('payment_method_foreign');
+    expect(await movementsOf(autoFixedId)).toBe(0);
 
     expect((await getById(fixedMonthlyCol(uid), fixed.id))?.status).toBe('pending');
     expect(await movementsOf(fixed.id)).toBe(0);

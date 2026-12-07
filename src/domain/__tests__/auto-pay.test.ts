@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { autoPayDateInput, autoPaySkipMessage, autoPaySkipReason, isAutoPayDue } from '../autoPay';
+import {
+  autoPayDateInput,
+  autoPayDebtTarget,
+  autoPaySkipMessage,
+  autoPaySkipReason,
+  isAutoPayDue,
+} from '../autoPay';
 import { accountRef, cardRef, makeAccount, makeCard, makeFixed, makeLoan } from './fixtures';
 import { Timestamp } from 'firebase/firestore';
 
@@ -94,6 +100,15 @@ describe('autoPaySkipReason', () => {
     );
   });
 
+  it('un abono que sale de una tarjeta se salta (un abono sale de una cuenta)', () => {
+    const abono = fixed({
+      payKind: 'debt_payment',
+      debtTargetId: 'carro',
+      paymentMethod: cardRef('tc-1'),
+    });
+    expect(autoPaySkipReason(abono, ctx)).toBe('debt_payment_from_card');
+  });
+
   it('un abono a una deuda archivada o que ya no existe se salta', () => {
     const archivada = fixed({ payKind: 'debt_payment', debtTargetId: 'pagado' });
     const inexistente = fixed({ payKind: 'debt_payment', debtTargetId: 'no-existe' });
@@ -119,5 +134,26 @@ describe('autoPaySkipMessage', () => {
     ]);
     expect(message).toMatch(/2 fijos/);
     expect(message).toMatch(/Netflix, Cuota Carro/);
+  });
+});
+
+describe('autoPayDebtTarget', () => {
+  const ctx = {
+    accounts: [],
+    cards: [makeCard({ id: 'tc-1' })],
+    loans: [makeLoan({ id: 'carro' })],
+  };
+
+  it('resuelve la tarjeta o el crédito del abono', () => {
+    expect(
+      autoPayDebtTarget(makeFixed({ payKind: 'debt_payment', debtTargetId: 'tc-1' }), ctx),
+    ).toEqual(cardRef('tc-1'));
+    expect(
+      autoPayDebtTarget(makeFixed({ payKind: 'debt_payment', debtTargetId: 'carro' }), ctx),
+    ).toEqual({ kind: 'loan', id: 'carro' });
+  });
+
+  it('un gasto no tiene deuda destino', () => {
+    expect(autoPayDebtTarget(makeFixed({ payKind: 'expense' }), ctx)).toBeNull();
   });
 });

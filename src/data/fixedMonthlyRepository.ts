@@ -28,9 +28,16 @@ import { addTransactionToWriter, deleteTransaction } from './transactionService'
 import { fixedMonthlyDocId, generateMonthlyFixeds } from '../domain/rollover';
 import { buildTransactionFromFixed, splitForCleanup } from '../domain/fixed';
 import { fromDateInputValue, nowTimestamp } from '../lib/date';
-import { autoPayDateInput } from '../domain/autoPay';
-import { fixedPaymentAccountError } from '../domain/accountCurrency';
+import {
+  autoPayDateInput,
+  autoPayDebtTarget,
+  autoPaySkipReason,
+  isAutoPayDue,
+  type AutoPayOutcome,
+} from '../domain/autoPay';
+import { fixedPaymentAccountError, isPesoAccount } from '../domain/accountCurrency';
 import type { PayFixedInput } from './PayFixedInput';
+import type { AutoPayFixedOptions } from './AutoPayFixedOptions';
 import type {
   Account,
   EntityRef,
@@ -39,6 +46,7 @@ import type {
 } from '../domain/types';
 
 export type { PayFixedInput } from './PayFixedInput';
+export type { AutoPayFixedOptions } from './AutoPayFixedOptions';
 
 /** Ref sin converter para actualizar campos sueltos con FieldValue. */
 function rawDoc(uid: string, id: string): DocumentReference {
@@ -285,7 +293,6 @@ export async function payFixed(
   uid: string,
   fixed: FixedObligationMonthly,
   input: PayFixedInput,
-  opts: { auto?: boolean } = {},
 ): Promise<void> {
   if (input.paymentMethod.kind === 'account') {
     const account = await readPaymentAccount(uid, input.paymentMethod.id);
@@ -306,7 +313,7 @@ export async function payFixed(
   const transactionId = addTransactionToWriter(batch, uid, draft);
   batch.update(
     rawDoc(uid, fixed.id),
-    paidFields(input.paymentMethod, input.amount, transactionId, opts.auto ?? false),
+    paidFields(input.paymentMethod, input.amount, transactionId, false),
   );
   await batch.commit(); // sin red se encola igual que un movimiento manual
 }
@@ -354,30 +361,35 @@ function paidFields(
 
 /**
  * Auto-pago de un fijo en su día de cobro (§5.3; Etapa 2, PR 3, causa 3). Como `payFixed`, pero dentro
- * de una TRANSACCIÓN que relee el fijo del servidor: si otro dispositivo u otra pestaña ya lo pagó o ya
- * lo auto-pagó este mes, no escribe nada y devuelve false. Así dos aperturas de la app a la vez no crean
- * dos movimientos (antes la guarda solo valía dentro de una pestaña). Paga con el monto y el medio del
- * fijo del mes tal como están en el servidor, con fecha del día de cobro (D9). Necesita conexión: sin
- * red falla y el watcher reintenta al volver la señal. Devuelve true si lo pagó.
+ * de una TRANSACCIÓN que relee el fijo del servidor y DECIDE CON ESA COPIA: la del dispositivo puede
+ * estar vieja (otro dispositivo ya lo pagó, lo destinó, le cambió el día de cobro, el medio o la
+ * deuda). Así dos aperturas de la app a la vez no crean dos movimientos (antes la guarda solo valía
+ * dentro de una pestaña). Devuelve:
+ * - 'paid' si lo pagó: con el monto, el medio y la deuda del fijo del servidor, fechado el día de
+ *   cobro (D9);
+ * - 'not_due' si ya no toca (pagado, auto-pagado, destinado, día de cobro aún no llega o ya no existe);
+ * - el motivo para saltarlo (D9) si no se puede pagar solo, sin escribir nada. La cuenta del pago se
+ *   relee también en la transacción: si ya no existe o es en divisa, se salta.
+ * Necesita conexión: sin red falla, y el watcher reintenta al volver la señal.
  */
 export async function autoPayFixed(
   uid: string,
   fixedId: string,
-  debtTarget: EntityRef | null,
-): Promise<boolean> {
+  { todayDay, daysInMonth, context }: AutoPayFixedOptions,
+): Promise<AutoPayOutcome> {
   const col = fixedMonthlyCol(uid);
-  return runTransaction(col.firestore, async (tx) => {
+  return runTransaction(col.firestore, async (tx): Promise<AutoPayOutcome> => {
+    // Todas las lecturas van antes de las escrituras (regla de las transacciones de Firestore).
     const snap = await tx.get(doc(col, fixedId));
-    if (!snap.exists()) return false;
+    if (!snap.exists()) return 'not_due';
     const fixed = snap.data();
-    if (fixed.status === 'paid' || fixed.autoPaidAt) return false;
-    // La cuenta del pago debe existir y ser en pesos (Etapa 2, PR 3). Se lee aquí, antes de escribir.
+    if (!isAutoPayDue(fixed, todayDay, daysInMonth)) return 'not_due';
+    const skipReason = autoPaySkipReason(fixed, context);
+    if (skipReason) return skipReason;
     if (fixed.paymentMethod.kind === 'account') {
       const accountSnap = await tx.get(doc(accountsCol(uid), fixed.paymentMethod.id));
-      const accountError = fixedPaymentAccountError(
-        accountSnap.exists() ? accountSnap.data() : null,
-      );
-      if (accountError) throw new Error(accountError);
+      if (!accountSnap.exists()) return 'payment_method_unavailable';
+      if (!isPesoAccount(accountSnap.data())) return 'payment_method_foreign';
     }
 
     // D9: el movimiento se fecha el día de cobro (no el día en que se abrió la app).
@@ -386,14 +398,14 @@ export async function autoPayFixed(
       amount: fixed.budgetedAmount,
       date: chargeDay ? fromDateInputValue(chargeDay) : nowTimestamp(),
       paymentMethod: fixed.paymentMethod,
-      debtTarget,
+      debtTarget: autoPayDebtTarget(fixed, context),
     });
     const transactionId = addTransactionToWriter(tx, uid, draft);
     tx.update(
       rawDoc(uid, fixedId),
       paidFields(fixed.paymentMethod, fixed.budgetedAmount, transactionId, true),
     );
-    return true;
+    return 'paid';
   });
 }
 

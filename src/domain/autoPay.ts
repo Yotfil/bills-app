@@ -2,12 +2,12 @@
 // disparo ocurre al ABRIR la app: un fijo del mes en curso se auto-paga si tiene día configurado, hoy
 // ya llegó o pasó ese día, sigue pendiente y no se auto-pagó ya este mes (guard `autoPaidAt`, que
 // persiste tras "Deshacer pago" para no volver a dispararlo).
-import type { FixedObligationMonthly } from './types';
+import type { EntityRef, FixedObligationMonthly } from './types';
 import type { AutoPayContext } from './AutoPayContext';
 import type { AutoPaySkip, AutoPaySkipReason } from './AutoPaySkip';
 
 export type { AutoPayContext } from './AutoPayContext';
-export type { AutoPaySkip, AutoPaySkipReason } from './AutoPaySkip';
+export type { AutoPayOutcome, AutoPaySkip, AutoPaySkipReason } from './AutoPaySkip';
 
 export function isAutoPayDue(
   fixed: FixedObligationMonthly,
@@ -52,6 +52,8 @@ export function autoPaySkipReason(
   if (!(fixed.budgetedAmount > 0)) return 'zero_amount';
 
   const method = fixed.paymentMethod;
+  if (fixed.payKind === 'debt_payment' && method.kind !== 'account')
+    return 'debt_payment_from_card';
   if (method.kind === 'account') {
     const account = accounts.find((a) => a.id === method.id);
     if (!account || account.archived) return 'payment_method_unavailable';
@@ -72,10 +74,27 @@ export function autoPaySkipReason(
   return null;
 }
 
+/**
+ * Deuda a la que abona un fijo de abono (tarjeta o crédito, por su `debtTargetId`); null si no es un
+ * abono o la deuda no está. `autoPaySkipReason` ya descarta las deudas archivadas o inexistentes.
+ */
+export function autoPayDebtTarget(
+  fixed: Pick<FixedObligationMonthly, 'payKind' | 'debtTargetId'>,
+  { cards, loans }: AutoPayContext,
+): EntityRef | null {
+  if (fixed.payKind !== 'debt_payment' || !fixed.debtTargetId) return null;
+  if (cards.some((c) => c.id === fixed.debtTargetId))
+    return { kind: 'card', id: fixed.debtTargetId };
+  if (loans.some((l) => l.id === fixed.debtTargetId))
+    return { kind: 'loan', id: fixed.debtTargetId };
+  return null;
+}
+
 const SKIP_REASON_TEXT: Record<AutoPaySkipReason, string> = {
   zero_amount: 'su monto es $0',
   payment_method_unavailable: 'su medio de pago está archivado o ya no existe',
   payment_method_foreign: 'su medio de pago es una cuenta en otra moneda',
+  debt_payment_from_card: 'un abono sale de una cuenta y su medio de pago es una tarjeta',
   debt_target_unavailable: 'la deuda a la que abona está archivada o ya no existe',
 };
 
