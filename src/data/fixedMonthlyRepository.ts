@@ -183,7 +183,8 @@ export async function markFixedPaidWithoutTransaction(uid: string, id: string): 
   });
 }
 
-// Campos que se copian de la plantilla al snapshot mensual.
+// Campos que se copian de la plantilla al snapshot mensual. El medio de pago es opcional: el del mes
+// lo puede haber cambiado el dueño al destinar (§5.2) y solo se pisa si se manda a propósito.
 type MonthlySnapshot = Pick<
   FixedObligationMonthly,
   | 'name'
@@ -193,8 +194,8 @@ type MonthlySnapshot = Pick<
   | 'debtTargetId'
   | 'consumesBudget'
   | 'autoPayDay'
-  | 'paymentMethod'
->;
+> &
+  Partial<Pick<FixedObligationMonthly, 'paymentMethod'>>;
 
 /**
  * Propaga un cambio de la plantilla a los fijos de ESE mes que aún NO están pagados (§5.2):

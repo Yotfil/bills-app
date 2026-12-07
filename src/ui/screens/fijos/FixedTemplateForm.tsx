@@ -97,7 +97,12 @@ export function FixedTemplateForm({
     try {
       if (isEdit && template) {
         await updateFixedTemplate(uid, template.id, data);
-        // Propaga el cambio a los fijos NO pagados de este mes (los pagados se conservan).
+        // Propaga el cambio a los fijos NO pagados de este mes (los pagados se conservan). El medio
+        // solo viaja si se cambió aquí: el del mes puede ser otro, elegido al destinar (§5.2), y
+        // pisarlo movería el reservado de cuenta sin que el dueño lo pidiera.
+        const previousMethod = template.defaultPaymentMethod;
+        const methodChanged =
+          method.kind !== previousMethod.kind || method.id !== previousMethod.id;
         await syncMonthlyToTemplate(uid, template.id, currentMonthKey(), {
           name: data.name,
           budgetedAmount: data.budgetedAmount,
@@ -106,7 +111,7 @@ export function FixedTemplateForm({
           debtTargetId: data.debtTargetId,
           consumesBudget: data.consumesBudget,
           autoPayDay: data.autoPayDay,
-          paymentMethod: method,
+          ...(methodChanged ? { paymentMethod: method } : {}),
         });
         // Sync bidireccional crédito↔cuota (§5.6): si cambió el monto y el destino es un crédito,
         // su cuota mensual se actualiza al nuevo valor.

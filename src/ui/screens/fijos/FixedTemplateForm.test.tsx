@@ -55,6 +55,48 @@ beforeEach(() => {
   } as Partial<ReturnType<typeof useSessionStore.getState>>);
 });
 
+describe('FixedTemplateForm — propagar al mes', () => {
+  it('editar solo el nombre no pisa el medio de pago elegido para este mes', async () => {
+    data.updateFixedTemplate.mockResolvedValue(undefined);
+    data.syncMonthlyToTemplate.mockResolvedValue(1);
+    renderForm();
+    fireEvent.change(screen.getByPlaceholderText('Concepto (p.ej. Arriendo)'), {
+      target: { value: 'Arriendo apto' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await vi.waitFor(() => expect(data.syncMonthlyToTemplate).toHaveBeenCalled());
+    const snapshot = data.syncMonthlyToTemplate.mock.calls[0]![3];
+    expect(snapshot.name).toBe('Arriendo apto');
+    expect(snapshot).not.toHaveProperty('paymentMethod');
+  });
+
+  it('cambiar el medio por defecto sí lo lleva al fijo de este mes', async () => {
+    data.updateFixedTemplate.mockResolvedValue(undefined);
+    data.syncMonthlyToTemplate.mockResolvedValue(1);
+    const otra = makeAccount({ id: 'cop-2', name: 'Nequi' });
+    render(
+      <FixedTemplateForm
+        open
+        template={makeTemplate({ defaultPaymentMethod: accountRef('cop-1') })}
+        accounts={[pesos, otra]}
+        cards={[]}
+        loans={[]}
+        categories={[servicios as Category]}
+        budgets={[]}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Medio por defecto'), {
+      target: { value: 'account:cop-2' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await vi.waitFor(() => expect(data.syncMonthlyToTemplate).toHaveBeenCalled());
+    expect(data.syncMonthlyToTemplate.mock.calls[0]![3].paymentMethod).toEqual(accountRef('cop-2'));
+  });
+});
+
 describe('FixedTemplateForm — medio por defecto', () => {
   it('solo ofrece cuentas en pesos', () => {
     renderForm();
