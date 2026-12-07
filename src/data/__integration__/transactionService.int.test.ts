@@ -24,6 +24,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
+import { FIRESTORE_EMULATOR_HOST } from '../emulatorPorts';
 import { accountsCol, transactionsCol } from '../collections';
 import { createAccount } from '../accountRepository';
 import {
@@ -35,7 +36,7 @@ import {
 import { nowTimestamp } from '../../lib/date';
 import type { TransactionDraft } from '../../domain/types';
 
-const FIRESTORE_HOST = '127.0.0.1:8080';
+const FIRESTORE_HOST = FIRESTORE_EMULATOR_HOST;
 const PROJECT = 'demo-bills';
 
 async function emulatorReachable(): Promise<boolean> {
