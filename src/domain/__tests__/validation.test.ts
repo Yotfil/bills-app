@@ -74,7 +74,7 @@ describe('Validación de transacciones (§11)', () => {
           validateTransaction(
             makeTxn({ type: 'income', source: null, destination, categoryId: null }),
           ),
-        ).toContain('income_requires_account_or_card_destination');
+        ).toContain('income_requires_account_destination');
       }
     });
 

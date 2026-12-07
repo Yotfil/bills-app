@@ -10,7 +10,9 @@ export type ValidationError =
   | 'expense_requires_category'
   | 'expense_forbids_destination'
   | 'expense_forbids_adjustment_direction'
-  | 'income_requires_account_or_card_destination'
+  // El nombre es anterior a las devoluciones (hoy también vale una tarjeta). Se conserva porque el
+  // código viaja al registro de uso y debe poder compararse con la línea base (§5.12).
+  | 'income_requires_account_destination'
   | 'income_forbids_source'
   | 'transfer_requires_account_source'
   | 'transfer_requires_distinct_account_destination'
@@ -64,7 +66,7 @@ export function validateTransaction(txn: TransactionDraft): ValidationError[] {
     case 'income': {
       // Llega a una cuenta, o a una tarjeta si es una devolución o un cashback (D4): baja su deuda.
       if (txn.destination?.kind !== 'account' && txn.destination?.kind !== 'card') {
-        errors.push('income_requires_account_or_card_destination');
+        errors.push('income_requires_account_destination');
       }
       if (txn.source !== null) {
         errors.push('income_forbids_source');
