@@ -72,8 +72,11 @@ export function RecalculateBalancesButton() {
         setNotice(STALE_NOTICE); // solo si de verdad se pudo mostrar lo nuevo
         return;
       }
-      // Misma forma que antes del PR 6: cuántas cachés estaban desfasadas (señal de salud).
-      track('recalculate', { corrections: current.plan.changes.length });
+      // Misma forma que antes del PR 6 (cuántos saldos se corrigieron), pero solo cuando de verdad se
+      // corrigió alguno: en la línea base `corrections: 0` significa "revisé y todo cuadraba", y guardar
+      // solo puntos de partida no es eso (ya queda en `recalculate_preview`, como `backfills`).
+      const corrections = current.plan.changes.length;
+      if (corrections > 0) track('recalculate', { corrections });
       setPreview(null);
       setNotice(null);
       setResult(resultText(current));
