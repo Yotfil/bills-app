@@ -22,6 +22,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   fixedMonthlyCol,
   fixedTemplatesCol,
+  transactionsCol,
 } from './collections';
 import { hardDelete, listAll } from './crud';
 import { addTransactionToWriter, deleteTransaction } from './transactionService';
@@ -43,6 +44,7 @@ import type {
   EntityRef,
   FixedObligationMonthly,
   FixedObligationTemplate,
+  Transaction,
 } from '../domain/types';
 
 export type { PayFixedInput } from './PayFixedInput';
@@ -355,9 +357,41 @@ function paidFields(
     transactionId,
     paidAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
+    // Pagado por la app (no enlazado, D2) y, si estaba marcado "no aplica", al final sí aplicó (D12).
+    paidByLink: false,
+    notApplicable: false,
     // Auto-registro: marca el mes como ya auto-pagado (guard que persiste tras "Deshacer pago").
     ...(auto ? { autoPaidAt: serverTimestamp() } : {}),
   };
+}
+
+/** Ref sin converter de un movimiento, para actualizar su enlace al fijo. */
+function rawTransactionDoc(uid: string, id: string): DocumentReference {
+  return doc(transactionsCol(uid), id) as unknown as DocumentReference;
+}
+
+/**
+ * "Ya lo anoté" (D2, Etapa 2, PR 5): enlaza el fijo con un movimiento que el dueño YA anotó a mano. El
+ * fijo queda pagado con ese movimiento (su monto y su medio) y el movimiento queda enlazado al fijo
+ * (`fixedMonthlyId`), en un solo lote. No crea otro movimiento ni toca saldos: el movimiento ya los movió
+ * al anotarse. Reemplaza a "Ya estaba pagado (sin movimiento)", que dejaba el fijo pagado sin respaldo y
+ * el gasto anotado contando aparte. `paidByLink` hace que "Deshacer pago" lo desenlace sin borrarlo.
+ */
+export async function linkFixedToTransaction(
+  uid: string,
+  fixed: FixedObligationMonthly,
+  txn: Transaction,
+): Promise<void> {
+  const batch = writeBatch(fixedMonthlyCol(uid).firestore);
+  batch.update(rawDoc(uid, fixed.id), {
+    ...paidFields(txn.source ?? fixed.paymentMethod, txn.amount, txn.id, false),
+    paidByLink: true,
+  });
+  batch.update(rawTransactionDoc(uid, txn.id), {
+    fixedMonthlyId: fixed.id,
+    updatedAt: serverTimestamp(),
+  });
+  await batch.commit();
 }
 
 /**
@@ -439,22 +473,37 @@ export async function clearFixedMonthly(uid: string, month: string): Promise<num
 }
 
 /**
- * Deshace el pago de un fijo (Pagado → Pendiente). Si el pago creó un movimiento, lo elimina:
- * eso DEVUELVE el dinero a la cuenta de origen (revierte el efecto en los saldos, §9.3). Si se
- * marcó con "Ya estaba pagado" (sin movimiento), no hay nada que devolver.
+ * Deshace el pago de un fijo (Pagado → Pendiente).
+ * - Si el pago lo creó la app, elimina su movimiento: eso DEVUELVE el dinero a la cuenta de origen
+ *   (revierte el efecto en los saldos, §9.3).
+ * - Si se enlazó con "Ya lo anoté" (`paidByLink`), el movimiento es del dueño: se DESENLAZA y se
+ *   conserva (borrarlo devolvería plata que sí salió).
+ * - Si se marcó "ya estaba pagado" (sin movimiento, versión anterior), no hay nada que devolver.
  */
 export async function revertFixedPayment(
   uid: string,
   fixed: FixedObligationMonthly,
 ): Promise<void> {
-  if (fixed.transactionId) {
-    await deleteTransaction(uid, fixed.transactionId);
-  }
-  await updateDoc(rawDoc(uid, fixed.id), {
+  const backToPending = {
     status: 'pending',
     paidAmount: null, // al volver a pendiente se olvida el monto real previo
     transactionId: null,
     paidAt: null,
+    paidByLink: false,
     updatedAt: serverTimestamp(),
-  });
+  };
+  if (fixed.transactionId && fixed.paidByLink) {
+    const batch = writeBatch(fixedMonthlyCol(uid).firestore);
+    batch.update(rawTransactionDoc(uid, fixed.transactionId), {
+      fixedMonthlyId: null,
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(rawDoc(uid, fixed.id), backToPending);
+    await batch.commit();
+    return;
+  }
+  if (fixed.transactionId) {
+    await deleteTransaction(uid, fixed.transactionId);
+  }
+  await updateDoc(rawDoc(uid, fixed.id), backToPending);
 }

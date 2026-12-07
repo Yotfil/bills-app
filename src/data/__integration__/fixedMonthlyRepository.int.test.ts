@@ -24,10 +24,12 @@ import {
   autoPayFixed,
   clearFixedMonthly,
   deleteFixedMonthly,
+  linkFixedToTransaction,
   payFixed,
+  revertFixedPayment,
 } from '../fixedMonthlyRepository';
-import { editTransaction } from '../transactionService';
-import { toDateInputValue } from '../../lib/date';
+import { createTransaction, deleteTransaction, editTransaction } from '../transactionService';
+import { fromDateInputValue, toDateInputValue } from '../../lib/date';
 import type { CreateInput } from '../crud';
 import type { FixedObligationMonthly } from '../../domain/types';
 
@@ -348,5 +350,85 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
       payFixed(uid, fixed, { amount: 50_000, paymentMethod: fixed.paymentMethod }),
     ).rejects.toThrow(/No se encontró la cuenta/);
     expect(await movementsOf(fixed.id)).toBe(0);
+  });
+
+  // D2 (Etapa 2, PR 5): "Ya lo anoté" enlaza el fijo con un movimiento que el dueño ya anotó a mano.
+  const anotarGasto = async (accId: string, amount: number) => {
+    const id = await createTransaction(uid, {
+      date: fromDateInputValue('2026-07-05'),
+      concept: 'Arriendo julio',
+      type: 'expense',
+      amount,
+      categoryId: 'cat-test',
+      source: { kind: 'account', id: accId },
+      destination: null,
+      adjustmentDirection: null,
+      tags: [],
+      note: null,
+      fixedMonthlyId: null,
+      periodMonth: null,
+    });
+    return (await getById(transactionsCol(uid), id))!;
+  };
+
+  it('"Ya lo anoté": enlaza el fijo con el movimiento, sin crear otro ni mover saldos', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Enlace',
+      type: 'savings',
+      initialBalance: 2_000_000,
+    });
+    const txn = await anotarGasto(accId, 1_600_000); // 400.000
+    const fixed = await seedFixed(accId, 1_650_000);
+
+    await linkFixedToTransaction(uid, fixed, txn);
+
+    const linked = await getById(fixedMonthlyCol(uid), fixed.id);
+    expect(linked?.status).toBe('paid');
+    expect(linked?.transactionId).toBe(txn.id);
+    expect(linked?.paidAmount).toBe(1_600_000);
+    expect(linked?.paidByLink).toBe(true);
+    expect((await getById(transactionsCol(uid), txn.id))?.fixedMonthlyId).toBe(fixed.id);
+    expect(await movementsOf(fixed.id)).toBe(1);
+    expect(await balanceOf(accId)).toBe(400_000);
+  });
+
+  it('borrar el movimiento enlazado devuelve el fijo a pendiente', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Enlace borrado',
+      type: 'savings',
+      initialBalance: 2_000_000,
+    });
+    const txn = await anotarGasto(accId, 1_600_000);
+    const fixed = await seedFixed(accId, 1_650_000);
+    await linkFixedToTransaction(uid, fixed, txn);
+
+    await deleteTransaction(uid, txn.id);
+
+    const back = await getById(fixedMonthlyCol(uid), fixed.id);
+    expect(back?.status).toBe('pending');
+    expect(back?.transactionId).toBeNull();
+    expect(back?.paidByLink).toBe(false);
+    expect(await balanceOf(accId)).toBe(2_000_000);
+  });
+
+  it('deshacer el pago de un fijo enlazado lo desenlaza sin borrar el movimiento del dueño', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Enlace deshecho',
+      type: 'savings',
+      initialBalance: 2_000_000,
+    });
+    const txn = await anotarGasto(accId, 1_600_000);
+    const fixed = await seedFixed(accId, 1_650_000);
+    await linkFixedToTransaction(uid, fixed, txn);
+
+    await revertFixedPayment(uid, (await getById(fixedMonthlyCol(uid), fixed.id))!);
+
+    const back = await getById(fixedMonthlyCol(uid), fixed.id);
+    expect(back?.status).toBe('pending');
+    expect(back?.paidByLink).toBe(false);
+    const stillThere = await getById(transactionsCol(uid), txn.id);
+    expect(stillThere).not.toBeNull();
+    expect(stillThere?.fixedMonthlyId).toBeNull();
+    expect(await balanceOf(accId)).toBe(400_000);
   });
 });
