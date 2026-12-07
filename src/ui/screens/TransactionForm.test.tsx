@@ -93,9 +93,11 @@ const usdDebtCard = {
   cachedDebt: 300_000,
   foreignDebts: { USD: 200 },
 } as unknown as CreditCard;
+// `deliver: false` deja las tarjetas "cargando".
+const cardsFeed = vi.hoisted(() => ({ deliver: true }));
 vi.mock('../../data/cardRepository', () => ({
   subscribeCards: (_uid: string, cb: (items: unknown[]) => void) => {
-    cb([card, usdDebtCard]);
+    if (cardsFeed.deliver) cb([card, usdDebtCard]);
     return () => {};
   },
 }));
@@ -141,6 +143,7 @@ beforeEach(() => {
   useEntryPrefsStore.setState({ refsByType: {} });
   useToastStore.setState({ toast: null, error: null });
   accountsFeed.deliver = true;
+  cardsFeed.deliver = true;
 });
 
 // Pago de un fijo ya registrado (para los tests de edición).
@@ -749,6 +752,17 @@ describe('TransactionForm', () => {
           destinationForeignCurrency: 'USD',
           destinationForeignAmount: 120.5,
         });
+      });
+
+      // Sin las tarjetas no se sabe a qué deuda iba el abono: guardar ahora lo pasaría a la deuda en
+      // pesos y devolvería los dólares a la otra, sin aviso.
+      it('no deja guardar mientras cargan las tarjetas', () => {
+        cardsFeed.deliver = false;
+        render(<TransactionForm existing={usdPayment} onDone={vi.fn()} />);
+        const save = screen.getByRole('button', { name: 'Guardar cambios' });
+        expect(save).toBeDisabled();
+        fireEvent.submit(save.closest('form')!);
+        expect(queueTransactionEdit).not.toHaveBeenCalled();
       });
 
       it('pasarlo a la deuda en pesos suelta los dólares', async () => {

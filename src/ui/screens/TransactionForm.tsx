@@ -108,6 +108,8 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   // activo cuenta como "sin elegir". Al editar se respeta el del movimiento (puede ser histórico), y
   // mientras cargan las listas no se descarta nada.
   const entitiesLoaded = !accountsLoading && !cardsLoading && !loansLoading;
+  // Lo que decide la moneda de un movimiento: las cuentas (la suya) y las tarjetas (sus deudas).
+  const currenciesLoaded = !accountsLoading && !cardsLoading;
   function usableRef(ref: EntityRef | null): EntityRef | null {
     if (!ref || isEdit || !entitiesLoaded) return ref;
     const actives =
@@ -366,8 +368,9 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     // Sin las cuentas no se sabe su moneda: guardar ahora podría dejar en pesos un movimiento en
-    // dólares (el botón ya está deshabilitado mientras cargan).
-    if (!uid || accountsLoading) return;
+    // dólares. Sin las tarjetas no se sabe a qué deuda va un abono: uno a la deuda en dólares se
+    // guardaría a la de pesos. (El botón ya está deshabilitado mientras cargan.)
+    if (!uid || !currenciesLoaded) return;
     setError(null);
     if (boostsExceedIncome) return; // los aumentos no pueden exceder el ingreso (mensaje inline)
     // El campo de fecha se puede vaciar; sin esto el movimiento quedaría fechado en 1900.
@@ -932,7 +935,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       <button
         data-track="captura_guardar"
         type="submit"
-        disabled={busy || boostsExceedIncome || accountsLoading}
+        disabled={busy || boostsExceedIncome || !currenciesLoaded}
         className="rounded-xl bg-slate-800 py-3 font-medium text-white disabled:opacity-50"
       >
         {isEdit ? 'Guardar cambios' : 'Guardar'}
