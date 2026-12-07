@@ -72,4 +72,27 @@ describe('payLinkedCuota', () => {
     expect(repo.getById).not.toHaveBeenCalled();
     expect(repo.payFixed).not.toHaveBeenCalled();
   });
+
+  // Generar el mes necesita conexión (Etapa 2, PR 3): con la cuota ya generada, pagarla no la pide.
+  it('si la cuota del mes ya existe, la paga sin generar el mes', async () => {
+    repo.listFixedMonthlyForMonth.mockResolvedValue([cuotaDesde('cop-1')]);
+    repo.getById.mockResolvedValue(makeAccount({ id: 'cop-1', name: 'Bancolombia' }));
+
+    await payLinkedCuota('u1', { kind: 'loan', id: 'carro' }, '2026-12');
+
+    expect(repo.generateFixedMonthly).not.toHaveBeenCalled();
+    expect(repo.payFixed).toHaveBeenCalledTimes(1);
+  });
+
+  it('si la cuota del mes aún no existe, genera el mes y la paga', async () => {
+    repo.listFixedMonthlyForMonth
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([cuotaDesde('cop-1')]);
+    repo.getById.mockResolvedValue(makeAccount({ id: 'cop-1', name: 'Bancolombia' }));
+
+    await payLinkedCuota('u1', { kind: 'loan', id: 'carro' }, '2026-12');
+
+    expect(repo.generateFixedMonthly).toHaveBeenCalledWith('u1', '2026-12');
+    expect(repo.payFixed).toHaveBeenCalledTimes(1);
+  });
 });
