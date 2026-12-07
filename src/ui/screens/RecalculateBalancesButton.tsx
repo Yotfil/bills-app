@@ -68,8 +68,8 @@ export function RecalculateBalancesButton() {
         // Algo movió los saldos entre la vista previa y la confirmación: no se escribió nada. Se
         // muestra lo nuevo para que el dueño lo vea antes de corregir.
         track('recalculate_stale');
-        setNotice(STALE_NOTICE);
         await loadPreview();
+        setNotice(STALE_NOTICE); // solo si de verdad se pudo mostrar lo nuevo
         return;
       }
       // Misma forma que antes del PR 6: cuántas cachés estaban desfasadas (señal de salud).
