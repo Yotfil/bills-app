@@ -87,7 +87,13 @@ service cloud.firestore {
           && request.resource.data.budgetedAmount is number;
       }
       match /fixedMonthly/{fixedId} {
-        allow read, delete: if canAccess(uid);
+        allow read: if canAccess(uid);
+        // Un fijo PAGADO no se borra (D11, Etapa 2): su pago se deshace primero, y eso lo devuelve a
+        // pendiente. La app ya no borra pagados; esto frena a un dispositivo con una copia vieja que
+        // borra un fijo que otro ya pagó (dejaría el movimiento sin su fijo). Borrar uno que ya no
+        // existe (resource == null) sigue permitido, como antes.
+        allow delete: if canAccess(uid)
+          && (resource == null || resource.data.get('status', 'pending') != 'paid');
         allow create, update: if canAccess(uid)
           && request.resource.data.month is string
           && request.resource.data.budgetedAmount is number
