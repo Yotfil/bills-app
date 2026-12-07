@@ -5,8 +5,9 @@ import type { LedgerPatch } from './LedgerPatch';
 // previa (`changes`) y lo que se escribiría al confirmar (`patches`).
 export interface RecalculationPlan {
   changes: BalanceChange[];
-  // Semillas que faltaban (entidades creadas antes de guardarlas): se deducen del valor actual y se
-  // guardan para que el próximo recálculo pueda detectar un desfase. No cambian ningún saldo.
+  // Cuántas entidades no tenían su semilla (creadas antes de guardarla): se deduce del valor actual y se
+  // guarda para que el próximo recálculo pueda detectar un desfase. No cambia ningún saldo. Cuenta
+  // entidades, no campos: una tarjeta sin semilla en pesos ni en divisa cuenta una vez.
   seedBackfills: number;
   patches: LedgerPatch[];
 }

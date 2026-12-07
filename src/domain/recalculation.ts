@@ -38,7 +38,7 @@ export function accountLedgerState(account: Account): LedgerState {
 export function cardLedgerState(card: CreditCard): LedgerState {
   return {
     cachedDebt: card.cachedDebt,
-    initialDebt: (card.initialDebt as number | undefined) ?? null,
+    initialDebt: card.initialDebt ?? null,
     foreignDebts: card.foreignDebts ?? {},
     initialForeignDebts: card.initialForeignDebts ?? null,
   };
@@ -48,7 +48,7 @@ export function cardLedgerState(card: CreditCard): LedgerState {
 export function loanLedgerState(loan: Loan): LedgerState {
   return {
     cachedBalance: loan.cachedBalance,
-    seedBalance: (loan.seedBalance as number | undefined) ?? null,
+    seedBalance: loan.seedBalance ?? null,
   };
 }
 
@@ -70,6 +70,9 @@ export function sameLedgerState(a: LedgerState, b: LedgerState): boolean {
   return [...keys].every((key) => sameValue(a[key], b[key]));
 }
 
+/** Los campos que son semilla (punto de partida), no caché. */
+const SEED_FIELDS = ['initialForeignAmount', 'initialDebt', 'initialForeignDebts', 'seedBalance'];
+
 /** Agrega lo que se escribiría en una entidad, si hay algo. */
 function addPatch(
   plan: RecalculationPlan,
@@ -77,7 +80,10 @@ function addPatch(
   fields: LedgerState,
   before: LedgerState,
 ): void {
-  if (Object.keys(fields).length > 0) plan.patches.push({ entity, fields, before });
+  if (Object.keys(fields).length === 0) return;
+  plan.patches.push({ entity, fields, before });
+  // Se cuenta la entidad una vez, aunque le falten dos semillas (una tarjeta: pesos y divisa).
+  if (SEED_FIELDS.some((field) => field in fields)) plan.seedBackfills += 1;
 }
 
 /** Montos en divisa: iguales si coinciden al centavo (ignora el ruido de punto flotante). */
@@ -111,7 +117,6 @@ function planAccount(plan: RecalculationPlan, account: Account, sums: MovementSu
     const sum = sums.foreignAccounts[account.id] ?? 0;
     if (account.initialForeignAmount == null) {
       fields.initialForeignAmount = roundForeign(current - sum);
-      plan.seedBackfills += 1;
     } else {
       const correctForeign = roundForeign(account.initialForeignAmount + sum);
       if (!sameForeign(correctForeign, current)) {
@@ -138,10 +143,9 @@ function planCardCop(
   sum: number,
   fields: LedgerState,
 ): void {
-  const persistedSeed = card.initialDebt as number | null | undefined;
+  const persistedSeed = card.initialDebt;
   if (persistedSeed == null) {
     fields.initialDebt = card.cachedDebt - sum;
-    plan.seedBackfills += 1;
     return;
   }
   const correct = persistedSeed + sum;
@@ -176,10 +180,9 @@ function planCardForeign(
     const deduced: Record<string, number> = {};
     for (const currency of currencies) {
       const seed = roundForeign((currentPools[currency] ?? 0) - (poolSums[currency] ?? 0));
-      if (seed !== 0) deduced[currency] = seed;
+      if (seed !== 0) deduced[currency] = seed; // sin deuda de partida en esa moneda: no se guarda
     }
     fields.initialForeignDebts = deduced;
-    plan.seedBackfills += 1;
     return;
   }
 
@@ -215,19 +218,19 @@ function planLoan(plan: RecalculationPlan, loan: Loan, sums: MovementSums): void
   const entity: EntityRef = { kind: 'loan', id: loan.id };
   const fields: LedgerState = {};
   const sum = sums.cop.loans[loan.id] ?? 0;
-  const persistedSeed = loan.seedBalance as number | null | undefined;
+  const persistedSeed = loan.seedBalance;
   if (persistedSeed == null) {
     fields.seedBalance = loan.cachedBalance - sum;
-    plan.seedBackfills += 1;
   } else if (persistedSeed + sum !== loan.cachedBalance) {
-    fields.cachedBalance = persistedSeed + sum;
+    const correct = persistedSeed + sum;
+    fields.cachedBalance = correct;
     plan.changes.push({
       entity,
       name: loan.name,
       measure: 'balance',
       currency: null,
       current: loan.cachedBalance,
-      correct: persistedSeed + sum,
+      correct,
     });
   }
   addPatch(plan, entity, fields, loanLedgerState(loan));

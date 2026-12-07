@@ -5,7 +5,9 @@ import type { Archivable } from './Archivable';
 export interface Loan extends BaseDoc, Archivable {
   name: string;
   originalAmount: number; // monto original del crédito (para el progreso de amortización)
-  seedBalance: number; // saldo al sembrar (semilla del onboarding, NO cambia tras crear)
+  // Saldo al sembrar (semilla del onboarding, NO cambia tras crear). Los créditos creados antes de
+  // guardarla no la traen (ausente): el primer recálculo la deduce del saldo actual y la guarda.
+  seedBalance?: number;
   cachedBalance: number; // saldo actual (caché derivada de los abonos)
   monthlyPayment: number; // cuota mensual
   annualRate: number | null; // tasa opcional; sin ella, la fecha estimada es aproximada

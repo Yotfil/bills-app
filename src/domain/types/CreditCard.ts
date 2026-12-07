@@ -4,7 +4,9 @@ import type { Archivable } from './Archivable';
 export interface CreditCard extends BaseDoc, Archivable {
   name: string;
   creditLimit: number; // cupo total
-  initialDebt: number; // deuda al sembrar (semilla del onboarding, NO cambia tras crear)
+  // Deuda al sembrar (semilla del onboarding, NO cambia tras crear). Las tarjetas creadas antes de
+  // guardarla no la traen (ausente): el primer recálculo la deduce de la deuda actual y la guarda.
+  initialDebt?: number;
   cachedDebt: number; // deuda actual (caché derivada de los movimientos)
   color: string;
   icon: string;

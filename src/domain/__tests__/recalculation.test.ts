@@ -8,7 +8,7 @@ import {
   type RecalculationInput,
   type RecalculationPlan,
 } from '../recalculation';
-import type { CreditCard, Loan, TransactionDraft } from '../types';
+import type { TransactionDraft } from '../types';
 import { accountRef, cardRef, loanRef, makeAccount, makeCard, makeLoan, makeTxn } from './fixtures';
 
 // Etapa 2, PR 6 — Recalcular con vista previa (CLAUDE.md §9.3): compara cada caché con semilla + Σ
@@ -92,10 +92,7 @@ describe('planRecalculation — pesos', () => {
       cachedDebt: 90_000,
       initialForeignDebts: {},
     });
-    const withoutSeed = {
-      ...makeCard({ id: 'tc-2', cachedDebt: 70_000 }),
-      initialDebt: undefined,
-    } as unknown as CreditCard;
+    const withoutSeed = makeCard({ id: 'tc-2', cachedDebt: 70_000, initialDebt: undefined });
     const plan = planRecalculation({
       ...empty,
       cards: [withSeed, withoutSeed],
@@ -112,8 +109,8 @@ describe('planRecalculation — pesos', () => {
         correct: 120_000,
       }),
     ]);
-    // A tc-2 le faltan las dos semillas (pesos y divisa): las dos se guardan.
-    expect(plan.seedBackfills).toBe(2);
+    // A tc-2 le faltan las dos semillas (pesos y divisa): las dos se guardan, y cuenta una vez.
+    expect(plan.seedBackfills).toBe(1);
     expect(plan.patches.map((p) => [p.entity.id, p.fields])).toEqual([
       ['tc-1', { cachedDebt: 120_000 }],
       ['tc-2', { initialDebt: 40_000, initialForeignDebts: {} }],
@@ -129,10 +126,11 @@ describe('planRecalculation — pesos', () => {
         source: accountRef('acc-x'),
         destination: loanRef(loanId),
       });
-    const withoutSeed = {
-      ...makeLoan({ id: 'loan-2', cachedBalance: 4_500_000 }),
+    const withoutSeed = makeLoan({
+      id: 'loan-2',
+      cachedBalance: 4_500_000,
       seedBalance: undefined,
-    } as unknown as Loan;
+    });
     const plan = planRecalculation({
       ...empty,
       loans: [
@@ -336,17 +334,13 @@ describe('planRecalculation — aplicar el plan lo deja sin nada pendiente', () 
           foreignAmount: 150,
         }),
       ],
-      cards: [
-        { ...makeCard({ cachedDebt: 130_000, foreignDebts: { USD: 25 } }), initialDebt: undefined },
-      ] as unknown as CreditCard[],
-      loans: [
-        { ...makeLoan({ cachedBalance: 9_500_000 }), seedBalance: undefined },
-      ] as unknown as Loan[],
+      cards: [makeCard({ cachedDebt: 130_000, foreignDebts: { USD: 25 }, initialDebt: undefined })],
+      loans: [makeLoan({ cachedBalance: 9_500_000, seedBalance: undefined })],
       transactions,
     };
     const plan = planRecalculation(input);
     expect(plan.changes).toEqual([]);
-    expect(plan.seedBackfills).toBe(4);
+    expect(plan.seedBackfills).toBe(3); // cuenta, tarjeta y crédito
 
     expect(planRecalculation(applyPatches(input, plan))).toEqual({
       changes: [],
