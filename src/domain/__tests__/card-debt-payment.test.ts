@@ -11,6 +11,11 @@ describe('cardPaymentCurrencies', () => {
     expect(cardPaymentCurrencies(null)).toEqual([]);
   });
 
+  it('una deuda pagada completa (cero con ruido de flotantes) ya no se ofrece', () => {
+    const card = makeCard({ foreignDebts: { USD: 19.99 + 5.99 + 3.03 - 29.01 } });
+    expect(cardPaymentCurrencies(card)).toEqual([]);
+  });
+
   it('ofrece las divisas con deuda, en orden', () => {
     expect(cardPaymentCurrencies(makeCard({ foreignDebts: { USD: 120.5, EUR: 30 } }))).toEqual([
       'EUR',
