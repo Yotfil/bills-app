@@ -309,17 +309,27 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
     }
   }
 
-  // "A la deuda en USD" se elige para UNA tarjeta en ESTE abono. En un movimiento nuevo, al cambiar
-  // de tarjeta o de tipo se vuelve a la deuda en pesos: si no, al regresar reaparecería elegida con
-  // el monto anterior y se guardaría en dólares sin que el dueño lo haya pedido. Al editar no se
-  // limpia: lo que reaparece es lo que el abono ya tenía anotado.
-  function clearDebtCurrency() {
-    setPaymentCurrency('');
-    setPaymentForeignText('');
+  // "A la deuda en USD" se elige para UNA tarjeta en ESTE abono. Al cambiar de tarjeta o de tipo se
+  // vuelve al punto de partida: si no, al regresar reaparecería elegida con el monto anterior y se
+  // guardaría en dólares sin que el dueño lo haya pedido. El punto de partida es la deuda en pesos;
+  // al editar un abono, en SU tarjeta es lo que ya tenía anotado (pesos o los dólares del extracto).
+  function resetDebtCurrency(target: EntityRef | null) {
+    const recorded =
+      existing?.type === 'debt_payment' &&
+      existing.destination?.kind === 'card' &&
+      target?.kind === 'card' &&
+      target.id === existing.destination.id
+        ? existing
+        : null;
+    setPaymentCurrency(recorded?.destinationForeignCurrency ?? '');
+    setPaymentForeignText(
+      recorded?.destinationForeignAmount != null ? String(recorded.destinationForeignAmount) : '',
+    );
   }
   function handleDebtTargetChange(value: string) {
-    setDestination(valueToRef(value));
-    if (!isEdit) clearDebtCurrency();
+    const target = valueToRef(value);
+    setDestination(target);
+    resetDebtCurrency(target);
   }
 
   // Cambiar de tipo en un movimiento NUEVO prellena lo recordado de ese tipo (p.ej. la cuenta a la
@@ -329,8 +339,9 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
     // Re-tocar el tipo activo no debe pisar el medio que el dueño ya cambió a mano.
     if (next === type) return;
     setType(next);
+    // Al editar, el destino se conserva: la deuda vuelve a lo que el abono tenía anotado.
+    resetDebtCurrency(isEdit ? destination : null);
     if (isEdit) return;
-    clearDebtCurrency();
     const remembered = refsByType[next];
     if (remembered) setSource(remembered.source);
     setDestination(remembered?.destination ?? null);

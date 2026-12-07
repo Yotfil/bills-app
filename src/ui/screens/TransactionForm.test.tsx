@@ -759,6 +759,8 @@ describe('TransactionForm', () => {
       expect(screen.queryByText('Abonas a la deuda (USD)')).toBeNull();
     });
 
+    // Red de seguridad (pasaba también antes de limpiar la elección): los dólares solo viajan en un
+    // abono a una tarjeta que ofrece esa moneda.
     it('pasarlo a gasto no lleva los dólares del abono', async () => {
       startPayment('card:tc-usd');
       fireEvent.change(debtSelect(), { target: { value: 'USD' } });
@@ -824,6 +826,60 @@ describe('TransactionForm', () => {
         expect(queueTransactionEdit).not.toHaveBeenCalled();
       });
 
+      // Al editar, lo que se restaura al volver a la tarjeta o al tipo es lo que el abono YA tenía
+      // anotado, no lo que se eligió de paso en esta edición.
+      const pesoPayment = {
+        ...usdPayment,
+        id: 'txn-abono-cop',
+        destination: { kind: 'card', id: 'tc-usd' },
+        destinationForeignCurrency: null,
+        destinationForeignAmount: null,
+      } as unknown as Transaction;
+      const pickUsd = () => {
+        fireEvent.change(debtSelect(), { target: { value: 'USD' } });
+        fireEvent.change(screen.getAllByPlaceholderText('0')[1]!, { target: { value: '50' } });
+      };
+      const destSelect = () => screen.getAllByRole('combobox')[1]!;
+
+      it('un abono en pesos: elegir dólares, ir a otra tarjeta y volver lo deja en pesos', async () => {
+        render(<TransactionForm existing={pesoPayment} onDone={vi.fn()} />);
+        pickUsd();
+        fireEvent.change(destSelect(), { target: { value: 'card:tc-1' } });
+        fireEvent.change(destSelect(), { target: { value: 'card:tc-usd' } });
+
+        expect(debtSelect()).toHaveValue('');
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+        await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+        expect(editedDraft().destinationForeignCurrency).toBeUndefined();
+        expect(editedDraft().destinationForeignAmount).toBeUndefined();
+      });
+
+      it('un abono en pesos: elegir dólares, cambiar de tipo y volver lo deja en pesos', () => {
+        render(<TransactionForm existing={pesoPayment} onDone={vi.fn()} />);
+        pickUsd();
+        fireEvent.click(screen.getByRole('button', { name: 'Gasto' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Abono' }));
+
+        expect(debtSelect()).toHaveValue('');
+      });
+
+      it('un abono en dólares: ir a otra tarjeta y volver recupera los dólares anotados', async () => {
+        const onUsdCard = { ...usdPayment, destination: { kind: 'card', id: 'tc-usd' } };
+        render(<TransactionForm existing={onUsdCard as Transaction} onDone={vi.fn()} />);
+        fireEvent.change(screen.getAllByPlaceholderText('0')[1]!, { target: { value: '999' } });
+        fireEvent.change(destSelect(), { target: { value: 'card:tc-1' } });
+        fireEvent.change(destSelect(), { target: { value: 'card:tc-usd' } });
+
+        expect(debtSelect()).toHaveValue('USD');
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+        await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+        expect(editedDraft()).toMatchObject({
+          destinationForeignCurrency: 'USD',
+          destinationForeignAmount: 120.5,
+        });
+      });
+
+      // Red de seguridad (estos dos pasaban también antes de limpiar la elección).
       it('cambiarlo a una tarjeta sin deuda en dólares suelta los dólares', async () => {
         const onUsdCard = { ...usdPayment, destination: { kind: 'card', id: 'tc-usd' } };
         render(<TransactionForm existing={onUsdCard as Transaction} onDone={vi.fn()} />);
