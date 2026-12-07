@@ -3,15 +3,21 @@
 // - D3: el abono a la deuda en dólares de una tarjeta baja su pool en dólares (no la deuda en pesos) y
 //   editarlo o borrarlo lo revierte; las reglas aceptan el abono en dólares solo hacia una tarjeta.
 //
+// - "Ya lo anoté" y "Deshacer" sobre un abono en dólares: un abono a la deuda en dólares de la tarjeta
+//   cuenta como pago del fijo de abono a esa tarjeta (decisión del dueño, 2026-12-07); enlazar y
+//   desenlazar hacen `update` del movimiento y pasan por la regla ampliada.
+//
 // Cómo correr: `npm run test:int` con el emulador ya arriba (`npm run emulators`). Sin emulador, se salta.
 import 'fake-indexeddb/auto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, getDocFromServer, setDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { accountsCol, cardsCol } from '../collections';
+import { accountsCol, cardsCol, fixedMonthlyCol, transactionsCol } from '../collections';
 import { createAccount } from '../accountRepository';
 import { createCard } from '../cardRepository';
+import { create, getById } from '../crud';
+import { linkFixedToTransaction, revertFixedPayment } from '../fixedMonthlyRepository';
 import { createTransaction, deleteTransaction, editTransaction } from '../transactionService';
 import { nowTimestamp } from '../../lib/date';
 import type { TransactionDraft } from '../../domain/types';
@@ -132,6 +138,86 @@ describe.skipIf(!ENABLED)('abono a la deuda en dólares (integración con emulad
       expect(await serverCard(cardId)).toMatchObject({
         cachedDebt: 300_000,
         foreignDebts: { USD: 200 },
+      });
+    });
+
+    // Decisión del dueño (2026-12-07): pagar la tarjeta cumple el fijo, sea la deuda que sea. El fijo
+    // queda pagado con los pesos que salieron; la que baja es la deuda en dólares, no la de pesos.
+    it('"Ya lo anoté" acepta un abono en dólares como pago del fijo de abono a esa tarjeta', async () => {
+      const accId = await createAccount(uid, {
+        name: 'Nequi',
+        type: 'savings',
+        initialBalance: 1_000_000,
+      });
+      const cardId = await createCard(uid, {
+        name: 'Davivienda fijo',
+        creditLimit: 5_000_000,
+        initialDebt: 300_000,
+      });
+      const card = { kind: 'card', id: cardId } as const;
+      await createTransaction(
+        uid,
+        draft({ amount: 800_000, source: card, foreignCurrency: 'USD', foreignAmount: 200 }),
+      );
+      const paymentId = await createTransaction(
+        uid,
+        draft({
+          type: 'debt_payment',
+          categoryId: null,
+          amount: 350_000,
+          source: { kind: 'account', id: accId },
+          destination: card,
+          destinationForeignCurrency: 'USD',
+          destinationForeignAmount: 87.5,
+        }),
+      );
+      const fixedId = await create(fixedMonthlyCol(uid), {
+        month: nowTimestamp().toDate().toISOString().slice(0, 7),
+        templateId: 'tpl-tc',
+        name: 'Pago fijo TC Davivienda',
+        budgetedAmount: 350_000,
+        categoryId: '',
+        payKind: 'debt_payment',
+        debtTargetId: cardId,
+        consumesBudget: false,
+        paymentMethod: { kind: 'account', id: accId },
+        status: 'pending',
+        paidAmount: null,
+        transactionId: null,
+        allocatedAt: null,
+        paidAt: null,
+      });
+      const fixed = (await getById(fixedMonthlyCol(uid), fixedId))!;
+      const payment = (await getById(transactionsCol(uid), paymentId))!;
+
+      await linkFixedToTransaction(uid, fixed, payment);
+
+      const linked = await getById(fixedMonthlyCol(uid), fixedId);
+      expect(linked).toMatchObject({ status: 'paid', paidAmount: 350_000, paidByLink: true });
+      // El movimiento conserva sus dólares y los saldos no se mueven al enlazar.
+      expect(await getById(transactionsCol(uid), paymentId)).toMatchObject({
+        fixedMonthlyId: fixedId,
+        destinationForeignCurrency: 'USD',
+        destinationForeignAmount: 87.5,
+      });
+      expect((await serverAccount(accId)).cachedBalance).toBe(650_000);
+      expect(await serverCard(cardId)).toMatchObject({
+        cachedDebt: 300_000,
+        foreignDebts: { USD: 112.5 },
+      });
+
+      // "Deshacer": el fijo vuelve a pendiente y el abono del dueño se conserva tal cual.
+      await revertFixedPayment(uid, linked!);
+
+      expect((await getById(fixedMonthlyCol(uid), fixedId))?.status).toBe('pending');
+      expect(await getById(transactionsCol(uid), paymentId)).toMatchObject({
+        fixedMonthlyId: null,
+        destinationForeignCurrency: 'USD',
+        destinationForeignAmount: 87.5,
+      });
+      expect(await serverCard(cardId)).toMatchObject({
+        cachedDebt: 300_000,
+        foreignDebts: { USD: 112.5 },
       });
     });
 
