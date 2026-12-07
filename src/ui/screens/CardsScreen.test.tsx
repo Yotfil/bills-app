@@ -117,6 +117,20 @@ describe('CardsScreen — cuota ligada', () => {
     expect(data.revertFixedPayment).toHaveBeenCalledTimes(1);
   });
 
+  // Etapa 2, PR 5: una cuota enlazada con "Ya lo anoté" conserva el abono del dueño al deshacer (la
+  // deuda no vuelve a subir). Se confirma, para no volver a pagarla creyendo que la plata volvió.
+  it('deshacer una cuota enlazada pide confirmación y, si se cancela, no hace nada', () => {
+    monthly = [{ ...cuota('paid'), paidByLink: true }];
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderScreen();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Deshacer pago de la cuota' }));
+
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/se conserva/));
+    expect(data.revertFixedPayment).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
   it('si deshacer falla, el error se muestra en esa tarjeta', async () => {
     monthly = [cuota('paid')];
     data.revertFixedPayment.mockRejectedValue(new Error('sin red'));

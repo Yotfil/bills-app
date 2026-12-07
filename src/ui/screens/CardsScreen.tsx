@@ -14,7 +14,12 @@ import { formatCop, formatForeignAmount } from '../../lib/currency';
 import { cardAvailableCredit } from '../../domain/derived';
 import { cardForeignDebtEntries } from '../../domain/foreignBalance';
 import { entityHasMovements } from '../../domain/entityUsage';
-import { cuotaMonthlyFor, hasLinkedCuota, isCuotaPaid } from '../../domain/debtCuota';
+import {
+  cuotaMonthlyFor,
+  hasLinkedCuota,
+  isCuotaPaid,
+  LINKED_CUOTA_UNDO_CONFIRM,
+} from '../../domain/debtCuota';
 import { archiveCard, deleteCard, subscribeCards } from '../../data/cardRepository';
 import { subscribeTransactions } from '../../data/transactionRepository';
 import { subscribeFixedTemplates } from '../../data/fixedTemplateRepository';
@@ -54,7 +59,9 @@ export function CardsScreen() {
 
   function handleUndoCuota(card: CreditCard) {
     const cuota = cuotaMonthlyFor(card.id, monthlyFixeds);
-    if (uid && cuota) void cuotaAction.run(card.id, () => revertFixedPayment(uid, cuota));
+    if (!uid || !cuota) return;
+    if (cuota.paidByLink && !confirm(LINKED_CUOTA_UNDO_CONFIRM)) return;
+    void cuotaAction.run(card.id, () => revertFixedPayment(uid, cuota));
   }
 
   async function handleArchive(card: CreditCard) {
