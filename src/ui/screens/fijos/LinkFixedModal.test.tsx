@@ -65,6 +65,8 @@ describe('LinkFixedModal', () => {
 
   it('sin movimientos que enlazar, explica qué hacer', () => {
     renderModal([txn('ya-enlazado', { categoryId: 'cat-servicios', fixedMonthlyId: 'fx-agua' })]);
-    expect(screen.getByText(/No hay gastos de diciembre sin enlazar/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/No hay gastos sin enlazar de diciembre ni de los meses vecinos/),
+    ).toBeInTheDocument();
   });
 });
