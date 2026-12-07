@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { validateTransaction, validationErrorMessage } from '../validation';
+import type { TransactionDraft } from '../types';
 import { accountRef, cardRef, loanRef, makeTxn } from './fixtures';
 
 // CLAUDE.md §12.1 + §11 — Validación por tipo de transacción.
@@ -210,6 +211,66 @@ describe('Validación de transacciones (§11)', () => {
           }),
         ),
       ).toContain('debt_payment_requires_card_or_loan_destination');
+    });
+
+    // Etapa 2, PR 7 (D3): abonar a la deuda en dólares de una tarjeta. Los pesos que salen van en
+    // `amount`; lo abonado en la divisa (del extracto) va en la pata de DESTINO.
+    describe('a la deuda en divisa de una tarjeta (D3)', () => {
+      const usdCardPayment = (partial: Partial<TransactionDraft> = {}) =>
+        makeTxn({
+          type: 'debt_payment',
+          amount: 480_000,
+          source: accountRef('cop'),
+          destination: cardRef('tc'),
+          categoryId: null,
+          destinationForeignCurrency: 'USD',
+          destinationForeignAmount: 120.5,
+          ...partial,
+        });
+
+      it('acepta el abono en dólares a una tarjeta', () => {
+        expect(validateTransaction(usdCardPayment())).toEqual([]);
+      });
+
+      it('rechaza el abono en dólares a un crédito (los créditos son en pesos)', () => {
+        expect(validateTransaction(usdCardPayment({ destination: loanRef('l') }))).toContain(
+          'foreign_debt_payment_requires_card',
+        );
+      });
+
+      it('rechaza el monto en divisa <= 0 y el monto sin su moneda', () => {
+        expect(validateTransaction(usdCardPayment({ destinationForeignAmount: 0 }))).toContain(
+          'destination_foreign_amount_must_be_positive',
+        );
+        expect(
+          validateTransaction(usdCardPayment({ destinationForeignCurrency: null })),
+        ).toContain('destination_foreign_requires_currency');
+      });
+
+      it('sigue prohibiendo la divisa en la pata de origen (sale de una cuenta en pesos)', () => {
+        expect(
+          validateTransaction(usdCardPayment({ foreignCurrency: 'USD', foreignAmount: 120.5 })),
+        ).toContain('foreign_forbidden_on_debt_payment');
+      });
+
+      it('rechaza el COP de destino (es solo de transferencias)', () => {
+        expect(validateTransaction(usdCardPayment({ destinationAmount: 480_000 }))).toContain(
+          'destination_amount_only_on_transfer',
+        );
+      });
+    });
+
+    it('rechaza un gasto con monto en divisa de destino', () => {
+      expect(
+        validateTransaction(
+          makeTxn({
+            type: 'expense',
+            source: accountRef('a'),
+            destinationForeignCurrency: 'USD',
+            destinationForeignAmount: 10,
+          }),
+        ),
+      ).toContain('foreign_requires_account_side');
     });
   });
 
@@ -434,5 +495,8 @@ describe('validationErrorMessage', () => {
     expect(validationErrorMessage('expense_requires_account_or_card_source')).toMatch(/medio de pago/i);
     expect(validationErrorMessage('transfer_requires_distinct_account_destination')).toMatch(/destino/i);
     expect(validationErrorMessage('budget_boost_invalid')).toMatch(/revisa/i);
+  });
+  it('explica que solo las tarjetas tienen deuda en divisa (D3)', () => {
+    expect(validationErrorMessage('foreign_debt_payment_requires_card')).toMatch(/tarjeta/i);
   });
 });
