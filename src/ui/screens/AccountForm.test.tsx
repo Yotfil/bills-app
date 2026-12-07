@@ -43,7 +43,7 @@ describe('AccountForm — moneda extranjera', () => {
   it('al elegir divisa, el saldo COP se deshabilita y se autollena con la conversión', () => {
     renderForm();
     fireEvent.change(screen.getByLabelText('Moneda de la cuenta'), { target: { value: 'USD' } });
-    fireEvent.change(screen.getByPlaceholderText('p.ej. 12.782,50'), {
+    fireEvent.change(screen.getByPlaceholderText('p.ej. 12782,50'), {
       target: { value: '100' },
     });
     const cop = screen.getByPlaceholderText('Saldo inicial (COP)') as HTMLInputElement;
@@ -57,7 +57,7 @@ describe('AccountForm — moneda extranjera', () => {
       target: { value: 'Global66' },
     });
     fireEvent.change(screen.getByLabelText('Moneda de la cuenta'), { target: { value: 'USD' } });
-    fireEvent.change(screen.getByPlaceholderText('p.ej. 12.782,50'), {
+    fireEvent.change(screen.getByPlaceholderText('p.ej. 12782,50'), {
       target: { value: '100,5' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }));
@@ -111,7 +111,7 @@ describe('AccountForm — moneda extranjera', () => {
 
     // No hay selector de moneda ni input de monto en divisa; se muestra como dato fijo.
     expect(screen.queryByLabelText('Moneda de la cuenta')).not.toBeInTheDocument();
-    expect(screen.queryByPlaceholderText('p.ej. 12.782,50')).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('p.ej. 12782,50')).not.toBeInTheDocument();
     expect(screen.getByText(/12\.782 USD/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
