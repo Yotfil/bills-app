@@ -10,11 +10,8 @@ import { BackButton } from '../../components/BackButton';
 import { ConfirmDeleteModal } from '../../components/ConfirmDeleteModal';
 import { ReconcileModal } from '../ReconcileModal';
 import { entityHasMovements } from '../../../domain/entityUsage';
-import {
-  cuotaMonthlyFor,
-  hasLinkedCuota,
-  LINKED_CUOTA_UNDO_CONFIRM,
-} from '../../../domain/debtCuota';
+import { cuotaMonthlyFor, hasLinkedCuota, isCuotaNotApplicable } from '../../../domain/debtCuota';
+import { LINKED_CUOTA_UNDO_CONFIRM, NOT_APPLICABLE_CUOTA_PAY_CONFIRM } from '../cuotaConfirmations';
 import { archiveLoan, deleteLoan, subscribeLoans } from '../../../data/loanRepository';
 import { subscribeAccounts } from '../../../data/accountRepository';
 import { subscribeTransactions } from '../../../data/transactionRepository';
@@ -72,6 +69,8 @@ export function LoansScreen() {
       return;
     }
     if (!uid) return;
+    const notApplicable = isCuotaNotApplicable(loan.id, monthlyFixeds);
+    if (notApplicable && !confirm(NOT_APPLICABLE_CUOTA_PAY_CONFIRM)) return;
     void cuotaAction.run(loan.id, () => payLinkedCuota(uid, { kind: 'loan', id: loan.id }, month));
   }
 
@@ -147,6 +146,7 @@ export function LoansScreen() {
               loan={loan}
               linked={linked}
               cuotaPaid={cuota?.status === 'paid'}
+              cuotaNotApplicable={isCuotaNotApplicable(loan.id, monthlyFixeds)}
               cuotaBusy={cuotaAction.isBusy(loan.id)}
               cuotaError={cuotaAction.errorFor(loan.id)}
               monthLabel={monthLabel}

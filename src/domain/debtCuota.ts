@@ -36,10 +36,13 @@ export function isCuotaPaid(targetId: string, monthlies: FixedObligationMonthly[
 }
 
 /**
- * Confirmación al deshacer el pago de una cuota enlazada con "Ya lo anoté" (D2, Etapa 2, PR 5): el abono
- * lo anotó el dueño y se conserva, así que la deuda NO vuelve a subir. Sin avisarlo, la cuota quedaría
- * "Pendiente" y pagarla otra vez abonaría dos veces.
+ * `true` si la cuota del mes está marcada "Este mes no aplica" (D12) y sigue sin pagar. La deuda la
+ * muestra así en vez de "Pendiente", y pagarla pide confirmación.
  */
-export const LINKED_CUOTA_UNDO_CONFIRM =
-  '¿Deshacer? La cuota vuelve a pendiente y el abono que anotaste se conserva: la deuda no cambia. ' +
-  'Si la vuelves a pagar, se abonaría otra vez.';
+export function isCuotaNotApplicable(
+  targetId: string,
+  monthlies: FixedObligationMonthly[],
+): boolean {
+  const cuota = cuotaMonthlyFor(targetId, monthlies);
+  return !!cuota?.notApplicable && cuota.status !== 'paid';
+}

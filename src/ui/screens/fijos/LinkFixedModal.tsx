@@ -47,44 +47,44 @@ export function LinkFixedModal({
 
       {candidates.length === 0 ? (
         <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-500">
-          No hay {kind} de {monthName(fixed.month)} sin enlazar. Anótalo primero, o usa Pagar.
+          No hay {kind} sin enlazar de {monthName(fixed.month)} ni de los meses vecinos. Anótalo
+          primero, o usa Pagar.
         </p>
       ) : (
-        <ul
+        <div
           role="radiogroup"
           aria-label="Movimiento con el que pagaste este fijo"
           className="flex max-h-72 flex-col gap-2 overflow-y-auto"
         >
           {candidates.map((t) => (
-            <li key={t.id}>
-              <label
-                className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${
-                  chosenId === t.id ? 'border-slate-800 bg-slate-50' : 'border-slate-200'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="movimiento"
-                  checked={chosenId === t.id}
-                  onChange={() => setChosenId(t.id)}
-                  className="h-4 w-4 shrink-0 accent-slate-800"
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-slate-800">
-                    {t.concept}
-                  </span>
-                  <span className="block text-xs text-slate-400">
-                    {formatDayLabel(t.date)}
-                    {t.source ? ` · ${methodLabel(t.source)}` : ''}
-                  </span>
+            <label
+              key={t.id}
+              className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${
+                chosenId === t.id ? 'border-slate-800 bg-slate-50' : 'border-slate-200'
+              }`}
+            >
+              <input
+                type="radio"
+                name="movimiento"
+                checked={chosenId === t.id}
+                onChange={() => setChosenId(t.id)}
+                className="h-4 w-4 shrink-0 accent-slate-800"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium text-slate-800">
+                  {t.concept}
                 </span>
-                <span className="shrink-0 text-sm font-semibold text-slate-700">
-                  {formatCop(t.amount)}
+                <span className="block text-xs text-slate-400">
+                  {formatDayLabel(t.date)}
+                  {t.source ? ` · ${methodLabel(t.source)}` : ''}
                 </span>
-              </label>
-            </li>
+              </span>
+              <span className="shrink-0 text-sm font-semibold text-slate-700">
+                {formatCop(t.amount)}
+              </span>
+            </label>
           ))}
-        </ul>
+        </div>
       )}
 
       {error && (
