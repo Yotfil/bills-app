@@ -50,6 +50,7 @@ describe('initialQuickEntry', () => {
       concept: '',
       categoryId: null,
       categoryTouched: false,
+      categoryFromConcept: false,
       source: nequi,
       destination: null,
       antojoChoice: null,
@@ -121,6 +122,53 @@ describe('quickEntryReducer', () => {
       { kind: 'concept', concept: 'Café', remembered: { ...cafeFill, categoryId: null } },
     );
     expect(state.categoryId).toBe('cat-otros');
+  });
+
+  it('pasar por un concepto conocido camino a otro no deja pegada su categoría', () => {
+    // "Gas" (Servicios) es conocido; "Gasolina" no: al seguir escribiendo, la categoría se quita.
+    const gasFill: QuickEntryFill = { ...cafeFill, concept: 'Gas', categoryId: 'cat-servicios' };
+    const state = run(
+      { ...base, amount: '80000' },
+      { kind: 'concept', concept: 'Gas', remembered: gasFill },
+      { kind: 'concept', concept: 'Gaso', remembered: null },
+      { kind: 'concept', concept: 'Gasolina', remembered: null },
+    );
+    expect(state.categoryId).toBeNull();
+    expect(quickEntryBlocker(state)).toBe('category');
+  });
+
+  it('pasar de un concepto conocido a otro conocido cambia a la categoría del nuevo', () => {
+    const gasFill: QuickEntryFill = { ...cafeFill, concept: 'Gas', categoryId: 'cat-servicios' };
+    const gasolinaFill: QuickEntryFill = {
+      ...gasFill,
+      concept: 'Gasolina',
+      categoryId: 'cat-transporte',
+    };
+    const state = run(
+      base,
+      { kind: 'concept', concept: 'Gas', remembered: gasFill },
+      { kind: 'concept', concept: 'Gasolina', remembered: gasolinaFill },
+    );
+    expect(state.categoryId).toBe('cat-transporte');
+  });
+
+  it('la categoría elegida a mano se conserva aunque el concepto deje de ser conocido', () => {
+    const state = run(
+      base,
+      { kind: 'concept', concept: 'Café', remembered: cafeFill },
+      { kind: 'category', categoryId: 'cat-otros' },
+      { kind: 'concept', concept: 'Cafetera', remembered: null },
+    );
+    expect(state.categoryId).toBe('cat-otros');
+  });
+
+  it('retocar el concepto de un frecuente elegido de la lista conserva su categoría', () => {
+    const state = run(
+      base,
+      { kind: 'pick', fill: cafeFill },
+      { kind: 'concept', concept: 'Café con Ana', remembered: null },
+    );
+    expect(state.categoryId).toBe('cat-comidas');
   });
 
   it('tocar un frecuente llena todo pero no guarda: el monto queda para corregir', () => {
@@ -208,6 +256,7 @@ describe('quickEntryReducer', () => {
       concept: '',
       categoryId: null,
       categoryTouched: false,
+      categoryFromConcept: false,
       source: ahorros,
       destination: nequi,
       antojoChoice: null,
