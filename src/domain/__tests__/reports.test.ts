@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { budgetStatus, spendByCategory, totalHormiga, totalSpend } from '../reports';
+import { budgetStatus, spendByCategory, totalHormiga, totalIncome, totalSpend } from '../reports';
 import { accountRef, cardRef, loanRef, makeTxn } from './fixtures';
 import { HORMIGA_TAG } from '../types';
 
@@ -90,5 +90,34 @@ describe('Presupuestos por categoría (§5.9)', () => {
   it('marca exceeded cuando se supera el tope', () => {
     const txns = [makeTxn({ type: 'expense', amount: 450_000, categoryId: 'ocio' })];
     expect(budgetStatus(txns, 'ocio', 400_000).exceeded).toBe(true);
+  });
+});
+
+// Etapa 2, PR 8 (D14): el total de "Ingresos" es la plata que ENTRÓ a una cuenta. Una devolución o
+// un cashback que llega a la tarjeta solo baja su deuda.
+describe('totalIncome', () => {
+  const income = (amount: number, destination: ReturnType<typeof accountRef>) =>
+    makeTxn({ type: 'income', amount, source: null, destination, categoryId: null });
+
+  it('suma los ingresos que llegan a una cuenta', () => {
+    expect(totalIncome([income(500_000, accountRef('a')), income(20_000, accountRef('b'))])).toBe(
+      520_000,
+    );
+  });
+
+  it('deja fuera la devolución a una tarjeta y lo que no es ingreso', () => {
+    const txns = [
+      income(500_000, accountRef('a')),
+      income(35_000, cardRef('tc')),
+      makeTxn({ type: 'expense', amount: 10_000, categoryId: 'comidas' }),
+      makeTxn({
+        type: 'transfer',
+        amount: 70_000,
+        source: accountRef('a'),
+        destination: accountRef('b'),
+        categoryId: null,
+      }),
+    ];
+    expect(totalIncome(txns)).toBe(500_000);
   });
 });

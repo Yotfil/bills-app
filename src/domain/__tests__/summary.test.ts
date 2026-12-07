@@ -47,6 +47,32 @@ describe('monthlySummary', () => {
     expect(summary.flow).toBe(0);
   });
 
+  // Etapa 2, PR 8 (D14): una devolución o un cashback que llega a la tarjeta baja su deuda, pero no es
+  // plata que entró: no cuenta en "Ingresos" ni en el flujo.
+  it('una devolución a la tarjeta no cuenta como ingreso del mes', () => {
+    const txns = [
+      makeTxn({
+        type: 'income',
+        amount: 3_000_000,
+        source: null,
+        destination: accountRef('a'),
+        categoryId: null,
+      }),
+      makeTxn({
+        type: 'income',
+        amount: 80_000,
+        source: null,
+        destination: cardRef('c'),
+        categoryId: null,
+      }),
+      makeTxn({ type: 'expense', amount: 200_000, categoryId: 'comidas' }),
+    ];
+    const summary = monthlySummary(txns);
+    expect(summary.income).toBe(3_000_000);
+    expect(summary.expense).toBe(200_000); // tampoco resta del gasto (se evalúa en la Etapa 3)
+    expect(summary.flow).toBe(2_800_000);
+  });
+
   it('flujo negativo cuando se gasta más de lo que entra', () => {
     const txns = [
       makeTxn({
