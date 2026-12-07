@@ -46,4 +46,22 @@ describe('MonthlyRolloverWatcher', () => {
 
     await vi.waitFor(() => expect(repo.generateFixedMonthly).toHaveBeenCalledTimes(2));
   });
+
+  it('si la señal volvió mientras generaba y luego falló, reintenta enseguida', async () => {
+    let failFirst!: (error: Error) => void;
+    repo.generateFixedMonthly
+      .mockReturnValueOnce(new Promise((_resolve, reject) => (failFirst = reject)))
+      .mockResolvedValue(1);
+    render(<MonthlyRolloverWatcher />);
+    await vi.waitFor(() => expect(repo.generateFixedMonthly).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await act(async () => {
+      failFirst(new Error('offline'));
+    });
+
+    await vi.waitFor(() => expect(repo.generateFixedMonthly).toHaveBeenCalledTimes(2));
+  });
 });

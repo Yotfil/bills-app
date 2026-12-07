@@ -70,4 +70,47 @@ describe('AutoPayWatcher', () => {
 
     await vi.waitFor(() => expect(service.autoPayDueFixeds).toHaveBeenCalledTimes(2));
   });
+
+  it('no reintenta lo que falló hasta que vuelve la señal (aunque cambien los datos)', async () => {
+    service.autoPayDueFixeds.mockResolvedValue({ paid: 0, failedIds: ['luz'], skipped: [] });
+    const { rerender } = render(<AutoPayWatcher />);
+    await vi.waitFor(() => expect(service.autoPayDueFixeds).toHaveBeenCalledTimes(1));
+
+    rerender(<AutoPayWatcher />);
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(service.autoPayDueFixeds).toHaveBeenCalledTimes(1);
+  });
+
+  it('si la señal volvió mientras corría el intento que falló, reintenta enseguida', async () => {
+    let finishFirst!: (value: unknown) => void;
+    service.autoPayDueFixeds
+      .mockReturnValueOnce(new Promise((resolve) => (finishFirst = resolve)))
+      .mockResolvedValue({ paid: 1, failedIds: [], skipped: [] });
+    render(<AutoPayWatcher />);
+    await vi.waitFor(() => expect(service.autoPayDueFixeds).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      window.dispatchEvent(new Event('online')); // vuelve la señal con el intento aún corriendo
+    });
+    await act(async () => {
+      finishFirst({ paid: 0, failedIds: ['luz'], skipped: [] });
+    });
+
+    await vi.waitFor(() => expect(service.autoPayDueFixeds).toHaveBeenCalledTimes(2));
+  });
+
+  it('el aviso de los saltados no pisa un aviso que ya está en pantalla (p.ej. con Deshacer)', async () => {
+    useToastStore.getState().show('Gasto anotado', { undo: () => {} });
+    service.autoPayDueFixeds.mockResolvedValue({
+      paid: 0,
+      failedIds: [],
+      skipped: [{ fixedId: 'luz', name: 'Luz', reason: 'zero_amount' }],
+    });
+    render(<AutoPayWatcher />);
+    await vi.waitFor(() => expect(service.autoPayDueFixeds).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(useToastStore.getState().toast?.text).toBe('Gasto anotado');
+  });
 });

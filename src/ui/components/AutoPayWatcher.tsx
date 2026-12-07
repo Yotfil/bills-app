@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useUserCollection } from '../hooks/useUserCollection';
 import { useFixedMonthly } from '../hooks/useFixedMonthly';
-import { useReconnectCount } from '../hooks/useReconnectCount';
+import { useNetworkRetry } from '../hooks/useNetworkRetry';
 import { useSessionStore } from '../../store/sessionStore';
 import { useToastStore } from '../../store/toastStore';
 import { subscribeAccounts } from '../../data/accountRepository';
@@ -31,13 +31,14 @@ export function AutoPayWatcher() {
   // Los que fallaron al escribir (p.ej. sin señal) se reintentan SOLO al volver la conexión: si se
   // reintentaran con cada cambio de datos, un fallo que se repite dispararía en bucle.
   const failed = useRef<Set<string>>(new Set());
-  const reconnects = useReconnectCount();
+  const { retryKey, startAttempt } = useNetworkRetry();
 
-  // Va antes del efecto principal: al volver la señal, primero suelta los fallidos y luego reintenta.
+  // Va antes del efecto principal (React corre los efectos en orden): cuando toca reintentar, primero
+  // suelta los fallidos y luego el efecto principal los vuelve a intentar.
   useEffect(() => {
     failed.current.forEach((id) => attempted.current.delete(id));
     failed.current.clear();
-  }, [reconnects]);
+  }, [retryKey]);
 
   useEffect(() => {
     if (!uid || loading || accountsLoading || cardsLoading || loansLoading) return;
@@ -50,7 +51,11 @@ export function AutoPayWatcher() {
     );
     if (due.length === 0) return;
     due.forEach((f) => attempted.current.add(f.id));
-    const markFailed = (ids: string[]) => ids.forEach((id) => failed.current.add(id));
+    const onFailure = startAttempt();
+    const markFailed = (ids: string[]) => {
+      ids.forEach((id) => failed.current.add(id));
+      onFailure(); // si la señal volvió mientras corría este intento, reintenta ya
+    };
     // Registro de uso: solo conteos (deja rastro de cada auto-pago, de los que fallaron y de los que se
     // saltaron). El aviso en pantalla sí nombra los fijos saltados, para pagarlos a mano (D9).
     void autoPayDueFixeds(uid, due, todayDay, { accounts, cards, loans }, daysInMonth)
@@ -62,7 +67,9 @@ export function AutoPayWatcher() {
         }
         if (skipped.length > 0) {
           track('auto_pay_skipped', { count: skipped.length });
-          showToast(autoPaySkipMessage(skipped));
+          // No pisa un aviso que ya está en pantalla (p.ej. el "Deshacer" de lo recién anotado): el
+          // fijo sigue pendiente y el aviso vuelve a salir en la próxima apertura.
+          if (!useToastStore.getState().toast) showToast(autoPaySkipMessage(skipped));
         }
       })
       .catch(() => {
@@ -79,7 +86,8 @@ export function AutoPayWatcher() {
     accounts,
     cards,
     loans,
-    reconnects,
+    retryKey,
+    startAttempt,
     showToast,
   ]);
 

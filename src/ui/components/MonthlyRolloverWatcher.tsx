@@ -4,7 +4,7 @@ import { useFixedMonthly } from '../hooks/useFixedMonthly';
 import { useSessionStore } from '../../store/sessionStore';
 import { subscribeFixedTemplates } from '../../data/fixedTemplateRepository';
 import { generateFixedMonthly } from '../../data/fixedMonthlyRepository';
-import { useReconnectCount } from '../hooks/useReconnectCount';
+import { useNetworkRetry } from '../hooks/useNetworkRetry';
 import { currentMonthKey } from '../../lib/date';
 import type { FixedObligationTemplate } from '../../domain/types';
 
@@ -21,7 +21,7 @@ export function MonthlyRolloverWatcher() {
     useUserCollection<FixedObligationTemplate>(subscribeFixedTemplates);
   // Evita disparar el rollover dos veces (la suscripción tarda en reflejar lo recién creado).
   const attempted = useRef<Set<string>>(new Set());
-  const reconnects = useReconnectCount();
+  const { retryKey, startAttempt } = useNetworkRetry();
 
   useEffect(() => {
     if (!uid || loading) return;
@@ -33,9 +33,13 @@ export function MonthlyRolloverWatcher() {
     // El tope de los respaldados vive en su `Budget` (§5.9), independiente de la plantilla: generar el
     // mes basta; no hay que alinear nada (un mes sin override usa la base del presupuesto).
     // Generar necesita conexión (Etapa 2, PR 3): si falla, se suelta el intento y se repite cuando
-    // vuelve la señal (`reconnects`). La generación no duplica fijos aunque se repita.
-    generateFixedMonthly(uid, month).catch(() => attempted.current.delete(month));
-  }, [uid, loading, fijos, templates, month, reconnects]);
+    // vuelve la señal (`retryKey`). La generación no duplica fijos aunque se repita.
+    const onFailure = startAttempt();
+    generateFixedMonthly(uid, month).catch(() => {
+      attempted.current.delete(month);
+      onFailure();
+    });
+  }, [uid, loading, fijos, templates, month, retryKey, startAttempt]);
 
   return null;
 }
