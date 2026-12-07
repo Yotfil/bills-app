@@ -55,8 +55,39 @@ export function movementCurrencyOn(txn: CurrencyTxn, side: AccountSide): string 
   return txn.foreignCurrency || null;
 }
 
-function isSameAccount(ref: EntityRef | null | undefined, accountId: string): boolean {
-  return ref?.kind === 'account' && ref.id === accountId;
+/**
+ * Al editar: ¿este lado sigue siendo el que se anotó? Lo es si el movimiento conserva su TIPO y, en
+ * ese lado, la misma cuenta. El tipo cuenta: pasar un gasto viejo en pesos a abono o a transferencia
+ * sobre la misma cuenta en dólares movería plata a otro lado sin que baje el saldo en dólares.
+ */
+function keepsRecordedSide(
+  previous: CurrencyTxn | null,
+  type: CurrencyTxn['type'],
+  side: AccountSide,
+  accountId: string,
+): previous is CurrencyTxn {
+  if (previous === null || previous.type !== type) return false;
+  const before = previous[side];
+  return before?.kind === 'account' && before.id === accountId;
+}
+
+/**
+ * Moneda con que un movimiento de tipo `type` usa lo elegido en un lado (null = pesos, o no es una
+ * cuenta). Es la que el formulario usa para pedir el monto, con el MISMO criterio que la regla de
+ * abajo: al editar (`previous`), el lado que sigue siendo el que se anotó conserva la moneda con que
+ * se anotó, para que un movimiento viejo en pesos sobre una cuenta en dólares se corrija en pesos.
+ * Al cambiar de cuenta o de tipo manda la moneda de la cuenta.
+ */
+export function accountSideCurrency(
+  type: CurrencyTxn['type'],
+  side: AccountSide,
+  ref: EntityRef | null,
+  accounts: CurrencyAccount[],
+  previous: CurrencyTxn | null = null,
+): string | null {
+  if (ref?.kind !== 'account') return null;
+  if (keepsRecordedSide(previous, type, side, ref.id)) return movementCurrencyOn(previous, side);
+  return accounts.find((a) => a.id === ref.id)?.foreignCurrency || null;
 }
 
 /**
@@ -64,9 +95,9 @@ function isSameAccount(ref: EntityRef | null | undefined, accountId: string): bo
  *
  * `previous` es el movimiento tal como estaba, al editar. Antes de esta regla se anotaron movimientos
  * en pesos sobre cuentas en dólares (abonos a crédito, fijos con medio en dólares): deben poder
- * corregirse o borrarse, así que un lado que conserva su cuenta Y su moneda no se revisa. La regla
- * aplica a las altas, a los cambios de cuenta y a los cambios de moneda (p.ej. pasar un gasto en
- * dólares a abono, que es en pesos, sobre la misma cuenta).
+ * corregirse o borrarse, así que un lado que conserva su tipo, su cuenta Y su moneda no se revisa. La
+ * regla aplica a las altas y a los cambios de cuenta, de tipo o de moneda (p.ej. pasar un gasto a
+ * abono, que es en pesos, sobre la misma cuenta en dólares).
  *
  * Una cuenta que no está en `accounts` no se juzga: quien llama espera a que carguen las cuentas.
  */
@@ -82,8 +113,7 @@ export function checkAccountCurrencies(
     if (ref?.kind !== 'account') continue;
     const movementCurrency = movementCurrencyOn(txn, side);
     const unchanged =
-      previous !== null &&
-      isSameAccount(previous[side], ref.id) &&
+      keepsRecordedSide(previous, txn.type, side, ref.id) &&
       movementCurrencyOn(previous, side) === movementCurrency;
     if (unchanged) continue;
     const account = accounts.find((a) => a.id === ref.id);

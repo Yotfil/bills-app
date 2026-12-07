@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   accountCurrencyErrorMessage,
+  accountSideCurrency,
   checkAccountCurrencies,
   isPesoAccount,
   movementCurrencyOn,
@@ -245,6 +246,34 @@ describe('checkAccountCurrencies — edición', () => {
     ]);
   });
 
+  // El lado "no cambió" solo si el movimiento sigue siendo del mismo tipo: pasar un gasto viejo a
+  // abono o a transferencia crearía plata en otro lado sin que baje el saldo en dólares.
+  const gastoViejoEnPesos = makeTxn({ source: accountRef('usd-1') });
+
+  it('cambiar el tipo de un movimiento viejo se revisa (gasto en pesos → abono)', () => {
+    const editado = makeTxn({
+      type: 'debt_payment',
+      source: accountRef('usd-1'),
+      destination: loanRef('carro'),
+      categoryId: null,
+    });
+    expect(checkAccountCurrencies(editado, accounts, gastoViejoEnPesos)).toEqual([
+      'peso_movement_on_foreign_account',
+    ]);
+  });
+
+  it('cambiar el tipo de un movimiento viejo se revisa (gasto en pesos → transferencia)', () => {
+    const editado = makeTxn({
+      type: 'transfer',
+      source: accountRef('usd-1'),
+      destination: accountRef('cop-1'),
+      categoryId: null,
+    });
+    expect(checkAccountCurrencies(editado, accounts, gastoViejoEnPesos)).toEqual([
+      'peso_movement_on_foreign_account',
+    ]);
+  });
+
   it('un gasto viejo en pesos sobre la cuenta en dólares puede pasar a dólares', () => {
     const anterior = makeTxn({ source: accountRef('usd-1') });
     const editado = makeTxn({
@@ -300,6 +329,48 @@ describe('movementCurrencyOn', () => {
     });
     expect(movementCurrencyOn(txn, 'source')).toBeNull();
     expect(movementCurrencyOn(txn, 'destination')).toBe('USD');
+  });
+});
+
+describe('accountSideCurrency', () => {
+  const viejo = makeTxn({ source: accountRef('usd-1') }); // gasto en pesos sobre la cuenta en dólares
+
+  it('un movimiento nuevo usa la moneda de la cuenta', () => {
+    expect(accountSideCurrency('expense', 'source', accountRef('usd-1'), accounts)).toBe('USD');
+    expect(accountSideCurrency('expense', 'source', accountRef('cop-1'), accounts)).toBeNull();
+  });
+
+  it('lo que no es una cuenta (o no hay nada elegido) no tiene moneda', () => {
+    expect(accountSideCurrency('expense', 'source', null, accounts)).toBeNull();
+    expect(
+      accountSideCurrency('expense', 'source', { kind: 'card', id: 'tc' }, accounts),
+    ).toBeNull();
+  });
+
+  it('al editar, el lado que conserva tipo y cuenta conserva la moneda con que se anotó', () => {
+    expect(
+      accountSideCurrency('expense', 'source', accountRef('usd-1'), accounts, viejo),
+    ).toBeNull();
+  });
+
+  it('al cambiar de cuenta manda la moneda de la cuenta nueva', () => {
+    expect(accountSideCurrency('expense', 'source', accountRef('eur-1'), accounts, viejo)).toBe(
+      'EUR',
+    );
+  });
+
+  it('al cambiar de tipo manda la moneda de la cuenta', () => {
+    expect(accountSideCurrency('transfer', 'source', accountRef('usd-1'), accounts, viejo)).toBe(
+      'USD',
+    );
+  });
+
+  it('una cuenta que no está en la lista conserva la moneda anotada o cuenta como pesos', () => {
+    const enDolares = makeTxn({ source: accountRef('otra'), foreignCurrency: 'USD' });
+    expect(accountSideCurrency('expense', 'source', accountRef('otra'), accounts, enDolares)).toBe(
+      'USD',
+    );
+    expect(accountSideCurrency('expense', 'source', accountRef('otra'), accounts)).toBeNull();
   });
 });
 

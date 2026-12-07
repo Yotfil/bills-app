@@ -23,8 +23,8 @@ import {
 import { validateTransaction, validationErrorMessage } from '../../domain/validation';
 import {
   accountCurrencyErrorMessage,
+  accountSideCurrency,
   checkAccountCurrencies,
-  movementCurrencyOn,
   type AccountSide,
 } from '../../domain/accountCurrency';
 import {
@@ -179,23 +179,14 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   };
   const { table } = useUsdRateTable();
 
-  // Moneda con que el movimiento usa la cuenta de cada lado (null = COP o no es cuenta):
-  // - La de una cuenta se lee de TODAS las cuentas, también las archivadas. Si se buscara solo entre
-  //   las activas, editar la nota de un movimiento en dólares de una cuenta archivada lo guardaría en
-  //   pesos y borraría su monto en dólares.
-  // - Al EDITAR, un lado que conserva su cuenta conserva la moneda con que se anotó (el mismo criterio
-  //   de la regla de moneda, que tampoco lo revisa): un movimiento viejo en pesos sobre una cuenta en
-  //   dólares se corrige o se borra tal como está, sin obligar a pasarlo a dólares. Al cambiar de
-  //   cuenta manda la moneda de la cuenta nueva.
+  // Moneda con que el movimiento usa la cuenta de cada lado (null = COP o no es cuenta). La decide el
+  // dominio con el mismo criterio de la regla de moneda: al EDITAR, un lado que conserva su tipo y su
+  // cuenta conserva la moneda con que se anotó (un movimiento viejo en pesos sobre una cuenta en
+  // dólares se corrige tal como está); al cambiar de cuenta o de tipo manda la moneda de la cuenta.
+  // Se pasan TODAS las cuentas, también las archivadas.
   const accountById = (id: string): Account | null => accounts.find((a) => a.id === id) ?? null;
-  function currencyOnSide(side: AccountSide, ref: EntityRef | null): string | null {
-    if (ref?.kind !== 'account') return null;
-    const before = existing?.[side];
-    if (existing && before?.kind === 'account' && before.id === ref.id) {
-      return movementCurrencyOn(existing, side);
-    }
-    return accountById(ref.id)?.foreignCurrency ?? null;
-  }
+  const currencyOnSide = (side: AccountSide, ref: EntityRef | null): string | null =>
+    accountSideCurrency(type, side, ref, accounts, existing ?? null);
   // La cuenta "del movimiento" fija la moneda del monto: el destino en un ingreso y el origen en un
   // gasto o una transferencia.
   const entryAccountCurrency =

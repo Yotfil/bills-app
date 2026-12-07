@@ -706,6 +706,25 @@ describe('TransactionForm', () => {
       expect(draft.foreignCurrency).toBeNull();
     });
 
+    // Cambiar el TIPO sí se revisa: el gasto viejo no puede volverse un abono (que es en pesos)
+    // desde la cuenta en dólares; la deuda bajaría sin que baje el saldo en dólares.
+    it('un gasto viejo en pesos sobre la cuenta en dólares no se puede pasar a abono', async () => {
+      render(<TransactionForm existing={oldPesoExpense} onDone={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Abono' }));
+      fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'card:tc-1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/elige una cuenta en pesos/);
+      expect(vi.mocked(queueTransactionEdit)).not.toHaveBeenCalled();
+    });
+
+    it('al pasarlo a transferencia, lo que sale de la cuenta en dólares se pide en dólares', () => {
+      render(<TransactionForm existing={oldPesoExpense} onDone={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Transferencia' }));
+      expect(screen.queryByText('Monto (COP)')).not.toBeInTheDocument();
+      expect(screen.getByText('Monto (USD)')).toBeInTheDocument();
+    });
+
     it('editar no deja guardar mientras cargan las cuentas', () => {
       accountsFeed.deliver = false;
       render(<TransactionForm existing={oldUsdIncome} onDone={vi.fn()} />);
