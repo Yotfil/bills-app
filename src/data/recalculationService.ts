@@ -13,7 +13,7 @@
 // sueltos, no consultas. Pero cada movimiento mueve las cachés de sus entidades en el MISMO commit, así
 // que si las cachés no cambiaron desde la vista previa, tampoco cambiaron sus movimientos.
 //
-// Necesita conexión: sin señal, la lectura del servidor falla y no se escribe nada.
+// Necesita conexión: sin señal avisa de una vez y no se escribe nada.
 import {
   doc,
   getDocsFromServer,
