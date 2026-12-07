@@ -46,6 +46,9 @@ export type { RecalculationPreview } from './RecalculationPreview';
 /** Cuánto esperar a que el servidor confirme lo pendiente antes de rendirse (sin señal no llega). */
 const PENDING_WRITES_TIMEOUT_MS = 20_000;
 
+const OFFLINE_MESSAGE =
+  'Recalcular necesita conexión para leer lo último del servidor. Revisa tu red e inténtalo de nuevo.';
+
 /** Cómo terminó una corrección: se escribió, o los saldos cambiaron desde la vista previa y no. */
 export type RecalculationOutcome = 'applied' | 'stale';
 
@@ -62,15 +65,12 @@ function requireDb(): Firestore {
  * vería un saldo que todavía no incluye lo último anotado. Sin señal nunca llega, así que tiene tope.
  */
 async function waitForServerSync(firestore: Firestore): Promise<void> {
+  // Sin red ni lo pendiente se confirma ni el servidor responde: avisar de una vez, sin esperar el tope.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false)
+    throw new Error(OFFLINE_MESSAGE);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () =>
-        reject(
-          new Error('Hay cambios sin enviar al servidor. Revisa tu conexión e inténtalo de nuevo.'),
-        ),
-      PENDING_WRITES_TIMEOUT_MS,
-    );
+    timer = setTimeout(() => reject(new Error(OFFLINE_MESSAGE)), PENDING_WRITES_TIMEOUT_MS);
   });
   try {
     await Promise.race([waitForPendingWrites(firestore), timeout]);
@@ -85,13 +85,24 @@ async function readFromServer<T>(col: CollectionReference<T>): Promise<T[]> {
   return snap.docs.map((d) => d.data());
 }
 
-/** Paso 1: lo que cambiaría y el diagnóstico de los fijos. No escribe nada. */
+/**
+ * Paso 1: lo que cambiaría y el diagnóstico de los fijos. No escribe nada.
+ *
+ * El ORDEN de las lecturas importa: cada consulta lee el servidor en su propio momento (no son una foto
+ * única). Primero las entidades y DESPUÉS los movimientos: así, si un movimiento llega entre las dos
+ * lecturas (otro dispositivo, el auto-pago), la caché leída es la de antes de él y al confirmar ya no
+ * coincide con la del servidor → 'stale', sin escribir. Al revés, la caché ya lo incluiría, el cálculo no,
+ * y la relectura dejaría pasar una corrección equivocada (o guardaría una semilla equivocada).
+ * El diagnóstico de fijos sí puede mostrar un falso aviso en esa carrera; solo lista, no escribe.
+ */
 export async function previewRecalculation(uid: string): Promise<RecalculationPreview> {
   await waitForServerSync(requireDb());
-  const [accounts, cards, loans, transactions, fixeds] = await Promise.all([
+  const [accounts, cards, loans] = await Promise.all([
     readFromServer(accountsCol(uid)),
     readFromServer(cardsCol(uid)),
     readFromServer(loansCol(uid)),
+  ]);
+  const [transactions, fixeds] = await Promise.all([
     readFromServer(transactionsCol(uid)),
     readFromServer(fixedMonthlyCol(uid)),
   ]);
