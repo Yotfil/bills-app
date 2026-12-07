@@ -129,6 +129,25 @@ export function checkAccountCurrencies(
   return errors;
 }
 
+/**
+ * Por qué no se puede pagar un fijo o una cuota desde esta cuenta (null = sí se puede). Los fijos y
+ * las deudas son en pesos (§5.1): desde una cuenta en divisa el pago quedaría en pesos sobre ella y su
+ * saldo visible no bajaría. Una cuenta que no se encontró tampoco sirve: el pago la dejaría a medias.
+ * El mensaje nombra la cuenta: es para la pantalla, nunca para el registro de uso.
+ */
+export function fixedPaymentAccountError(
+  account: Pick<Account, 'name' | 'foreignCurrency'> | null,
+): string | null {
+  if (!account) return 'No se encontró la cuenta del pago: elige otro medio en Fijos.';
+  if (!isPesoAccount(account)) {
+    return (
+      `${account.name} es una cuenta en ${account.foreignCurrency} y los fijos se pagan en ` +
+      'pesos: cambia su medio de pago en Fijos.'
+    );
+  }
+  return null;
+}
+
 /** Mensaje en español para el dueño (sin nombres de cuentas: el código va al registro de uso). */
 export function accountCurrencyErrorMessage(error: AccountCurrencyError): string {
   if (error === 'peso_movement_on_foreign_account') {

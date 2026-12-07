@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateMonthlyFixeds } from '../rollover';
+import { fixedMonthlyDocId, generateMonthlyFixeds } from '../rollover';
 import { fixedTotals } from '../fixed';
 import { accountRef, makeFixed, STUB_TS } from './fixtures';
 import type { FixedObligationTemplate } from '../types';
@@ -82,5 +82,19 @@ describe('fixedTotals', () => {
   it('un fijo pagado sin monto real (ya estaba pagado) cae al presupuestado', () => {
     const fixeds = [makeFixed({ status: 'paid', budgetedAmount: 14_000, paidAmount: null })];
     expect(fixedTotals(fixeds).paidAmount).toBe(14_000);
+  });
+});
+
+// Etapa 2, PR 3 (causa 3): el id del fijo del mes es determinista. Dos dispositivos que generan el
+// mismo mes a la vez apuntan al MISMO documento, así que no pueden duplicarlo.
+describe('fixedMonthlyDocId', () => {
+  it('es {mes}_{plantilla}', () => {
+    expect(fixedMonthlyDocId('2026-12', 'tpl-luz')).toBe('2026-12_tpl-luz');
+  });
+
+  it('la misma plantilla en otro mes da otro id', () => {
+    expect(fixedMonthlyDocId('2027-01', 'tpl-luz')).not.toBe(
+      fixedMonthlyDocId('2026-12', 'tpl-luz'),
+    );
   });
 });

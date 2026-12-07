@@ -9,6 +9,15 @@ import type { FixedObligationTemplate } from './types';
 export type MonthlyFixedDraft = Omit<FixedObligationMonthly, keyof BaseDoc>;
 
 /**
+ * Id del fijo del mes: `{mes}_{plantilla}` (p.ej. `2026-12_abc123`). Determinista a propósito: dos
+ * dispositivos que generan el mismo mes a la vez apuntan al MISMO documento, y la capa de datos solo
+ * lo crea si aún no existe (Etapa 2, PR 3). Con ids aleatorios, el mes podía quedar duplicado.
+ */
+export function fixedMonthlyDocId(month: string, templateId: string): string {
+  return `${month}_${templateId}`;
+}
+
+/**
  * Genera los fijos del mes desde las plantillas activas. Cada uno nace en 'pending' con un
  * SNAPSHOT de la plantilla (no se reescribe si la plantilla cambia luego, §5.2). Omite las
  * plantillas archivadas, inactivas, y las que ya tienen instancia este mes (idempotente).

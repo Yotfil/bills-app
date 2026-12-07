@@ -7,13 +7,27 @@
 import 'fake-indexeddb/auto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { disableNetwork, doc, enableNetwork, getDoc } from 'firebase/firestore';
+import {
+  disableNetwork,
+  doc,
+  enableNetwork,
+  getDoc,
+  getDocs,
+  query,
+  where,
+} from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { accountsCol, fixedMonthlyCol, transactionsCol } from '../collections';
 import { createAccount } from '../accountRepository';
 import { create, getById } from '../crud';
-import { clearFixedMonthly, deleteFixedMonthly, payFixed } from '../fixedMonthlyRepository';
+import {
+  autoPayFixed,
+  clearFixedMonthly,
+  deleteFixedMonthly,
+  payFixed,
+} from '../fixedMonthlyRepository';
 import { editTransaction } from '../transactionService';
+import { toDateInputValue } from '../../lib/date';
 import type { CreateInput } from '../crud';
 import type { FixedObligationMonthly } from '../../domain/types';
 
@@ -212,4 +226,127 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(paid?.transactionId).toBeTruthy();
     expect(await balanceOf(accId)).toBe(400_000);
   }, 20_000);
+
+  // Etapa 2, PR 3 (causa 3): dos auto-pagos del mismo fijo a la vez (dos dispositivos o dos pestañas)
+  // crean UN solo movimiento: la transacción relee el fijo y la segunda lo ve ya pagado.
+  const movementsOf = async (fixedId: string) =>
+    (await getDocs(query(transactionsCol(uid), where('fixedMonthlyId', '==', fixedId)))).size;
+
+  /** Fijo del mes con día de cobro (por defecto el 1: con `todayDay` 28 ya toca pagarlo). */
+  const seedAutoFixed = async (accId: string, amount: number, autoPayDay = 1) =>
+    create(fixedMonthlyCol(uid), { ...fixedDraft(accId, amount, '2026-07'), autoPayDay });
+
+  /** Opciones del auto-pago: hoy es el 28 y la cuenta del pago es la que está en el servidor. */
+  const autoOptions = async (accId: string, todayDay = 28) => ({
+    todayDay,
+    daysInMonth: 31,
+    context: { accounts: [(await getById(accountsCol(uid), accId))!], cards: [], loans: [] },
+  });
+
+  it('dos auto-pagos simultáneos del mismo fijo crean un solo movimiento', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Auto',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const fixedId = await seedAutoFixed(accId, 100_000);
+    const options = await autoOptions(accId);
+
+    const results = await Promise.all([
+      autoPayFixed(uid, fixedId, options),
+      autoPayFixed(uid, fixedId, options),
+    ]);
+
+    expect(results.sort()).toEqual(['not_due', 'paid']);
+    const paid = await getById(fixedMonthlyCol(uid), fixedId);
+    expect(paid?.status).toBe('paid');
+    expect(paid?.autoPaidAt).toBeTruthy();
+    expect(await movementsOf(fixedId)).toBe(1);
+    expect(await balanceOf(accId)).toBe(900_000);
+  });
+
+  it('el auto-pago no hace nada si el fijo ya se pagó a mano', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Auto ya pagado',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const fixedId = await seedAutoFixed(accId, 100_000);
+    const fixed = (await getById(fixedMonthlyCol(uid), fixedId))!;
+    await payFixed(uid, fixed, { amount: 100_000, paymentMethod: fixed.paymentMethod });
+
+    expect(await autoPayFixed(uid, fixedId, await autoOptions(accId))).toBe('not_due');
+    expect(await movementsOf(fixedId)).toBe(1);
+    expect(await balanceOf(accId)).toBe(900_000);
+  });
+
+  // La decisión se toma con la copia del SERVIDOR: la del dispositivo puede estar vieja.
+  it('si en el servidor el día de cobro ya cambió y aún no llega, no lo paga', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Auto día movido',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    // Otro dispositivo movió el cobro al 25; este cree que hoy (10) ya tocaba.
+    const fixedId = await seedAutoFixed(accId, 100_000, 25);
+
+    expect(await autoPayFixed(uid, fixedId, await autoOptions(accId, 10))).toBe('not_due');
+    expect(await movementsOf(fixedId)).toBe(0);
+    expect(await balanceOf(accId)).toBe(1_000_000);
+  });
+
+  // D9: el auto-pago se fecha el día de cobro, no el día en que se abre la app.
+  it('el auto-pago queda con la fecha del día de cobro', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Auto fecha',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const fixedId = await seedAutoFixed(accId, 50_000, 3);
+
+    expect(await autoPayFixed(uid, fixedId, await autoOptions(accId))).toBe('paid');
+
+    const paid = await getById(fixedMonthlyCol(uid), fixedId);
+    const txn = await getById(transactionsCol(uid), paid!.transactionId!);
+    expect(toDateInputValue(txn!.date)).toBe('2026-07-03');
+  });
+
+  // Etapa 2, PR 3: los fijos son en pesos. Desde una cuenta en dólares, o una que ya no existe, el pago
+  // se rechaza sin escribir nada (antes quedaba en pesos sobre la cuenta en dólares).
+  it('pagar un fijo desde una cuenta en dólares se rechaza y no escribe nada', async () => {
+    const usdId = await createAccount(uid, {
+      name: 'Global66',
+      type: 'savings',
+      initialBalance: 400_000,
+      foreignCurrency: 'USD',
+      foreignAmount: 100,
+    });
+    const fixed = await seedFixed(usdId, 50_000);
+
+    await expect(
+      payFixed(uid, fixed, { amount: 50_000, paymentMethod: fixed.paymentMethod }),
+    ).rejects.toThrow(/Global66 es una cuenta en USD/);
+    // El auto-pago relee la cuenta en la transacción: aunque la copia del dispositivo la creyera en
+    // pesos, se salta (D9) sin escribir nada.
+    const autoFixedId = await seedAutoFixed(usdId, 50_000);
+    const staleOptions = await autoOptions(usdId);
+    staleOptions.context.accounts = [
+      { ...staleOptions.context.accounts[0]!, foreignCurrency: null },
+    ];
+    expect(await autoPayFixed(uid, autoFixedId, staleOptions)).toBe('payment_method_foreign');
+    expect(await movementsOf(autoFixedId)).toBe(0);
+
+    expect((await getById(fixedMonthlyCol(uid), fixed.id))?.status).toBe('pending');
+    expect(await movementsOf(fixed.id)).toBe(0);
+    expect(await balanceOf(usdId)).toBe(400_000);
+  });
+
+  it('pagar un fijo desde una cuenta que ya no existe se rechaza', async () => {
+    const fixed = await seedFixed('cuenta-borrada', 50_000);
+
+    await expect(
+      payFixed(uid, fixed, { amount: 50_000, paymentMethod: fixed.paymentMethod }),
+    ).rejects.toThrow(/No se encontró la cuenta/);
+    expect(await movementsOf(fixed.id)).toBe(0);
+  });
 });

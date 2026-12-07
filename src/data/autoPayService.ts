@@ -1,53 +1,42 @@
 // Auto-registro de gastos fijos en su día de cobro (§5.3). Recorre los fijos del mes en curso y, para
-// los que toca hoy (`isAutoPayDue`), crea el movimiento con su monto/medio configurados reusando
-// `payFixed` (atómico: baja saldo, marca pagado, setea el guard `autoPaidAt`). Para abonos a deuda,
-// resuelve el destino (tarjeta/crédito) por `debtTargetId`. Lo dispara el watcher al abrir la app.
-import { payFixed } from './fixedMonthlyRepository';
-import { isAutoPayDue } from '../domain/autoPay';
-import type { CreditCard, EntityRef, FixedObligationMonthly, Loan } from '../domain/types';
+// los que toca hoy según la copia del dispositivo (`isAutoPayDue`), llama a `autoPayFixed`: una
+// transacción que relee el fijo del servidor y decide con esa copia (Etapa 2, PR 3) si aún toca, si se
+// puede pagar solo y con qué; en un solo commit baja el saldo, lo marca pagado y setea `autoPaidAt`.
+// Lo dispara el watcher al abrir la app.
+import { autoPayFixed } from './fixedMonthlyRepository';
+import { isAutoPayDue, type AutoPayContext } from '../domain/autoPay';
+import type { FixedObligationMonthly } from '../domain/types';
 import type { AutoPayResult } from './AutoPayResult';
 
 export type { AutoPayResult } from './AutoPayResult';
 
 /**
- * Auto-registra los fijos que toca hoy. Un fijo que falla (p.ej. monto 0, que la validación rechaza)
- * NO detiene a los demás: se cuenta en `failed` y se sigue con el siguiente. Antes, el primer error
- * cortaba el ciclo y los siguientes no se pagaban nunca, en cada apertura de la app.
+ * Auto-registra los fijos que toca hoy.
+ * - Uno que no se puede pagar solo (monto $0, medio archivado, inexistente o en otra moneda, abono
+ *   desde una tarjeta, deuda destino archivada) se SALTA y se devuelve con su motivo para avisarle al
+ *   dueño (D9), sin detener a los demás.
+ * - Uno que falla al escribir (p.ej. sin conexión) se devuelve en `failedIds` para reintentarlo, y
+ *   tampoco detiene a los demás. Antes, el primer error cortaba el ciclo en cada apertura de la app.
  */
 export async function autoPayDueFixeds(
   uid: string,
   fijos: FixedObligationMonthly[],
   todayDay: number,
-  cards: CreditCard[],
-  loans: Loan[],
+  context: AutoPayContext,
   daysInMonth = 31,
 ): Promise<AutoPayResult> {
-  const result: AutoPayResult = { paid: 0, failed: 0 };
+  const result: AutoPayResult = { paid: 0, failedIds: [], skipped: [] };
   for (const f of fijos) {
     if (!isAutoPayDue(f, todayDay, daysInMonth)) continue;
-
-    let debtTarget: EntityRef | null = null;
-    if (f.payKind === 'debt_payment') {
-      const card = cards.find((c) => c.id === f.debtTargetId);
-      const loan = loans.find((l) => l.id === f.debtTargetId);
-      debtTarget = card
-        ? { kind: 'card', id: card.id }
-        : loan
-          ? { kind: 'loan', id: loan.id }
-          : null;
-      if (!debtTarget) continue; // sin destino válido no se puede auto-pagar el abono
-    }
-
     try {
-      await payFixed(
-        uid,
-        f,
-        { amount: f.budgetedAmount, paymentMethod: f.paymentMethod, debtTarget },
-        { auto: true },
-      );
-      result.paid += 1;
+      const outcome = await autoPayFixed(uid, f.id, { todayDay, daysInMonth, context });
+      if (outcome === 'paid') result.paid += 1;
+      // 'not_due': otro dispositivo ya lo pagó o lo cambió; no hay nada que contar ni avisar.
+      else if (outcome !== 'not_due') {
+        result.skipped.push({ fixedId: f.id, name: f.name, reason: outcome });
+      }
     } catch {
-      result.failed += 1;
+      result.failedIds.push(f.id);
     }
   }
   return result;

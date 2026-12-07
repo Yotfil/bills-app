@@ -49,20 +49,30 @@ async function reconcileEntity(
   return true;
 }
 
-/** Reconcilia el SALDO de una cuenta (§5.7). */
-export const reconcileAccount = (
+/**
+ * Reconcilia el SALDO de una cuenta en pesos (§5.7). Una cuenta en divisa se reconcilia en su moneda
+ * (`reconcileAccountForeign`): un ajuste en pesos quedaría en pesos sobre ella y su saldo visible no
+ * cambiaría (Etapa 2, PR 3; la pantalla ya no lo ofrece desde el PR 2).
+ */
+export async function reconcileAccount(
   uid: string,
   account: Account,
   realBalance: number,
   note?: string | null,
-): Promise<boolean> =>
-  reconcileEntity(
+): Promise<boolean> {
+  if (account.foreignCurrency) {
+    throw new Error(
+      `${account.name} es una cuenta en ${account.foreignCurrency}: se reconcilia en esa moneda.`,
+    );
+  }
+  return reconcileEntity(
     uid,
     { kind: 'account', id: account.id },
     account.cachedBalance,
     realBalance,
     note,
   );
+}
 
 /**
  * Reconcilia una cuenta en MONEDA EXTRANJERA (decisión 2026-07-09): el usuario dice "el saldo

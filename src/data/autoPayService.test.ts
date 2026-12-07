@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { autoPayDueFixeds } from './autoPayService';
-import { makeFixed, makeLoan } from '../domain/__tests__/fixtures';
+import { makeAccount, makeFixed, makeLoan } from '../domain/__tests__/fixtures';
+import type { AutoPayContext } from '../domain/autoPay';
 
 // Auto-registro de fijos en su día de cobro (CLAUDE.md §5.3). Causa D del plan de la Etapa 2: un fijo
 // que falla (p.ej. monto 0, que la validación rechaza) detenía el ciclo y los siguientes nunca se
 // pagaban, en cada apertura de la app.
-const repo = vi.hoisted(() => ({ payFixed: vi.fn() }));
-vi.mock('./fixedMonthlyRepository', () => ({ payFixed: repo.payFixed }));
+const repo = vi.hoisted(() => ({ autoPayFixed: vi.fn() }));
+vi.mock('./fixedMonthlyRepository', () => ({ autoPayFixed: repo.autoPayFixed }));
 
 const due = (id: string, extra: Parameters<typeof makeFixed>[0] = {}) =>
   makeFixed({ id, name: id, autoPayDay: 1, status: 'pending', ...extra });
@@ -15,45 +16,68 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+// Medios y deudas que existen: la cuenta en pesos de los fijos de prueba y el crédito del carro.
+const ctx = (extra: Partial<AutoPayContext> = {}): AutoPayContext => ({
+  accounts: [makeAccount({ id: 'acc-1' })],
+  cards: [],
+  loans: [makeLoan({ id: 'carro' })],
+  ...extra,
+});
+
 describe('autoPayDueFixeds', () => {
-  it('si un fijo falla, sigue con los demás y cuenta cuántos fallaron', async () => {
-    repo.payFixed
-      .mockRejectedValueOnce(new Error('amount_must_be_positive')) // ChatGPT en 0
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(undefined);
-    const fijos = [due('chatgpt', { budgetedAmount: 0 }), due('netflix'), due('luz')];
+  it('si un fijo falla al escribir, sigue con los demás y lo devuelve para reintentarlo', async () => {
+    repo.autoPayFixed
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce('paid')
+      .mockResolvedValueOnce('paid');
+    const fijos = [due('internet'), due('netflix'), due('luz')];
 
-    const result = await autoPayDueFixeds('u1', fijos, 5, [], []);
+    const result = await autoPayDueFixeds('u1', fijos, 5, ctx());
 
-    expect(repo.payFixed).toHaveBeenCalledTimes(3);
-    expect(result).toEqual({ paid: 2, failed: 1 });
+    expect(repo.autoPayFixed).toHaveBeenCalledTimes(3);
+    expect(result).toEqual({ paid: 2, failedIds: ['internet'], skipped: [] });
   });
 
-  it('paga con el monto del fijo del mes y lo marca como auto-pagado', async () => {
-    repo.payFixed.mockResolvedValue(undefined);
-    const luz = due('luz', { budgetedAmount: 215_000 });
+  // Etapa 2, PR 3: la transacción decide con la copia del servidor, con el día y los medios.
+  it('pasa a la transacción el día de hoy, los días del mes y los medios', async () => {
+    repo.autoPayFixed.mockResolvedValue('paid');
+    const context = ctx();
 
-    const result = await autoPayDueFixeds('u1', [luz], 5, [], []);
+    const result = await autoPayDueFixeds('u1', [due('luz')], 5, context, 30);
 
-    expect(result).toEqual({ paid: 1, failed: 0 });
-    expect(repo.payFixed).toHaveBeenCalledWith(
-      'u1',
-      luz,
-      { amount: 215_000, paymentMethod: luz.paymentMethod, debtTarget: null },
-      { auto: true },
-    );
+    expect(result).toEqual({ paid: 1, failedIds: [], skipped: [] });
+    expect(repo.autoPayFixed).toHaveBeenCalledWith('u1', 'luz', {
+      todayDay: 5,
+      daysInMonth: 30,
+      context,
+    });
   });
 
-  it('un abono sin deuda destino válida se salta sin contarse como fallo', async () => {
-    const abono = due('cuota', { payKind: 'debt_payment', debtTargetId: 'no-existe' });
-    const result = await autoPayDueFixeds('u1', [abono], 5, [], [makeLoan({ id: 'otro' })]);
-    expect(repo.payFixed).not.toHaveBeenCalled();
-    expect(result).toEqual({ paid: 0, failed: 0 });
+  it('si en el servidor ya no tocaba (otro dispositivo lo pagó o lo cambió), no cuenta nada', async () => {
+    repo.autoPayFixed.mockResolvedValue('not_due');
+
+    const result = await autoPayDueFixeds('u1', [due('luz')], 5, ctx());
+
+    expect(result).toEqual({ paid: 0, failedIds: [], skipped: [] });
+  });
+
+  // D9: lo que no se puede pagar solo se devuelve con su motivo (para avisar) y no detiene a los demás.
+  it('devuelve con su nombre y motivo lo que se saltó, y sigue con el resto', async () => {
+    repo.autoPayFixed.mockResolvedValueOnce('payment_method_foreign').mockResolvedValueOnce('paid');
+    const fijos = [due('hosting', { name: 'Hosting' }), due('luz')];
+
+    const result = await autoPayDueFixeds('u1', fijos, 5, ctx());
+
+    expect(result).toEqual({
+      paid: 1,
+      failedIds: [],
+      skipped: [{ fixedId: 'hosting', name: 'Hosting', reason: 'payment_method_foreign' }],
+    });
   });
 
   it('no toca los fijos que aún no llegan a su día', async () => {
-    const result = await autoPayDueFixeds('u1', [due('arriendo', { autoPayDay: 20 })], 5, [], []);
-    expect(repo.payFixed).not.toHaveBeenCalled();
-    expect(result).toEqual({ paid: 0, failed: 0 });
+    const result = await autoPayDueFixeds('u1', [due('arriendo', { autoPayDay: 20 })], 5, ctx());
+    expect(repo.autoPayFixed).not.toHaveBeenCalled();
+    expect(result).toEqual({ paid: 0, failedIds: [], skipped: [] });
   });
 });

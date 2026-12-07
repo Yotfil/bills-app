@@ -3,6 +3,7 @@ import {
   accountCurrencyErrorMessage,
   accountSideCurrency,
   checkAccountCurrencies,
+  fixedPaymentAccountError,
   isPesoAccount,
   movementCurrencyOn,
   pesoAccounts,
@@ -380,5 +381,21 @@ describe('accountCurrencyErrorMessage', () => {
     expect(accountCurrencyErrorMessage('foreign_movement_on_other_currency_account')).toMatch(
       /misma moneda/,
     );
+  });
+});
+
+// Etapa 2, PR 3: los fijos y las cuotas son en pesos; el pago no sale de una cuenta en divisa ni de
+// una cuenta que ya no existe (antes "Pagar cuota" pagaba igual si no encontraba la cuenta).
+describe('fixedPaymentAccountError', () => {
+  it('una cuenta en pesos sirve', () => {
+    expect(fixedPaymentAccountError(pesos)).toBeNull();
+  });
+
+  it('una cuenta en dólares no sirve y lo explica con su nombre', () => {
+    expect(fixedPaymentAccountError(dolares)).toMatch(/Global66 es una cuenta en USD/);
+  });
+
+  it('una cuenta que no se encontró no sirve', () => {
+    expect(fixedPaymentAccountError(null)).toMatch(/No se encontró la cuenta/);
   });
 });

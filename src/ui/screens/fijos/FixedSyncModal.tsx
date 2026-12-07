@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Modal } from '../../components/Modal';
 import { formatCop } from '../../../lib/currency';
+import { describeError } from '../../../lib/firebaseError';
 import type { FixedChangedField, FixedTemplateChange } from '../../../domain/fixedTemplateSync';
 import type {
   FixedObligationMonthly,
@@ -37,6 +38,7 @@ export function FixedSyncModal({
   const [update, setUpdate] = useState<Set<string>>(new Set());
   const [remove, setRemove] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Reinicia la selección (todo marcado) en el flanco de apertura. Patrón endorsado de React:
   // ajustar estado durante el render en lugar de un useEffect (evita renders en cascada).
@@ -46,6 +48,7 @@ export function FixedSyncModal({
     setAdd(new Set(diff.toAdd.map((t) => t.id)));
     setUpdate(new Set(diff.toUpdate.map((c) => c.fixed.id)));
     setRemove(new Set(diff.toRemove.map((f) => f.id)));
+    setError(null);
   } else if (!open && wasOpen) {
     setWasOpen(false);
   }
@@ -97,12 +100,17 @@ export function FixedSyncModal({
 
   const selectedCount = add.size + update.size + remove.size;
 
+  // Agregar fijos necesita conexión (Etapa 2, PR 3): si falla, el error se muestra aquí y el modal
+  // queda abierto para reintentar.
   async function handleApply() {
     setBusy(true);
+    setError(null);
     try {
       const selection: FixedSyncSelection = { add, update, remove };
       await onApply(selection);
       onClose();
+    } catch (err) {
+      setError(describeError(err));
     } finally {
       setBusy(false);
     }
@@ -213,6 +221,12 @@ export function FixedSyncModal({
           </section>
         )}
       </div>
+
+      {error && (
+        <p role="alert" className="mt-4 text-sm text-red-600">
+          No se pudo aplicar: {error}
+        </p>
+      )}
 
       <div className="mt-5 flex gap-2">
         <button

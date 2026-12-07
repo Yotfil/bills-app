@@ -8,9 +8,8 @@
 // tarjeta no tiene un valor de cuota propio (su deuda se mueve con gastos/abonos). El pago en 1
 // toque (`payLinkedCuota`) sí sirve para tarjetas y créditos por igual.
 import { doc, serverTimestamp, writeBatch, type DocumentReference } from 'firebase/firestore';
-import { getById, listAll } from './crud';
-import { accountsCol, fixedTemplatesCol } from './collections';
-import { isPesoAccount } from '../domain/accountCurrency';
+import { listAll } from './crud';
+import { fixedTemplatesCol } from './collections';
 import { updateLoan } from './loanRepository';
 import {
   generateFixedMonthly,
@@ -18,7 +17,12 @@ import {
   payFixed,
   syncMonthlyAmount,
 } from './fixedMonthlyRepository';
-import type { EntityRef, FixedObligationTemplate, Loan } from '../domain/types';
+import type {
+  EntityRef,
+  FixedObligationMonthly,
+  FixedObligationTemplate,
+  Loan,
+} from '../domain/types';
 
 const targetsLoan = (t: FixedObligationTemplate, loanId: string): boolean =>
   !t.archived && t.payKind === 'debt_payment' && t.debtTargetId === loanId;
@@ -29,23 +33,18 @@ const targetsLoan = (t: FixedObligationTemplate, loanId: string): boolean =>
  * del mes exista (lo genera si falta). No hace nada si no hay cuota ligada o ya está pagada.
  */
 export async function payLinkedCuota(uid: string, target: EntityRef, month: string): Promise<void> {
-  // Idempotente: solo crea los fijos del mes que falten (incluido el de la cuota).
-  await generateFixedMonthly(uid, month);
-  const monthlies = await listFixedMonthlyForMonth(uid, month);
-  const cuota = monthlies.find((m) => m.payKind === 'debt_payment' && m.debtTargetId === target.id);
-  if (!cuota || cuota.status === 'paid') return;
-  // La deuda es en pesos (§5.1). Un fijo creado antes de la regla puede tener una cuenta en divisa:
-  // el abono quedaría en pesos sobre ella y su saldo visible no bajaría. Se avisa en vez de pagar.
-  const method = cuota.paymentMethod;
-  if (method.kind === 'account') {
-    const account = await getById(accountsCol(uid), method.id);
-    if (account && !isPesoAccount(account)) {
-      throw new Error(
-        `${account.name} es una cuenta en ${account.foreignCurrency} y la cuota se paga en pesos: ` +
-          'cambia su medio de pago en Fijos.',
-      );
-    }
+  const findCuota = (monthlies: FixedObligationMonthly[]) =>
+    monthlies.find((m) => m.payKind === 'debt_payment' && m.debtTargetId === target.id);
+  let cuota = findCuota(await listFixedMonthlyForMonth(uid, month));
+  // Generar el mes necesita conexión (Etapa 2, PR 3): solo se intenta si la cuota aún no existe, así
+  // pagar una cuota ya generada sigue funcionando sin señal. La generación no duplica fijos.
+  if (!cuota) {
+    await generateFixedMonthly(uid, month);
+    cuota = findCuota(await listFixedMonthlyForMonth(uid, month));
   }
+  if (!cuota || cuota.status === 'paid') return;
+  // `payFixed` rechaza con aviso una cuenta en divisa o que ya no existe (la deuda es en pesos, §5.1):
+  // un fijo creado antes de la regla puede tenerla como medio.
   await payFixed(uid, cuota, {
     amount: cuota.budgetedAmount,
     paymentMethod: cuota.paymentMethod,
