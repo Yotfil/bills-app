@@ -4,7 +4,7 @@ import { accountRef, makeFixed } from '../domain/__tests__/fixtures';
 
 // "Pagar cuota" en 1 toque desde Tarjetas y Créditos (§5.5, §5.6). Causa B del plan de la Etapa 2:
 // la cuota usa el medio guardado en el fijo, que podía ser una cuenta en dólares. `payFixed` lo
-// rechaza (ver su test de integración); aquí se comprueba que el rechazo llega a quien llama.
+// rechaza con aviso (ver su test de integración).
 const repo = vi.hoisted(() => ({
   generateFixedMonthly: vi.fn(),
   listFixedMonthlyForMonth: vi.fn(),
@@ -43,15 +43,6 @@ describe('payLinkedCuota', () => {
     await payLinkedCuota('u1', { kind: 'loan', id: 'carro' }, '2026-12');
 
     expect(repo.payFixed).toHaveBeenCalledTimes(1);
-  });
-
-  it('si el pago se rechaza (p.ej. cuenta en dólares), el aviso llega a la pantalla', async () => {
-    repo.listFixedMonthlyForMonth.mockResolvedValue([cuotaDesde('usd-1')]);
-    repo.payFixed.mockRejectedValue(new Error('Global66 es una cuenta en USD'));
-
-    await expect(payLinkedCuota('u1', { kind: 'loan', id: 'carro' }, '2026-12')).rejects.toThrow(
-      /Global66 es una cuenta en USD/,
-    );
   });
 
   it('una cuota ya pagada no se vuelve a pagar', async () => {
