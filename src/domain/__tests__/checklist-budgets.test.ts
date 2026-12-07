@@ -99,6 +99,21 @@ describe('checklistBudgets', () => {
     expect(t.paidCount).toBe(1); // cat-b lleno
   });
 
+  it('budgetChecklistTotals: el pago de un fijo que ya se cuenta aparte no entra otra vez en Pagado', () => {
+    const budgets = [
+      makeBudget({ id: 'a', categoryId: 'cat-a', monthlyLimit: 1_600, inChecklist: true }),
+    ];
+    // Gastado 500 en la categoría; 120 son el pago de un fijo que la pantalla ya suma como fijo.
+    const t = budgetChecklistTotals(
+      budgets,
+      '2026-06',
+      () => 500,
+      () => 120,
+    );
+    expect(t.paidAmount).toBe(380);
+    expect(t.pendingAmount).toBe(1_100); // el tope sí se gastó: quedan 1.600 − 500
+  });
+
   it('nearLimitChecklistBudgets: lista los que pasan el ratio sin exceder (excluye los ya excedidos)', () => {
     const budgets = [
       makeBudget({ id: 'low', categoryId: 'cat-a', monthlyLimit: 400, inChecklist: true }), // 50%
