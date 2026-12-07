@@ -58,31 +58,26 @@ export function RecalculatePreviewModal({
       <div className="mt-5 flex flex-col gap-2">
         {hasWrites ? (
           <>
-            <button
-              data-track="recalcular_corregir"
-              type="button"
-              onClick={onApply}
-              disabled={busy}
-              className="rounded-xl bg-slate-800 py-3 font-medium text-white disabled:opacity-50"
-            >
+            <Button dataTrack="recalcular_corregir" onClick={onApply} disabled={busy}>
               {busy
                 ? 'Corrigiendo…'
                 : hasChanges
                   ? `Corregir ${countLabel(plan.changes.length, 'saldo', 'saldos')}`
                   : 'Guardar punto de partida'}
-            </button>
-            <button
-              data-track="recalcular_cancelar"
-              type="button"
+            </Button>
+            <Button
+              dataTrack="recalcular_cancelar"
+              variant="secondary"
               onClick={onClose}
               disabled={busy}
-              className="rounded-xl border border-slate-300 bg-white py-3 font-medium text-slate-700 disabled:opacity-50"
             >
               Cancelar
-            </button>
+            </Button>
           </>
         ) : (
-          <Button onClick={onClose}>Listo</Button>
+          <Button dataTrack="recalcular_listo" onClick={onClose}>
+            Listo
+          </Button>
         )}
       </div>
     </Modal>

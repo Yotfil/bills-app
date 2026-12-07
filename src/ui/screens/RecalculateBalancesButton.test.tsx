@@ -79,6 +79,10 @@ describe('RecalculateBalancesButton', () => {
       missing: 0,
       repeated: 0,
     });
+    expect(screen.getByRole('button', { name: 'Listo' })).toHaveAttribute(
+      'data-track',
+      'recalcular_listo',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Listo' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(applyRecalculation).not.toHaveBeenCalled();
