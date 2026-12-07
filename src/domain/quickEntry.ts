@@ -47,6 +47,7 @@ export function initialQuickEntry(refs: QuickEntryRefs | null): QuickEntryState 
     concept: '',
     categoryId: null,
     categoryTouched: false,
+    categoryFromConcept: false,
     source: refs?.source ?? null,
     destination: refs?.destination ?? null,
     antojoChoice: null,
@@ -74,11 +75,22 @@ export function quickEntryReducer(
       return { ...state, amount: action.amount };
     case 'concept': {
       const remembered = action.remembered?.categoryId;
-      const fillCategory = !!remembered && !state.categoryTouched;
+      if (remembered && !state.categoryTouched) {
+        return {
+          ...state,
+          concept: action.concept,
+          categoryId: remembered,
+          categoryFromConcept: true,
+        };
+      }
+      // El concepto dejó de ser uno conocido. Si la categoría la había puesto un concepto por el que
+      // solo se pasó al escribir ("Gas" camino a "Gasolina"), se quita: no es la de lo que se anota.
+      const dropCategory = state.categoryFromConcept && !remembered;
       return {
         ...state,
         concept: action.concept,
-        categoryId: fillCategory ? remembered : state.categoryId,
+        categoryId: dropCategory ? null : state.categoryId,
+        categoryFromConcept: dropCategory ? false : state.categoryFromConcept,
       };
     }
     case 'pick':
@@ -90,6 +102,8 @@ export function quickEntryReducer(
         concept: action.fill.concept,
         categoryId: action.fill.categoryId ?? state.categoryId,
         categoryTouched: action.fill.categoryId ? false : state.categoryTouched,
+        // Elegida de la lista, no escrita de paso: retocar luego el concepto no la quita.
+        categoryFromConcept: action.fill.categoryId ? false : state.categoryFromConcept,
         source: action.fill.source ?? state.source,
         amount:
           state.amount === '' && action.fill.amount !== null
@@ -100,7 +114,12 @@ export function quickEntryReducer(
         antojoChoice: null,
       };
     case 'category':
-      return { ...state, categoryId: action.categoryId, categoryTouched: true };
+      return {
+        ...state,
+        categoryId: action.categoryId,
+        categoryTouched: true,
+        categoryFromConcept: false,
+      };
     case 'source':
       return { ...state, source: action.ref };
     case 'destination':

@@ -77,7 +77,21 @@ export function useFijosData(month: string) {
 
   // Totales = gastos (sin anidados) + presupuestos de checklist (su tope cuenta; nunca 'allocated').
   const fixedPart = fixedTotals(gastosItems);
-  const budgetPart = budgetChecklistTotals(inChecklistBudgets, month, consumedForCategory);
+  // El pago de un fijo suelto de una categoría con presupuesto ya está en `fixedPart`: sin esto,
+  // "Pagado" lo sumaría dos veces (como fijo y como gasto de la categoría).
+  const looseFixedIds = new Set(gastosItems.map((f) => f.id));
+  const paidByLooseFixed = (categoryId: string) =>
+    budgetStatus(
+      monthTxns.filter((t) => t.fixedMonthlyId !== null && looseFixedIds.has(t.fixedMonthlyId)),
+      categoryId,
+      0,
+    ).consumed;
+  const budgetPart = budgetChecklistTotals(
+    inChecklistBudgets,
+    month,
+    consumedForCategory,
+    paidByLooseFixed,
+  );
   const totals = {
     pendingAmount: fixedPart.pendingAmount + budgetPart.pendingAmount,
     allocatedAmount: fixedPart.allocatedAmount,

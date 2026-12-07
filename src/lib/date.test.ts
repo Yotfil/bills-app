@@ -5,6 +5,7 @@ import {
   captureMoment,
   daysAgoDateInput,
   daysInMonthOf,
+  isDateInputValue,
   recentMonthKeys,
   transactionPeriodMonth,
 } from './date';
@@ -97,5 +98,17 @@ describe('captureMoment', () => {
     const now = new Date(2026, 11, 5, 21, 40, 0).getTime();
     expect(captureMoment(day, null, now)).toBe(now);
     expect(captureMoment(day, undefined, now)).toBe(now);
+  });
+});
+
+describe('isDateInputValue', () => {
+  it('acepta una fecha completa', () => {
+    expect(isDateInputValue('2026-12-06')).toBe(true);
+  });
+
+  it('rechaza el campo vacío, una fecha a medias y un día que no existe', () => {
+    expect(isDateInputValue('')).toBe(false);
+    expect(isDateInputValue('2026-12')).toBe(false);
+    expect(isDateInputValue('2026-02-31')).toBe(false);
   });
 });

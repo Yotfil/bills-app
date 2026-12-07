@@ -7,6 +7,9 @@ import {
   formatForeignAmount,
   normalizeDecimalText,
   parseDecimal,
+  parsePastedAmount,
+  pastedCopDigits,
+  pastedDecimalText,
 } from './currency';
 
 describe('formatCopPlain', () => {
@@ -40,7 +43,7 @@ describe('digitsOnly', () => {
     expect(digitsOnly('')).toBe('');
   });
 
-  it('acepta un valor PEGADO ya formateado (con puntos o símbolo)', () => {
+  it('acepta un valor ya formateado (con puntos de miles o símbolo)', () => {
     expect(digitsOnly('1.000')).toBe('1000');
     expect(digitsOnly('1.650.000')).toBe('1650000');
     expect(digitsOnly('$ 1.650.000')).toBe('1650000');
@@ -109,5 +112,55 @@ describe('parseDecimal', () => {
   it('vacío o inválido devuelve null', () => {
     expect(parseDecimal('')).toBeNull();
     expect(parseDecimal('abc')).toBeNull();
+  });
+});
+
+describe('parsePastedAmount', () => {
+  it('formato colombiano: punto de miles y coma decimal', () => {
+    expect(parsePastedAmount('1.250,00')).toBe(1250);
+    expect(parsePastedAmount('$ 45.000,00')).toBe(45000);
+    expect(parsePastedAmount('12.782,50')).toBe(12782.5);
+    expect(parsePastedAmount('1.650.000')).toBe(1650000);
+  });
+
+  it('formato anglosajón: coma de miles y punto decimal', () => {
+    expect(parsePastedAmount('1,250.00')).toBe(1250);
+    expect(parsePastedAmount('9500.00')).toBe(9500);
+    expect(parsePastedAmount('1,234,567.89')).toBe(1234567.89);
+  });
+
+  it('un solo separador con 3 dígitos después es de miles; con otra cantidad, decimal', () => {
+    expect(parsePastedAmount('1.250')).toBe(1250);
+    expect(parsePastedAmount('1,250')).toBe(1250);
+    expect(parsePastedAmount('12,5')).toBe(12.5);
+    expect(parsePastedAmount('0,125')).toBe(0.125);
+  });
+
+  it('sin separadores, el número tal cual; sin dígitos, null', () => {
+    expect(parsePastedAmount('25000')).toBe(25000);
+    expect(parsePastedAmount('')).toBeNull();
+    expect(parsePastedAmount('abc')).toBeNull();
+  });
+});
+
+describe('pastedCopDigits', () => {
+  it('pegar un valor con decimales no lo multiplica por 100', () => {
+    expect(pastedCopDigits('$ 45.000,00')).toBe('45000');
+    expect(pastedCopDigits('9500.00')).toBe('9500');
+    expect(pastedCopDigits('1.650.000')).toBe('1650000');
+  });
+
+  it('los centavos se redondean al peso y un texto sin número queda vacío', () => {
+    expect(pastedCopDigits('1.250,60')).toBe('1251');
+    expect(pastedCopDigits('hola')).toBe('');
+  });
+});
+
+describe('pastedDecimalText', () => {
+  it('entiende el formato con miles que la app muestra', () => {
+    expect(pastedDecimalText('1.250,00')).toBe('1250');
+    expect(pastedDecimalText('9.918,5')).toBe('9918.5');
+    expect(pastedDecimalText('1,234.567')).toBe('1234.57'); // máximo 2 decimales
+    expect(pastedDecimalText('')).toBe('');
   });
 });

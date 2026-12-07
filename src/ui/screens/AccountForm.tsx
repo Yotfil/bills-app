@@ -124,7 +124,7 @@ export function AccountForm({ open, account, defaultSavingsBucket, onClose }: Ac
           <label className="flex flex-col gap-1">
             <span className="text-xs text-slate-400">Monto en {foreignCurrency}</span>
             <DecimalInput
-              placeholder="p.ej. 12.782,50"
+              placeholder="p.ej. 12782,50"
               value={foreignAmount}
               onChange={setForeignAmount}
               className="rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-slate-500"

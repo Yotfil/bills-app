@@ -143,10 +143,17 @@ export interface BudgetChecklistTotals {
   paidCount: number;
 }
 
+/**
+ * `paidByOwnFixedOf` (opcional): de lo consumido en la categoría, cuánto es el pago de un fijo que la
+ * pantalla ya suma por su cuenta (un fijo de esa categoría que no está marcado "consume de un
+ * presupuesto"). Ese pago gasta el tope igual que cualquier gasto de la categoría, pero en "Pagado"
+ * entra una sola vez: como fijo, no también como presupuesto.
+ */
 export function budgetChecklistTotals(
   budgets: Budget[],
   month: string,
   consumedOf: (categoryId: string) => number,
+  paidByOwnFixedOf: (categoryId: string) => number = () => 0,
 ): BudgetChecklistTotals {
   const totals: BudgetChecklistTotals = {
     pendingAmount: 0,
@@ -166,7 +173,8 @@ export function budgetChecklistTotals(
     }
     // Reparto GRADUAL (§5.9): lo ya gastado de la categoría cuenta como "Pagado" y lo que falta del
     // tope como "Por destinar". Así "Por destinar" baja a medida que se gasta, sin esperar a "Lleno".
-    totals.paidAmount += consumed; // gasto real (incluye sobrepaso si lo hay)
+    // Gasto real (incluye sobrepaso si lo hay), sin lo que ya se cuenta como fijo pagado.
+    totals.paidAmount += consumed - Math.min(paidByOwnFixedOf(budget.categoryId), consumed);
     totals.pendingAmount += Math.max(cap - consumed, 0);
     if (budgetFilled(consumed, cap)) totals.paidCount += 1;
     else totals.pendingCount += 1;

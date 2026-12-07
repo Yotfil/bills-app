@@ -30,6 +30,7 @@ import {
 import {
   dayStartMillis,
   fromDateInputValue,
+  isDateInputValue,
   nowTimestamp,
   toDateInputValue,
   todayIsoDate,
@@ -337,6 +338,11 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
     if (!uid || accountsLoading) return;
     setError(null);
     if (boostsExceedIncome) return; // los aumentos no pueden exceder el ingreso (mensaje inline)
+    // El campo de fecha se puede vaciar; sin esto el movimiento quedaría fechado en 1900.
+    if (!isDateInputValue(dateValue)) {
+      setError('Elige la fecha del movimiento.');
+      return;
+    }
 
     let draft: TransactionDraft;
 

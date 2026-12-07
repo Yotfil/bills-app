@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useFijosData } from './useFijosData';
-import { makeFixed, makeTemplate } from '../../../domain/__tests__/fixtures';
+import {
+  accountRef,
+  makeBudget,
+  makeFixed,
+  makeTemplate,
+  makeTxn,
+} from '../../../domain/__tests__/fixtures';
 import type { FixedObligationMonthly } from '../../../domain/types';
 
 // Datos de la pantalla de Fijos (CLAUDE.md §8.3). El diff plantilla→mes es del dominio y tiene sus
@@ -81,5 +87,48 @@ describe('useFijosData — sincronización plantilla→mes', () => {
     expect(result.current.syncReady).toBe(true);
     expect(result.current.hasSyncChanges).toBe(true);
     expect(result.current.syncDiff.toRemove.map((f) => f.id)).toEqual(['fx-agua']);
+  });
+});
+
+describe('useFijosData — totales', () => {
+  it('un fijo pagado de una categoría con presupuesto en Fijos cuenta una sola vez en Pagado', () => {
+    collections = {
+      subscribeBudgets: {
+        items: [
+          makeBudget({ categoryId: 'cat-mercado', monthlyLimit: 1_600_000, inChecklist: true }),
+        ],
+        loading: false,
+      },
+      subscribeTransactions: {
+        items: [
+          makeTxn({
+            type: 'expense',
+            amount: 120_000,
+            categoryId: 'cat-mercado',
+            source: accountRef('acc-1'),
+            fixedMonthlyId: 'fx-cuota',
+            periodMonth: MONTH,
+          }),
+        ],
+        loading: false,
+      },
+    };
+    monthly = {
+      items: [
+        makeFixed({
+          id: 'fx-cuota',
+          month: MONTH,
+          categoryId: 'cat-mercado',
+          budgetedAmount: 120_000,
+          status: 'paid',
+          paidAmount: 120_000,
+          transactionId: 'txn-1',
+        }),
+      ],
+      loading: false,
+    };
+    const { result } = renderHook(() => useFijosData(MONTH));
+    expect(result.current.totals.paidAmount).toBe(120_000); // antes: 240.000
+    expect(result.current.totals.pendingAmount).toBe(1_480_000); // lo que le queda al tope
   });
 });

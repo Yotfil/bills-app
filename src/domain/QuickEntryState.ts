@@ -34,6 +34,7 @@ export interface QuickEntryState {
   concept: string; // tal como lo escribe
   categoryId: string | null; // solo cuenta en un gasto
   categoryTouched: boolean; // la eligió a mano: escribir un concepto ya no la cambia
+  categoryFromConcept: boolean; // la llenó el concepto que se va escribiendo: si deja de coincidir, se quita
   source: EntityRef | null; // de dónde sale (gasto, transferencia, abono)
   destination: EntityRef | null; // a dónde llega (ingreso, transferencia) o qué deuda baja (abono)
   antojoChoice: boolean | null; // lo marcó a mano; null = se sugiere solo
