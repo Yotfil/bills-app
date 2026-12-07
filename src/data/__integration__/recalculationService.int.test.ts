@@ -199,9 +199,18 @@ describe.skipIf(!ENABLED)('recalculationService (integración con emulador)', ()
     // Como una tarjeta de antes de guardar semillas.
     await corruptCard(cardId, { initialDebt: deleteField(), initialForeignDebts: deleteField() });
 
+    const backupOnServer = async () =>
+      (await getDocFromServer(doc(db!, 'users', uid))).data()?.recalculationBackup as {
+        at: unknown;
+        entries: Array<{ kind: string; id: string; before: Record<string, unknown> }>;
+      };
+    const backupBefore = await backupOnServer();
+
     const first = await previewRecalculation(uid);
-    expect(first.plan.changes.filter((c) => c.entity.id === cardId)).toEqual([]);
+    expect(first.plan.changes).toEqual([]); // solo hay semillas por guardar
     expect(await applyRecalculation(uid, first.plan)).toBe('applied');
+    // Guardar solo semillas no pisa el respaldo del recálculo anterior.
+    expect(await backupOnServer()).toEqual(backupBefore);
     const seeded = await serverCard(cardId);
     expect(seeded.initialDebt).toBe(100_000);
     expect(seeded.initialForeignDebts).toEqual({}); // 20 USD de deuda − 20 USD de movimientos
@@ -225,10 +234,7 @@ describe.skipIf(!ENABLED)('recalculationService (integración con emulador)', ()
     expect(fixed.foreignDebts).toEqual({ USD: 20 });
 
     // El respaldo guarda solo el último recálculo: reemplaza al anterior, no se acumula.
-    const backup = (await getDocFromServer(doc(db!, 'users', uid))).data()?.recalculationBackup as {
-      at: unknown;
-      entries: Array<{ kind: string; id: string; before: Record<string, unknown> }>;
-    };
+    const backup = await backupOnServer();
     expect(backup.at).toBeTruthy();
     expect(backup.entries).toEqual([
       expect.objectContaining({

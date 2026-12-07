@@ -8,10 +8,12 @@
 //      no vale lo que se vio en la vista previa (un movimiento nuevo, otro dispositivo), no escribe nada y
 //      responde 'stale' para que se repita la vista previa. Si todo sigue igual, guarda un respaldo de los
 //      valores anteriores en el documento del usuario y escribe los valores correctos, en el mismo commit.
+//      Solo relee las entidades que va a escribir: las que ya cuadraban no se tocan.
 //
 // Por qué releer las entidades y no los movimientos: una transacción del SDK web solo lee documentos
 // sueltos, no consultas. Pero cada movimiento mueve las cachés de sus entidades en el MISMO commit, así
-// que si las cachés no cambiaron desde la vista previa, tampoco cambiaron sus movimientos.
+// que si las cachés no cambiaron desde la vista previa, la suma de sus movimientos tampoco (un movimiento
+// que se agregó y se borró entre medias deja las dos iguales, y lo calculado sigue valiendo).
 //
 // Necesita conexión: sin señal avisa de una vez y no se escribe nada.
 import {
@@ -140,7 +142,7 @@ function rawLedgerDoc(firestore: Firestore, uid: string, entity: EntityRef): Doc
   return doc(firestore, col.path, entity.id);
 }
 
-/** Respaldo de los valores anteriores: el último recálculo, en el documento del usuario. */
+/** Respaldo de los valores anteriores: el último recálculo que corrigió saldos, en el documento del usuario. */
 function buildBackup(patches: LedgerPatch[]) {
   return {
     at: serverTimestamp(),
@@ -169,12 +171,15 @@ export async function applyRecalculation(
       });
 
       // El respaldo va en un campo del documento del usuario (como la limpieza de 0.7.0): las reglas
-      // no permiten colecciones nuevas. Guarda solo el último recálculo.
-      tx.set(
-        doc(firestore, 'users', uid),
-        { recalculationBackup: buildBackup(plan.patches) },
-        { merge: true },
-      );
+      // no permiten colecciones nuevas. Guarda solo el último recálculo que corrigió algún saldo:
+      // guardar solo semillas no cambia ningún saldo, así que no pisa el respaldo anterior.
+      if (plan.changes.length > 0) {
+        tx.set(
+          doc(firestore, 'users', uid),
+          { recalculationBackup: buildBackup(plan.patches) },
+          { merge: true },
+        );
+      }
       for (const patch of plan.patches) {
         tx.update(rawLedgerDoc(firestore, uid, patch.entity), {
           ...patch.fields,
