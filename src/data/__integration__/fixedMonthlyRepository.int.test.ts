@@ -8,6 +8,7 @@ import 'fake-indexeddb/auto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
 import {
+  deleteDoc,
   disableNetwork,
   doc,
   enableNetwork,
@@ -470,5 +471,56 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     const paid = await getById(fixedMonthlyCol(uid), fixed.id);
     expect(paid?.status).toBe('paid');
     expect(paid?.notApplicable).toBe(false);
+  });
+
+  // Revisión del PR 5: un fijo con auto-pago que se enlaza y luego se desenlaza (o se borra su
+  // movimiento) NO debe auto-pagarse otra vez: el movimiento del dueño sigue ahí y el gasto contaría doble.
+  it('desenlazar un fijo con auto-pago no lo vuelve a auto-pagar', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Enlace auto',
+      type: 'savings',
+      initialBalance: 2_000_000,
+    });
+    const txn = await anotarGasto(accId, 50_000);
+    const fixedId = await seedAutoFixed(accId, 50_000, 1);
+    await linkFixedToTransaction(uid, (await getById(fixedMonthlyCol(uid), fixedId))!, txn);
+
+    await revertFixedPayment(uid, (await getById(fixedMonthlyCol(uid), fixedId))!);
+
+    expect(await autoPayFixed(uid, fixedId, await autoOptions(accId))).toBe('not_due');
+    expect(await balanceOf(accId)).toBe(1_950_000);
+  });
+
+  it('el movimiento enlazado toma el mes del fijo y lo suelta al desenlazar', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Enlace mes',
+      type: 'savings',
+      initialBalance: 2_000_000,
+    });
+    const txn = await anotarGasto(accId, 1_600_000); // 5 de julio
+    const fixed = await seedFixed(accId, 1_650_000, '2026-08'); // el arriendo de agosto, pagado en julio
+
+    await linkFixedToTransaction(uid, fixed, txn);
+    expect((await getById(transactionsCol(uid), txn.id))?.periodMonth).toBe('2026-08');
+
+    await revertFixedPayment(uid, (await getById(fixedMonthlyCol(uid), fixed.id))!);
+    expect((await getById(transactionsCol(uid), txn.id))?.periodMonth).toBeNull();
+  });
+
+  it('deshacer un fijo enlazado cuyo movimiento ya no existe lo deja pendiente igual', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Enlace huérfano',
+      type: 'savings',
+      initialBalance: 2_000_000,
+    });
+    const txn = await anotarGasto(accId, 1_600_000);
+    const fixed = await seedFixed(accId, 1_650_000);
+    await linkFixedToTransaction(uid, fixed, txn);
+    // Otro dispositivo borró el movimiento sin que este lo supiera.
+    await deleteDoc(doc(transactionsCol(uid), txn.id));
+
+    await revertFixedPayment(uid, (await getById(fixedMonthlyCol(uid), fixed.id))!);
+
+    expect((await getById(fixedMonthlyCol(uid), fixed.id))?.status).toBe('pending');
   });
 });

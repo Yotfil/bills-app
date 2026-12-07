@@ -382,6 +382,11 @@ function rawTransactionDoc(uid: string, id: string): DocumentReference {
  * (`fixedMonthlyId`), en un solo lote. No crea otro movimiento ni toca saldos: el movimiento ya los movió
  * al anotarse. Reemplaza a "Ya estaba pagado (sin movimiento)", que dejaba el fijo pagado sin respaldo y
  * el gasto anotado contando aparte. `paidByLink` hace que "Deshacer pago" lo desenlace sin borrarlo.
+ * - El movimiento toma el MES del fijo (`periodMonth`), como al pagarlo desde la app: el arriendo de
+ *   enero pagado el 30 de diciembre consume el presupuesto de enero.
+ * - Si el fijo tiene día de cobro, queda la marca de ya auto-pagado (`autoPaidAt`): si después se
+ *   desenlaza o se borra el movimiento, el auto-pago no lo vuelve a pagar (contaría doble con el
+ *   movimiento del dueño). Es la misma regla de "Deshacer pago" tras un auto-pago.
  */
 export async function linkFixedToTransaction(
   uid: string,
@@ -389,12 +394,14 @@ export async function linkFixedToTransaction(
   txn: Transaction,
 ): Promise<void> {
   const batch = writeBatch(fixedMonthlyCol(uid).firestore);
+  const hasAutoPay = fixed.autoPayDay != null;
   batch.update(rawDoc(uid, fixed.id), {
-    ...paidFields(txn.source ?? fixed.paymentMethod, txn.amount, txn.id, false),
+    ...paidFields(txn.source ?? fixed.paymentMethod, txn.amount, txn.id, hasAutoPay),
     paidByLink: true,
   });
   batch.update(rawTransactionDoc(uid, txn.id), {
     fixedMonthlyId: fixed.id,
+    periodMonth: fixed.month,
     updatedAt: serverTimestamp(),
   });
   await batch.commit();
@@ -500,10 +507,16 @@ export async function revertFixedPayment(
   };
   if (fixed.transactionId && fixed.paidByLink) {
     const batch = writeBatch(fixedMonthlyCol(uid).firestore);
-    batch.update(rawTransactionDoc(uid, fixed.transactionId), {
-      fixedMonthlyId: null,
-      updatedAt: serverTimestamp(),
-    });
+    // El movimiento se desenlaza solo si sigue existiendo y apunta a ESTE fijo: otro dispositivo pudo
+    // borrarlo o enlazarlo a otro fijo (escribir a ciegas fallaría o le quitaría el enlace a ese otro).
+    const txnSnap = await getDoc(doc(transactionsCol(uid), fixed.transactionId));
+    if (txnSnap.exists() && txnSnap.data().fixedMonthlyId === fixed.id) {
+      batch.update(rawTransactionDoc(uid, fixed.transactionId), {
+        fixedMonthlyId: null,
+        periodMonth: null, // vuelve al mes de su fecha, como cualquier movimiento anotado a mano
+        updatedAt: serverTimestamp(),
+      });
+    }
     batch.update(rawDoc(uid, fixed.id), backToPending);
     await batch.commit();
     return;
