@@ -662,7 +662,9 @@ describe('TransactionForm', () => {
       amount: 200_000,
       concept: 'Hosting',
       categoryId: 'cat-1',
-      source: { kind: 'account', id: 'acc-usd-old' },
+      // Cuenta ACTIVA a propósito: con una archivada el formulario viejo ya caía a pesos y estas
+      // pruebas pasaban sin el arreglo.
+      source: { kind: 'account', id: 'acc-usd' },
       destination: null,
       foreignCurrency: null,
       foreignAmount: null,
@@ -691,7 +693,7 @@ describe('TransactionForm', () => {
         type: 'transfer',
         categoryId: null,
         source: { kind: 'account', id: 'acc-1' },
-        destination: { kind: 'account', id: 'acc-usd-old' },
+        destination: { kind: 'account', id: 'acc-usd' },
       } as unknown as Transaction;
       render(<TransactionForm existing={oldPesoTransfer} onDone={vi.fn()} />);
       fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
