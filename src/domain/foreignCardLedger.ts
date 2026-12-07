@@ -7,6 +7,7 @@
 //   expense    → +foreignAmount (la deuda en esa moneda SUBE al comprar)
 //   adjustment → ±foreignAmount según adjustmentDirection (reconciliar la deuda en esa moneda, §5.7)
 //   resto      → [] (el abono a deuda en divisa está fuera de alcance: se paga en COP a la TRM del día)
+import { roundForeign } from './foreignLedger';
 import type { TransactionDraft } from './types';
 
 type ForeignCardTxn = Pick<
@@ -42,4 +43,27 @@ export function foreignCardDelta(txn: ForeignCardTxn): ForeignCardDeltaEntry[] {
     default:
       return [];
   }
+}
+
+/**
+ * Recálculo total de los pools en divisa de las tarjetas (CLAUDE.md §9.3, Etapa 2 PR 6): por tarjeta y
+ * moneda, la semilla + Σ de los deltas en esa moneda. Espejo de `recomputeBalances` para `foreignDebts`.
+ * No cambia las semillas que recibe; los montos salen redondeados a centavos.
+ */
+export function recomputeForeignCardDebts(
+  seeds: Record<string, Record<string, number>>,
+  transactions: ForeignCardTxn[],
+): Record<string, Record<string, number>> {
+  const result: Record<string, Record<string, number>> = {};
+  for (const [cardId, pools] of Object.entries(seeds)) result[cardId] = { ...pools };
+  for (const txn of transactions) {
+    for (const delta of foreignCardDelta(txn)) {
+      const pools = (result[delta.cardId] ??= {});
+      pools[delta.currency] = (pools[delta.currency] ?? 0) + delta.amount;
+    }
+  }
+  for (const pools of Object.values(result)) {
+    for (const [currency, amount] of Object.entries(pools)) pools[currency] = roundForeign(amount);
+  }
+  return result;
 }
