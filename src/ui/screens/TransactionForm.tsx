@@ -355,8 +355,8 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
     if (type === 'expense') {
       return [...accountOpts, ...cardOpts];
     }
-    // Abono a deuda: solo cuentas COP (las deudas son COP; una cuenta en divisa tendría que
-    // pasar por un cambio de moneda, que por ahora es manual, fuera de la app).
+    // Abono a deuda: solo cuentas en pesos (§5.1). También el abono a la deuda en dólares de una
+    // tarjeta sale de una cuenta en pesos: los dólares abonados van en la pata de destino (D3).
     if (type === 'debt_payment') {
       return activeAccounts
         .filter((a) => !a.foreignCurrency)
@@ -703,8 +703,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       )}
       {type === 'debt_payment' && activeAccounts.some((a) => a.foreignCurrency) && (
         <p className="-mt-2 text-xs text-slate-400">
-          Las cuentas en otra moneda no aparecen: las deudas se pagan en pesos (el cambio de
-          moneda es manual por ahora).
+          Las cuentas en otra moneda no aparecen: los abonos salen de una cuenta en pesos.
         </p>
       )}
 

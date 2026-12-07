@@ -406,7 +406,7 @@ describe('TransactionForm', () => {
     const values = Array.from(sourceSelect.options).map((o) => o.value);
     expect(values).toContain('account:acc-1');
     expect(values).not.toContain('account:acc-usd');
-    expect(screen.getByText(/las deudas se pagan en pesos/i)).toBeInTheDocument();
+    expect(screen.getByText(/los abonos salen de una cuenta en pesos/i)).toBeInTheDocument();
   });
 
   it('transferencia: el destino ofrece todas las cuentas menos el origen (permite cross-moneda)', () => {
