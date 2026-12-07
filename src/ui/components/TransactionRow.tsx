@@ -1,5 +1,6 @@
 import { formatCop, formatForeignAmount } from '../../lib/currency';
 import { formatDayLabel, formatMonthLabel, formatTime, monthKey } from '../../lib/date';
+import { CARD_REFUND_CONCEPT, isCardRefund } from '../../domain/cardRefund';
 import type { TransactionType } from '../../domain/types';
 import type { TransactionRowProps } from './TransactionRowProps';
 
@@ -46,7 +47,9 @@ export function TransactionRow({
     txn.periodMonth && txn.periodMonth !== monthKey(txn.date)
       ? formatMonthLabel(txn.periodMonth)
       : null;
-  const subtitle = [showDay ? formatDayLabel(txn.date) : null, TYPE_LABEL[txn.type], methodName]
+  // Un ingreso que llega a una tarjeta es una devolución o un cashback (D4): bajó su deuda.
+  const typeLabel = isCardRefund(txn) ? CARD_REFUND_CONCEPT : TYPE_LABEL[txn.type];
+  const subtitle = [showDay ? formatDayLabel(txn.date) : null, typeLabel, methodName]
     .filter(Boolean)
     .join(' · ');
 
