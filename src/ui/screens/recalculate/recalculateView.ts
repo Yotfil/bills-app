@@ -1,7 +1,8 @@
 // Textos y formatos de la vista previa de "Recalcular saldos" (Etapa 2, PR 6). Helpers puros de la UI.
 import { formatCop, formatForeignAmount } from '../../../lib/currency';
+import { formatMonthLabel } from '../../../lib/date';
 import type { BalanceChange } from '../../../domain/recalculation';
-import type { FixedPaymentAudit } from '../../../domain/ledgerAudit';
+import type { FixedPaymentAudit, OrphanPayment } from '../../../domain/ledgerAudit';
 
 /** Qué número cambia, en palabras del dueño: "Saldo", "Deuda en USD"… */
 export function balanceChangeLabel(change: BalanceChange): string {
@@ -36,4 +37,13 @@ export function auditIssueCount(audit: FixedPaymentAudit): number {
     audit.missingPayments.length +
     audit.repeatedFixeds.length
   );
+}
+
+/** Por qué un pago de un fijo quedó suelto, en palabras del dueño. */
+export function orphanText(orphan: OrphanPayment): string {
+  if (!orphan.fixed) return 'Dice pagar un fijo que ya no existe.';
+  const fixed = `${orphan.fixed.name} (${formatMonthLabel(orphan.fixed.month)})`;
+  if (orphan.reason === 'fixed_not_paid')
+    return `Pagó ${fixed}, pero ese fijo figura sin pagar. Si lo pagas otra vez, quedará repetido.`;
+  return `Dice pagar ${fixed}, pero ese fijo no lo reconoce.`;
 }

@@ -1,7 +1,7 @@
 import { formatCop } from '../../../lib/currency';
 import { formatDayLabel, formatMonthLabel } from '../../../lib/date';
 import { AuditPaymentLine } from './AuditPaymentLine';
-import { auditIssueCount } from './recalculateView';
+import { auditIssueCount, orphanText } from './recalculateView';
 import type { FixedAuditListProps } from './FixedAuditListProps';
 
 // Diagnóstico de los pagos de fijos (Etapa 2, PR 6). Recalcular no los toca: solo los muestra para que
@@ -38,11 +38,7 @@ export function FixedAuditList({ audit }: FixedAuditListProps) {
                 <span className="text-slate-400"> (lo anotaste tú)</span>
               )}
             </p>
-            <p className="mt-0.5 text-slate-500">
-              {orphan.fixed
-                ? `Dice pagar ${orphan.fixed.name} (${formatMonthLabel(orphan.fixed.month)}), pero ese fijo no lo reconoce.`
-                : 'Dice pagar un fijo que ya no existe.'}
-            </p>
+            <p className="mt-0.5 text-slate-500">{orphanText(orphan)}</p>
           </li>
         ))}
         {audit.missingPayments.map((missing) => (
