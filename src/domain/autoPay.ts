@@ -16,6 +16,7 @@ export function isAutoPayDue(
 ): boolean {
   if (fixed.autoPayDay == null) return false;
   if (fixed.status !== 'pending') return false;
+  if (fixed.notApplicable) return false; // "Este mes no aplica" (D12): no se cobra este mes
   if (fixed.autoPaidAt) return false; // ya se auto-registró este mes (aunque se haya deshecho)
   // En meses cortos (p.ej. día 31 en febrero) se dispara el último día del mes.
   const effectiveDay = Math.min(fixed.autoPayDay, daysInMonth);

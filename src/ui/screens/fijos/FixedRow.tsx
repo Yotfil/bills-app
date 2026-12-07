@@ -9,6 +9,7 @@ const STATUS_BADGE: Record<FixedStatus, { label: string; className: string }> = 
   allocated: { label: 'Destinado', className: 'bg-amber-100 text-amber-700' },
   paid: { label: 'Pagado', className: 'bg-emerald-100 text-emerald-700' },
 };
+const NOT_APPLICABLE_BADGE = { label: 'No aplica', className: 'bg-slate-100 text-slate-400' };
 
 export function FixedRow({
   fixed,
@@ -16,6 +17,8 @@ export function FixedRow({
   onUnallocate,
   onPay,
   onLink,
+  onNotApplicable,
+  onApplicable,
   onRevert,
   selected = false,
   onToggleSelect,
@@ -23,7 +26,9 @@ export function FixedRow({
   onToggleMute,
   nested = false,
 }: FixedRowProps) {
-  const badge = STATUS_BADGE[fixed.status];
+  // "Este mes no aplica" (D12): el estado guardado sigue en 'pending', pero ya no está pendiente.
+  const notApplicable = !!fixed.notApplicable && fixed.status !== 'paid';
+  const badge = notApplicable ? NOT_APPLICABLE_BADGE : STATUS_BADGE[fixed.status];
 
   return (
     <li
@@ -69,7 +74,18 @@ export function FixedRow({
         </div>
       </div>
 
-      {fixed.status !== 'paid' && (
+      {notApplicable && (
+        <button
+          data-track="fijo_si_aplica"
+          type="button"
+          onClick={onApplicable}
+          className="mt-3 w-full rounded-lg border border-slate-300 py-2 text-sm text-slate-500"
+        >
+          Este mes sí aplica
+        </button>
+      )}
+
+      {fixed.status !== 'paid' && !notApplicable && (
         <div className="mt-3 flex gap-2">
           {fixed.status === 'pending' && (
             <button
@@ -102,17 +118,28 @@ export function FixedRow({
         </div>
       )}
 
-      {fixed.status !== 'paid' && (
+      {fixed.status !== 'paid' && !notApplicable && (
         // "Ya lo anoté" (D2): si ya se anotó el pago a mano, se enlaza con ese movimiento en vez de
-        // crear otro (antes "Ya estaba pagado (sin movimiento)", que no dejaba respaldo).
-        <button
-          data-track="fijo_ya_lo_anote"
-          type="button"
-          onClick={onLink}
-          className="mt-2 w-full text-center text-xs text-slate-400 underline"
-        >
-          Ya lo anoté
-        </button>
+        // crear otro (antes "Ya estaba pagado (sin movimiento)", que no dejaba respaldo). "Este mes no
+        // aplica" (D12): no se cobra este mes o lo pagó otra persona; sale de pendientes.
+        <div className="mt-2 flex justify-center gap-4 text-xs text-slate-400">
+          <button
+            data-track="fijo_ya_lo_anote"
+            type="button"
+            onClick={onLink}
+            className="underline"
+          >
+            Ya lo anoté
+          </button>
+          <button
+            data-track="fijo_no_aplica"
+            type="button"
+            onClick={onNotApplicable}
+            className="underline"
+          >
+            Este mes no aplica
+          </button>
+        </div>
       )}
 
       {fixed.status === 'paid' && (

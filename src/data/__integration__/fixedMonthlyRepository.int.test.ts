@@ -25,6 +25,9 @@ import {
   clearFixedMonthly,
   deleteFixedMonthly,
   linkFixedToTransaction,
+  markFixedAllocated,
+  markFixedApplicable,
+  markFixedNotApplicable,
   payFixed,
   revertFixedPayment,
 } from '../fixedMonthlyRepository';
@@ -430,5 +433,42 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(stillThere).not.toBeNull();
     expect(stillThere?.fixedMonthlyId).toBeNull();
     expect(await balanceOf(accId)).toBe(400_000);
+  });
+
+  // D12 (Etapa 2, PR 5): "Este mes no aplica" saca el fijo de pendientes sin tocar saldos.
+  it('"Este mes no aplica" libera lo destinado y se puede deshacer, sin mover saldos', async () => {
+    const accId = await createAccount(uid, {
+      name: 'No aplica',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const fixed = await seedFixed(accId, 120_000);
+    await markFixedAllocated(uid, fixed.id);
+
+    await markFixedNotApplicable(uid, fixed.id);
+    const skipped = await getById(fixedMonthlyCol(uid), fixed.id);
+    expect(skipped?.notApplicable).toBe(true);
+    expect(skipped?.status).toBe('pending'); // ya no reserva plata
+    expect(skipped?.allocatedAt).toBeNull();
+
+    await markFixedApplicable(uid, fixed.id);
+    expect((await getById(fixedMonthlyCol(uid), fixed.id))?.notApplicable).toBe(false);
+    expect(await balanceOf(accId)).toBe(1_000_000);
+  });
+
+  it('pagar un fijo marcado "no aplica" apaga la marca (al final sí aplicó)', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Sí aplicó',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const fixed = await seedFixed(accId, 120_000);
+    await markFixedNotApplicable(uid, fixed.id);
+
+    await payFixed(uid, fixed, { amount: 120_000, paymentMethod: fixed.paymentMethod });
+
+    const paid = await getById(fixedMonthlyCol(uid), fixed.id);
+    expect(paid?.status).toBe('paid');
+    expect(paid?.notApplicable).toBe(false);
   });
 });

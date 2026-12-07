@@ -218,6 +218,27 @@ export async function markFixedAllocated(
   });
 }
 
+/**
+ * "Este mes no aplica" (D12, Etapa 2, PR 5): el fijo no se cobra este mes (o lo pagó otra persona). Sale
+ * de pendientes sin tocar saldos ni contar como pagado, y el auto-pago no lo toca. El estado queda en
+ * 'pending' (las reglas solo admiten tres estados): si estaba destinado, vuelve a pendiente y libera su
+ * reserva (el reservado cuenta los destinados). Solo para fijos sin pagar (la pantalla no lo ofrece en
+ * un pagado).
+ */
+export async function markFixedNotApplicable(uid: string, id: string): Promise<void> {
+  await updateDoc(rawDoc(uid, id), {
+    notApplicable: true,
+    status: 'pending',
+    allocatedAt: null,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/** Deshace "Este mes no aplica": el fijo vuelve a estar pendiente. */
+export async function markFixedApplicable(uid: string, id: string): Promise<void> {
+  await updateDoc(rawDoc(uid, id), { notApplicable: false, updatedAt: serverTimestamp() });
+}
+
 /** Deshacer un destinado (Destinado → Pendiente) antes de pagar: libera el reservado. */
 export async function markFixedPending(uid: string, id: string): Promise<void> {
   await updateDoc(rawDoc(uid, id), {
