@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { FIRESTORE_EMULATOR_URL } from './ports';
 
 // Helpers de e2e (CLAUDE.md §12.2). Corren contra el Emulator Suite: cada test crea un
 // usuario nuevo con correo único, así que su árbol `users/{uid}` queda aislado del resto
@@ -12,7 +13,6 @@ export function uniqueEmail(): string {
 
 const PASSWORD = 'test1234';
 
-const FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
 const EMULATOR_PROJECT = 'demo-bills';
 
 /**
@@ -23,7 +23,7 @@ const EMULATOR_PROJECT = 'demo-bills';
  */
 export async function allowEmail(email: string): Promise<void> {
   const path = `projects/${EMULATOR_PROJECT}/databases/(default)/documents/allowlist/${encodeURIComponent(email)}`;
-  const res = await fetch(`http://${FIRESTORE_EMULATOR_HOST}/v1/${path}`, {
+  const res = await fetch(`${FIRESTORE_EMULATOR_URL}/v1/${path}`, {
     method: 'PATCH',
     headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
     body: JSON.stringify({ fields: {} }),

@@ -17,8 +17,8 @@
     "test:coverage": "vitest run --coverage",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",
-    "dev:e2e": "VITE_USE_EMULATOR=1 vite --port 5174 --strictPort",
-    "emulators": "PATH=\"/opt/homebrew/opt/openjdk/bin:$PATH\" firebase emulators:start --only auth,firestore --project demo-bills",
+    "dev:e2e": "VITE_USE_EMULATOR=1 vite --strictPort --port ${E2E_PORT:-5174}",
+    "emulators": "node scripts/emulators.mjs",
     "firebase:login": "firebase login",
     "deploy:rules": "firebase deploy --only firestore:rules"
   },
