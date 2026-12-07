@@ -183,12 +183,21 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   const metrics = useCaptureMetrics(existing ? 'edit' : 'new', { surface });
   // Error de una comprobación previa del formulario. Al registro va un código fijo, NUNCA el
   // mensaje: algunos mensajes incluyen el nombre de la cuenta.
+  // Devolución o cashback (D4 y D14): un ingreso que llega a una TARJETA baja su deuda.
+  const isRefund = isCardRefund({ type, destination });
+  // Concepto que se guarda si el dueño no escribe uno.
+  const fallbackConcept = (categoryName?: string) =>
+    isRefund ? CARD_REFUND_CONCEPT : defaultConcept(type, categoryName);
   // ¿El concepto lo escribió el dueño? Si queda vacío se guarda el nombre de la categoría (o el del
   // tipo), y al editar ese texto vuelve prellenado: no cuenta como concepto escrito.
   const isTypedConcept = (text: string) => {
     const value = text.trim();
-    if (value === '' || value === defaultConcept(type)) return false;
-    if (isRefund && value === CARD_REFUND_CONCEPT) return false;
+    if (value === '' || value === fallbackConcept()) return false;
+    // Al editar un ingreso y cambiarle el destino (cuenta ↔ tarjeta), el texto prellenado es el
+    // concepto por defecto del OTRO caso: tampoco lo escribió el dueño.
+    if (type === 'income' && (value === defaultConcept(type) || value === CARD_REFUND_CONCEPT)) {
+      return false;
+    }
     return !spendCategories.some((category) => category.name === value);
   };
   const failCheck = (message: string) => {
@@ -241,9 +250,8 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   // El total asignado a presupuestos no puede exceder el monto del ingreso (§5.9).
   const boostsTotal = boosts.reduce((sum, r) => sum + (Math.round(Number(r.amount)) || 0), 0);
   const incomeAmount = entryCurrency ? (foreignCop ?? 0) : Math.round(Number(amount)) || 0;
-  // Devolución o cashback (D4 y D14): un ingreso que llega a una TARJETA baja su deuda. No es plata
-  // nueva: no ofrece subir presupuestos (y los que se hubieran agregado antes no viajan ni bloquean).
-  const isRefund = isCardRefund({ type, destination });
+  // Una devolución no es plata nueva: no ofrece subir presupuestos (y los que se hubieran agregado
+  // antes no viajan ni bloquean).
   const offersBoosts = type === 'income' && !isRefund;
   const boostsExceedIncome = offersBoosts && boostsTotal > incomeAmount;
 
@@ -522,14 +530,13 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
         type,
         amount: entryCurrency ? (foreignCop ?? 0) : Math.round(Number(amount) || 0),
         date: fromDateInputValue(dateValue),
+        // En un ingreso, un concepto que no escribió el dueño sigue al destino: "Ingreso" si entra a
+        // una cuenta, "Devolución" si llega a una tarjeta.
         concept:
-          concept ||
-          (isRefund
-            ? CARD_REFUND_CONCEPT
-            : defaultConcept(
-                type,
-                categoryId ? spendCategories.find((c) => c.id === categoryId)?.name : undefined,
-              )),
+          (type === 'income' && !isTypedConcept(concept) ? '' : concept) ||
+          fallbackConcept(
+            categoryId ? spendCategories.find((c) => c.id === categoryId)?.name : undefined,
+          ),
         categoryId: type === 'expense' ? categoryId : null,
         source: type === 'income' ? null : source,
         destination:

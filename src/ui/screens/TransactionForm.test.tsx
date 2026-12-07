@@ -703,7 +703,11 @@ describe('TransactionForm', () => {
       fillAmount('35000');
       fireEvent.change(screen.getByLabelText('Entra a'), { target: { value: 'account:acc-1' } });
       fireEvent.click(screen.getByRole('button', { name: /Agregar/ }));
-      // Un aumento mayor que el ingreso bloquea guardar... mientras el destino sea una cuenta.
+      // Un aumento completo (con su presupuesto) y mayor que el ingreso: viajaría si no se soltara, y
+      // bloquea guardar mientras el destino sea una cuenta.
+      fireEvent.change(screen.getByLabelText('Presupuesto a aumentar'), {
+        target: { value: 'b-1' },
+      });
       fireEvent.change(screen.getByPlaceholderText('Monto'), { target: { value: '900000' } });
       fireEvent.change(screen.getByLabelText('Entra a'), { target: { value: 'card:tc-1' } });
       fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
@@ -728,6 +732,70 @@ describe('TransactionForm', () => {
         kind: 'account',
         id: 'acc-1',
       });
+    });
+
+    // Ingreso a una cuenta, ya guardado, con un aumento de presupuesto y sin concepto escrito.
+    const boostedIncome = {
+      id: 'txn-ingreso',
+      type: 'income',
+      amount: 500_000,
+      concept: 'Ingreso',
+      categoryId: null,
+      source: null,
+      destination: { kind: 'account', id: 'acc-1' },
+      adjustmentDirection: null,
+      tags: [],
+      note: null,
+      fixedMonthlyId: null,
+      periodMonth: null,
+      budgetBoosts: [{ budgetId: 'b-1', month: '2026-11', amount: 100_000 }],
+      date: { toDate: () => new Date(2026, 10, 20, 12) },
+    } as unknown as Transaction;
+
+    it('editar un ingreso con aumentos y pasarlo a la tarjeta suelta los aumentos', async () => {
+      budgetsFeed.items = [
+        { id: 'b-1', categoryId: 'cat-1', monthlyLimit: 400_000, active: true, archived: false },
+      ];
+      render(<TransactionForm existing={boostedIncome} onDone={vi.fn()} />);
+      expect(screen.getByLabelText('Presupuesto a aumentar')).toHaveValue('b-1');
+      fireEvent.change(screen.getByLabelText('Entra a'), { target: { value: 'card:tc-1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+      // Con `[]` el servicio revierte los aumentos viejos y borrarlo después no los revierte doble.
+      await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+      const draft = vi.mocked(queueTransactionEdit).mock.calls[0]![2];
+      expect(draft.destination).toEqual({ kind: 'card', id: 'tc-1' });
+      expect(draft.budgetBoosts).toEqual([]);
+    });
+
+    it('el concepto por defecto sigue al destino: "Ingreso" pasa a "Devolución" y al revés', async () => {
+      const first = render(<TransactionForm existing={boostedIncome} onDone={vi.fn()} />);
+      fireEvent.change(screen.getByLabelText('Entra a'), { target: { value: 'card:tc-1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+      await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(queueTransactionEdit).mock.calls[0]![2].concept).toBe('Devolución');
+      first.unmount();
+
+      const refund = {
+        ...boostedIncome,
+        concept: 'Devolución',
+        destination: { kind: 'card', id: 'tc-1' },
+        budgetBoosts: [],
+      } as unknown as Transaction;
+      render(<TransactionForm existing={refund} onDone={vi.fn()} />);
+      fireEvent.change(screen.getByLabelText('Entra a'), { target: { value: 'account:acc-1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+      await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(queueTransactionEdit).mock.calls[1]![2].concept).toBe('Ingreso');
+    });
+
+    it('un concepto escrito por el dueño no se cambia al pasar a la tarjeta', async () => {
+      const named = { ...boostedIncome, concept: 'Reembolso Amazon' } as unknown as Transaction;
+      render(<TransactionForm existing={named} onDone={vi.fn()} />);
+      fireEvent.change(screen.getByLabelText('Entra a'), { target: { value: 'card:tc-1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+      await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(queueTransactionEdit).mock.calls[0]![2].concept).toBe('Reembolso Amazon');
     });
 
     it('al editar una devolución, "Entra a" muestra su tarjeta', () => {
