@@ -6,14 +6,16 @@
 import 'fake-indexeddb/auto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { deleteField, doc, getDocFromServer, updateDoc } from 'firebase/firestore';
+import { deleteDoc, deleteField, doc, getDocFromServer, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { accountsCol } from '../collections';
+import { accountsCol, cardsCol, loansCol } from '../collections';
 import { createAccount } from '../accountRepository';
+import { createCard } from '../cardRepository';
+import { createLoan } from '../loanRepository';
 import { createTransaction } from '../transactionService';
 import { applyRecalculation, previewRecalculation } from '../recalculationService';
 import { nowTimestamp } from '../../lib/date';
-import type { Account, TransactionDraft } from '../../domain/types';
+import type { Account, CreditCard, Loan, TransactionDraft } from '../../domain/types';
 
 const FIRESTORE_HOST = '127.0.0.1:8080';
 const PROJECT = 'demo-bills';
@@ -85,9 +87,25 @@ describe.skipIf(!ENABLED)('recalculationService (integración con emulador)', ()
     if (!data) throw new Error(`La cuenta ${id} no existe`);
     return data;
   };
+  const serverCard = async (id: string): Promise<CreditCard> => {
+    const data = (await getDocFromServer(doc(cardsCol(uid), id))).data();
+    if (!data) throw new Error(`La tarjeta ${id} no existe`);
+    return data;
+  };
+  const serverLoan = async (id: string): Promise<Loan> => {
+    const data = (await getDocFromServer(doc(loansCol(uid), id))).data();
+    if (!data) throw new Error(`El crédito ${id} no existe`);
+    return data;
+  };
   /** Desfasa una caché a propósito, como lo haría un bug: escribe el campo sin movimiento. */
+  const corruptAt = (path: string, id: string, fields: Record<string, unknown>) =>
+    updateDoc(doc(db!, path, id), fields);
   const corrupt = (id: string, fields: Record<string, unknown>) =>
-    updateDoc(doc(db!, accountsCol(uid).path, id), fields);
+    corruptAt(accountsCol(uid).path, id, fields);
+  const corruptCard = (id: string, fields: Record<string, unknown>) =>
+    corruptAt(cardsCol(uid).path, id, fields);
+  const corruptLoan = (id: string, fields: Record<string, unknown>) =>
+    corruptAt(loansCol(uid).path, id, fields);
 
   it('la vista previa muestra el desfase sin escribir; aplicar lo corrige y guarda respaldo', async () => {
     const accId = await createAccount(uid, {
@@ -164,6 +182,125 @@ describe.skipIf(!ENABLED)('recalculationService (integración con emulador)', ()
     const again = await previewRecalculation(uid);
     await applyRecalculation(uid, again.plan);
     expect((await serverAccount(accId)).cachedBalance).toBe(490_000);
+  });
+
+  it('una tarjeta vieja: guarda sus semillas y después corrige la deuda en pesos y en divisa', async () => {
+    const cardId = await createCard(uid, {
+      name: 'Visa',
+      creditLimit: 5_000_000,
+      initialDebt: 100_000,
+    });
+    const card = { kind: 'card', id: cardId } as const;
+    // Una compra en dólares solo mueve el pool en USD de la tarjeta (20 USD); la deuda en pesos no.
+    await createTransaction(
+      uid,
+      draft({ amount: 80_000, source: card, foreignCurrency: 'USD', foreignAmount: 20 }),
+    );
+    // Como una tarjeta de antes de guardar semillas.
+    await corruptCard(cardId, { initialDebt: deleteField(), initialForeignDebts: deleteField() });
+
+    const first = await previewRecalculation(uid);
+    expect(first.plan.changes.filter((c) => c.entity.id === cardId)).toEqual([]);
+    expect(await applyRecalculation(uid, first.plan)).toBe('applied');
+    const seeded = await serverCard(cardId);
+    expect(seeded.initialDebt).toBe(100_000);
+    expect(seeded.initialForeignDebts).toEqual({}); // 20 USD de deuda − 20 USD de movimientos
+    expect(seeded.cachedDebt).toBe(100_000);
+    expect(seeded.foreignDebts).toEqual({ USD: 20 });
+
+    await corruptCard(cardId, { cachedDebt: 90_000, foreignDebts: { USD: 15 } });
+    const second = await previewRecalculation(uid);
+    expect(second.plan.changes.filter((c) => c.entity.id === cardId)).toEqual([
+      expect.objectContaining({
+        measure: 'debt',
+        currency: null,
+        current: 90_000,
+        correct: 100_000,
+      }),
+      expect.objectContaining({ measure: 'debt', currency: 'USD', current: 15, correct: 20 }),
+    ]);
+    expect(await applyRecalculation(uid, second.plan)).toBe('applied');
+    const fixed = await serverCard(cardId);
+    expect(fixed.cachedDebt).toBe(100_000);
+    expect(fixed.foreignDebts).toEqual({ USD: 20 });
+
+    // El respaldo guarda solo el último recálculo: reemplaza al anterior, no se acumula.
+    const backup = (await getDocFromServer(doc(db!, 'users', uid))).data()?.recalculationBackup as {
+      at: unknown;
+      entries: Array<{ kind: string; id: string; before: Record<string, unknown> }>;
+    };
+    expect(backup.at).toBeTruthy();
+    expect(backup.entries).toEqual([
+      expect.objectContaining({
+        kind: 'card',
+        id: cardId,
+        before: expect.objectContaining({ cachedDebt: 90_000, foreignDebts: { USD: 15 } }),
+      }),
+    ]);
+  });
+
+  it('un crédito viejo: guarda su semilla y después corrige el saldo por pagar', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Paga',
+      type: 'savings',
+      initialBalance: 900_000,
+    });
+    const loanId = await createLoan(uid, {
+      name: 'Carro',
+      originalAmount: 8_000_000,
+      currentBalance: 5_000_000,
+      monthlyPayment: 500_000,
+    });
+    await createTransaction(
+      uid,
+      draft({
+        type: 'debt_payment',
+        amount: 500_000,
+        categoryId: null,
+        source: { kind: 'account', id: accId },
+        destination: { kind: 'loan', id: loanId },
+      }),
+    ); // 4.500.000
+    await corruptLoan(loanId, { seedBalance: deleteField() });
+
+    const first = await previewRecalculation(uid);
+    expect(first.plan.changes.filter((c) => c.entity.id === loanId)).toEqual([]);
+    expect(await applyRecalculation(uid, first.plan)).toBe('applied');
+    expect((await serverLoan(loanId)).seedBalance).toBe(5_000_000);
+
+    await corruptLoan(loanId, { cachedBalance: 4_400_000 });
+    const second = await previewRecalculation(uid);
+    expect(second.plan.changes.find((c) => c.entity.id === loanId)).toMatchObject({
+      current: 4_400_000,
+      correct: 4_500_000,
+    });
+    expect(await applyRecalculation(uid, second.plan)).toBe('applied');
+    expect((await serverLoan(loanId)).cachedBalance).toBe(4_500_000);
+  });
+
+  it('si una entidad se borró después de la vista previa, no escribe nada y pide repetir', async () => {
+    const keepId = await createAccount(uid, {
+      name: 'Sigue',
+      type: 'savings',
+      initialBalance: 300_000,
+    });
+    const goneId = await createAccount(uid, {
+      name: 'Se va',
+      type: 'savings',
+      initialBalance: 200_000,
+    });
+    await corrupt(keepId, { cachedBalance: 250_000 });
+    await corrupt(goneId, { cachedBalance: 150_000 });
+    const preview = await previewRecalculation(uid);
+
+    await deleteDoc(accountRef(goneId));
+
+    expect(await applyRecalculation(uid, preview.plan)).toBe('stale');
+    expect((await serverAccount(keepId)).cachedBalance).toBe(250_000); // nada a medias
+
+    const again = await previewRecalculation(uid);
+    expect(await applyRecalculation(uid, again.plan)).toBe('applied');
+    expect((await serverAccount(keepId)).cachedBalance).toBe(300_000);
   });
 
   it('la vista previa lista un pago de un fijo que ya no existe', async () => {
