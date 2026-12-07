@@ -8,6 +8,7 @@
 //   - cuenta.cachedBalance: sube con ingresos, baja con gastos/salidas.
 //   - tarjeta.cachedDebt: sube al gastar con la tarjeta, baja al abonar (deuda, no saldo).
 //   - crédito.cachedBalance: el saldo que falta por pagar; baja al abonar.
+import { isForeignCardPayment } from './foreignCardLedger';
 import type { TransactionDraft } from './types';
 import type { LedgerDelta } from './LedgerDelta';
 import type { BalanceSeeds } from './BalanceSeeds';
@@ -63,7 +64,7 @@ export function transactionDelta(txn: TransactionDraft): LedgerDelta {
       // divisa (vía foreignCardDelta), igual que un gasto en divisa lo sube. La cuenta sí baja por
       // `amount`: son los pesos que salieron.
       if (source?.kind === 'account') add(delta.accounts, source.id, -amount);
-      if (destination?.kind === 'card' && !txn.destinationForeignAmount)
+      if (destination?.kind === 'card' && !isForeignCardPayment(txn))
         add(delta.cards, destination.id, -amount);
       else if (destination?.kind === 'loan') add(delta.loans, destination.id, -amount);
       break;

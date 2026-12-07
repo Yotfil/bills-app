@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { foreignCardDelta, recomputeForeignCardDebts } from '../foreignCardLedger';
+import {
+  foreignCardDelta,
+  isForeignCardPayment,
+  recomputeForeignCardDebts,
+} from '../foreignCardLedger';
+import { transactionDelta } from '../ledger';
+import { makeTxn } from './fixtures';
 
 // Tarjeta multimoneda (2026-07-07): un gasto/ajuste en divisa con tarjeta mueve el pool de SU moneda
 // (foreignDebts[moneda]), no la deuda COP. El signo lo deriva el tipo; el delta lleva la moneda.
@@ -13,6 +19,7 @@ describe('foreignCardDelta', () => {
       foreignCardDelta({
         type: 'expense',
         source: card('tc'),
+        destination: null,
         foreignCurrency: 'USD',
         foreignAmount: 52.1,
         adjustmentDirection: null,
@@ -24,6 +31,7 @@ describe('foreignCardDelta', () => {
     const base = {
       type: 'adjustment' as const,
       source: card('tc'),
+      destination: null,
       foreignCurrency: 'EUR',
       foreignAmount: 30,
     };
@@ -40,6 +48,7 @@ describe('foreignCardDelta', () => {
       foreignCardDelta({
         type: 'expense',
         source: account('a'),
+        destination: null,
         foreignCurrency: 'USD',
         foreignAmount: 10,
         adjustmentDirection: null,
@@ -52,6 +61,7 @@ describe('foreignCardDelta', () => {
       foreignCardDelta({
         type: 'expense',
         source: card('tc'),
+        destination: null,
         foreignCurrency: null,
         foreignAmount: null,
         adjustmentDirection: null,
@@ -61,6 +71,7 @@ describe('foreignCardDelta', () => {
       foreignCardDelta({
         type: 'expense',
         source: card('tc'),
+        destination: null,
         foreignCurrency: null,
         foreignAmount: 10,
         adjustmentDirection: null,
@@ -74,6 +85,7 @@ describe('foreignCardDelta', () => {
         foreignCardDelta({
           type,
           source: card('tc'),
+          destination: null,
           foreignCurrency: 'USD',
           foreignAmount: 10,
           adjustmentDirection: null,
@@ -126,6 +138,7 @@ describe('foreignCardDelta — abono a la deuda en divisa', () => {
       {
         type: 'expense',
         source: card('tc'),
+        destination: null,
         foreignCurrency: 'USD',
         foreignAmount: 20.25,
         adjustmentDirection: null,
@@ -133,6 +146,51 @@ describe('foreignCardDelta — abono a la deuda en divisa', () => {
       usdPayment,
     ]);
     expect(result).toEqual({ tc: { USD: 99.75, EUR: 30 } });
+  });
+});
+
+// El ledger en pesos (`cachedDebt`) y el de divisa (`foreignDebts`) deciden con la MISMA condición si
+// un abono es a la deuda en divisa: si cada uno usara la suya, un abono podría bajar las dos deudas o
+// ninguna.
+describe('isForeignCardPayment — una sola condición para los dos ledgers', () => {
+  const pesoPayment = makeTxn({
+    type: 'debt_payment',
+    amount: 480_000,
+    source: account('cop'),
+    destination: card('tc'),
+    categoryId: null,
+  });
+  const usdPayment = makeTxn({
+    ...pesoPayment,
+    destinationForeignCurrency: 'USD',
+    destinationForeignAmount: 120.5,
+  });
+  // Cuántas de las dos deudas de la tarjeta mueve el abono.
+  const movedDebts = (txn: typeof pesoPayment) =>
+    Number(transactionDelta(txn).cards.tc !== undefined) + foreignCardDelta(txn).length;
+
+  it('lo es con monto, moneda y una tarjeta de destino', () => {
+    expect(isForeignCardPayment(usdPayment)).toBe(true);
+    expect(isForeignCardPayment(pesoPayment)).toBe(false);
+    expect(isForeignCardPayment({ ...usdPayment, destination: { kind: 'loan', id: 'l' } })).toBe(
+      false,
+    );
+    expect(isForeignCardPayment({ ...usdPayment, type: 'transfer' })).toBe(false);
+  });
+
+  it('un abono a tarjeta mueve exactamente una deuda: la de pesos o la de la divisa', () => {
+    expect(movedDebts(pesoPayment)).toBe(1);
+    expect(transactionDelta(pesoPayment).cards.tc).toBe(-480_000);
+    expect(movedDebts(usdPayment)).toBe(1);
+    expect(foreignCardDelta(usdPayment)).toEqual([
+      { cardId: 'tc', currency: 'USD', amount: -120.5 },
+    ]);
+  });
+
+  it('con datos a medias (monto sin moneda) sigue moviendo una sola: la de pesos', () => {
+    const halfFilled = { ...usdPayment, destinationForeignCurrency: null };
+    expect(movedDebts(halfFilled)).toBe(1);
+    expect(transactionDelta(halfFilled).cards.tc).toBe(-480_000);
   });
 });
 
@@ -144,6 +202,7 @@ describe('recomputeForeignCardDebts', () => {
       {
         type: 'expense',
         source: card('tc'),
+        destination: null,
         foreignCurrency: 'USD',
         foreignAmount: 52.1,
         adjustmentDirection: null,
@@ -151,6 +210,7 @@ describe('recomputeForeignCardDebts', () => {
       {
         type: 'expense',
         source: card('tc'),
+        destination: null,
         foreignCurrency: 'EUR',
         foreignAmount: 30,
         adjustmentDirection: null,
@@ -158,6 +218,7 @@ describe('recomputeForeignCardDebts', () => {
       {
         type: 'adjustment',
         source: card('tc'),
+        destination: null,
         foreignCurrency: 'USD',
         foreignAmount: 2.1,
         adjustmentDirection: 'decrease',
@@ -171,6 +232,7 @@ describe('recomputeForeignCardDebts', () => {
       {
         type: 'expense',
         source: card('tc'),
+        destination: null,
         foreignCurrency: null,
         foreignAmount: null,
         adjustmentDirection: null,
@@ -178,6 +240,7 @@ describe('recomputeForeignCardDebts', () => {
       {
         type: 'expense',
         source: account('acc-usd'),
+        destination: null,
         foreignCurrency: 'USD',
         foreignAmount: 9,
         adjustmentDirection: null,
@@ -192,6 +255,7 @@ describe('recomputeForeignCardDebts', () => {
       {
         type: 'expense',
         source: card('tc'),
+        destination: null,
         foreignCurrency: 'USD',
         foreignAmount: 0.2,
         adjustmentDirection: null,

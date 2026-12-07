@@ -15,17 +15,42 @@
 import { roundForeign } from './foreignLedger';
 import type { TransactionDraft } from './types';
 
-/** Lo que lee el ledger en divisa de un movimiento. El destino solo lo usa el abono (D3). */
+/**
+ * Lo que lee el ledger en divisa de un movimiento. `destination` es obligatorio aunque solo lo use el
+ * abono (D3): un objeto recortado, sin destino, compilaría igual y el abono en divisa no movería (ni
+ * revertiría) su deuda.
+ */
 export type ForeignCardTxn = Pick<
   TransactionDraft,
-  'type' | 'source' | 'foreignCurrency' | 'foreignAmount' | 'adjustmentDirection'
-> &
-  Partial<
-    Pick<
-      TransactionDraft,
-      'destination' | 'destinationForeignCurrency' | 'destinationForeignAmount'
-    >
-  >;
+  | 'type'
+  | 'source'
+  | 'destination'
+  | 'foreignCurrency'
+  | 'foreignAmount'
+  | 'adjustmentDirection'
+  | 'destinationForeignCurrency'
+  | 'destinationForeignAmount'
+>;
+
+/**
+ * ¿Es un abono a la deuda EN DIVISA de una tarjeta (D3)? Lo es con monto y moneda del destino y una
+ * tarjeta como destino. Es la ÚNICA condición: la usan este ledger (baja el pool de la divisa) y el de
+ * pesos (`transactionDelta`, que entonces no toca `cachedDebt`), para que un abono mueva siempre una
+ * sola de las dos deudas.
+ */
+export function isForeignCardPayment(
+  txn: Pick<
+    TransactionDraft,
+    'type' | 'destination' | 'destinationForeignCurrency' | 'destinationForeignAmount'
+  >,
+): boolean {
+  return (
+    txn.type === 'debt_payment' &&
+    txn.destination?.kind === 'card' &&
+    !!txn.destinationForeignAmount &&
+    !!txn.destinationForeignCurrency
+  );
+}
 
 export interface ForeignCardDeltaEntry {
   cardId: string;
@@ -60,10 +85,11 @@ export function foreignCardDelta(txn: ForeignCardTxn): ForeignCardDeltaEntry[] {
 
 /** Abono a la deuda en divisa de una tarjeta (D3): baja el pool de su moneda en la tarjeta destino. */
 function foreignCardPaymentDelta(txn: ForeignCardTxn): ForeignCardDeltaEntry[] {
+  const { destination, destinationForeignCurrency: currency } = txn;
   const amount = txn.destinationForeignAmount;
-  const currency = txn.destinationForeignCurrency;
-  if (!amount || !currency || txn.destination?.kind !== 'card') return [];
-  return [{ cardId: txn.destination.id, currency, amount: -amount }];
+  // Las tres comprobaciones del final ya las hace el predicado: solo le dan los tipos al compilador.
+  if (!isForeignCardPayment(txn) || !destination || !currency || !amount) return [];
+  return [{ cardId: destination.id, currency, amount: -amount }];
 }
 
 /**
