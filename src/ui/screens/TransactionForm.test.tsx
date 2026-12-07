@@ -713,6 +713,7 @@ describe('TransactionForm', () => {
       const draft = mockedCreate.mock.calls[0]![1] as TransactionDraft;
       expect(draft.destination).toEqual({ kind: 'card', id: 'tc-1' });
       expect(draft.destinationForeignCurrency).toBeUndefined();
+
     });
     // Su cuenta (en pesos) y su tarjeta sirven igual para el siguiente abono, también en Anotar.
     it('un abono en dólares también enseña el medio por defecto', async () => {
@@ -728,6 +729,36 @@ describe('TransactionForm', () => {
         }),
       );
     });
+    // La elección "a la deuda en USD" es de ESA tarjeta en ESE abono: no debe reaparecer sola, con
+    // el monto anterior, al volver a la tarjeta o al tipo.
+    it('ir a otra tarjeta y volver deja el abono en pesos', async () => {
+      startPayment('card:tc-usd');
+      fireEvent.change(debtSelect(), { target: { value: 'USD' } });
+      fireEvent.change(screen.getAllByPlaceholderText('0')[1]!, { target: { value: '120,5' } });
+      const destSelect = () => screen.getAllByRole('combobox')[1]!;
+      fireEvent.change(destSelect(), { target: { value: 'card:tc-1' } });
+      fireEvent.change(destSelect(), { target: { value: 'card:tc-usd' } });
+
+      expect(debtSelect()).toHaveValue('');
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      await vi.waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+      const draft = mockedCreate.mock.calls[0]![1] as TransactionDraft;
+      expect(draft.destinationForeignCurrency).toBeUndefined();
+      expect(draft.destinationForeignAmount).toBeUndefined();
+    });
+
+    it('cambiar de tipo y volver al abono lo deja en pesos', () => {
+      startPayment('card:tc-usd');
+      fireEvent.change(debtSelect(), { target: { value: 'USD' } });
+      fireEvent.change(screen.getAllByPlaceholderText('0')[1]!, { target: { value: '120,5' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Gasto' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Abono' }));
+      fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'card:tc-usd' } });
+
+      expect(debtSelect()).toHaveValue('');
+      expect(screen.queryByText('Abonas a la deuda (USD)')).toBeNull();
+    });
+
 
     describe('al editar', () => {
       const usdPayment = {

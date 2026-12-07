@@ -309,6 +309,19 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
     }
   }
 
+  // "A la deuda en USD" se elige para UNA tarjeta en ESTE abono. En un movimiento nuevo, al cambiar
+  // de tarjeta o de tipo se vuelve a la deuda en pesos: si no, al regresar reaparecería elegida con
+  // el monto anterior y se guardaría en dólares sin que el dueño lo haya pedido. Al editar no se
+  // limpia: lo que reaparece es lo que el abono ya tenía anotado.
+  function clearDebtCurrency() {
+    setPaymentCurrency('');
+    setPaymentForeignText('');
+  }
+  function handleDebtTargetChange(value: string) {
+    setDestination(valueToRef(value));
+    if (!isEdit) clearDebtCurrency();
+  }
+
   // Cambiar de tipo en un movimiento NUEVO prellena lo recordado de ese tipo (p.ej. la cuenta a la
   // que suele entrar un ingreso). Si no hay nada recordado, se conserva el origen y se limpia el
   // destino (el de otro tipo no aplica: un ingreso entra a una cuenta, un abono va a una deuda).
@@ -317,6 +330,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
     if (next === type) return;
     setType(next);
     if (isEdit) return;
+    clearDebtCurrency();
     const remembered = refsByType[next];
     if (remembered) setSource(remembered.source);
     setDestination(remembered?.destination ?? null);
@@ -875,7 +889,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
         <SelectField
           label="Abonar a"
           value={refToValue(destination)}
-          onChange={(v) => setDestination(valueToRef(v))}
+          onChange={handleDebtTargetChange}
           options={[
             ...activeCards.map((c) => ({
               value: refToValue({ kind: 'card', id: c.id }),
