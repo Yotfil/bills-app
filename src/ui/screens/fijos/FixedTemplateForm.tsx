@@ -9,6 +9,7 @@ import { createFixedTemplate, updateFixedTemplate } from '../../../data/fixedTem
 import { syncMonthlyToTemplate } from '../../../data/fixedMonthlyRepository';
 import { syncCuotaFromTemplate } from '../../../data/cuotaService';
 import { budgetForCategory } from '../../../domain/checklistBudgets';
+import { isPesoAccount, pesoAccounts } from '../../../domain/accountCurrency';
 import type { FixedTemplateFormProps } from './FixedTemplateFormProps';
 import type { FixedPayKind } from '../../../domain/types';
 
@@ -50,9 +51,18 @@ export function FixedTemplateForm({
   const canConsumeBudget = categoryBudget?.inChecklist === true;
 
   const spendCategories = categories.filter((c) => !c.archived && !c.isSystem);
-  const accountOptions = accounts
-    .filter((a) => !a.archived)
-    .map((a) => ({ value: refToValue({ kind: 'account', id: a.id }), label: a.name }));
+  // Los fijos son en pesos: solo cuentas en pesos (§5.1). Con una cuenta en dólares, el auto-pago y
+  // "Pagar cuota" creaban un pago en pesos sobre ella y su saldo visible (en dólares) no bajaba.
+  const accountOptions = pesoAccounts(accounts.filter((a) => !a.archived)).map((a) => ({
+    value: refToValue({ kind: 'account', id: a.id }),
+    label: a.name,
+  }));
+  // Un fijo creado antes de esta regla puede tener una cuenta en divisa: se pide elegir otra.
+  const methodRef = valueToRef(paymentMethod);
+  const foreignMethod =
+    methodRef?.kind === 'account'
+      ? (accounts.find((a) => a.id === methodRef.id && !isPesoAccount(a)) ?? null)
+      : null;
   const cardOptions = cards
     .filter((c) => !c.archived)
     .map((c) => ({ value: refToValue({ kind: 'card', id: c.id }), label: `${c.name} (TC)` }));
@@ -66,7 +76,7 @@ export function FixedTemplateForm({
     const isConsumesBudget = payKind === 'expense' && canConsumeBudget && consumesBudget;
 
     const method = valueToRef(paymentMethod);
-    if (!uid || !name.trim() || !method) return;
+    if (!uid || !name.trim() || !method || foreignMethod) return;
     if (payKind === 'expense' && !categoryId) return;
     if (payKind === 'debt_payment' && !debtTargetId) return;
     // Día de cobro automático: entero válido 1–31, o null si vacío/fuera de rango (§5.3).
@@ -182,6 +192,12 @@ export function FixedTemplateForm({
           options={paymentOptions}
           placeholder="Selecciona…"
         />
+        {foreignMethod && (
+          <p role="alert" className="-mt-2 text-xs text-amber-600">
+            {foreignMethod.name} es una cuenta en {foreignMethod.foreignCurrency} y los fijos se
+            pagan en pesos: elige otro medio.
+          </p>
+        )}
 
         {payKind === 'debt_payment' && (
           <SelectField
@@ -218,7 +234,7 @@ export function FixedTemplateForm({
 
         <button
           type="submit"
-          disabled={busy}
+          disabled={busy || !!foreignMethod}
           className="rounded-xl bg-slate-800 py-3 font-medium text-white disabled:opacity-50"
         >
           {isEdit ? 'Guardar' : 'Crear fijo'}

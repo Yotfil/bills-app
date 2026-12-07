@@ -22,6 +22,12 @@ import {
 } from '../../domain/transactionDraft';
 import { validateTransaction, validationErrorMessage } from '../../domain/validation';
 import {
+  accountCurrencyErrorMessage,
+  accountSideCurrency,
+  checkAccountCurrencies,
+  type AccountSide,
+} from '../../domain/accountCurrency';
+import {
   dayStartMillis,
   fromDateInputValue,
   nowTimestamp,
@@ -173,22 +179,28 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   };
   const { table } = useUsdRateTable();
 
-  const entryAccountRef =
+  // Moneda con que el movimiento usa la cuenta de cada lado (null = COP o no es cuenta). La decide el
+  // dominio con el mismo criterio de la regla de moneda: al EDITAR, un lado que conserva su tipo y su
+  // cuenta conserva la moneda con que se anotó (un movimiento viejo en pesos sobre una cuenta en
+  // dólares se corrige tal como está); al cambiar de cuenta o de tipo manda la moneda de la cuenta.
+  // Se pasan TODAS las cuentas, también las archivadas.
+  const accountById = (id: string): Account | null => accounts.find((a) => a.id === id) ?? null;
+  const currencyOnSide = (side: AccountSide, ref: EntityRef | null): string | null =>
+    accountSideCurrency(type, side, ref, accounts, existing ?? null);
+  // La cuenta "del movimiento" fija la moneda del monto: el destino en un ingreso y el origen en un
+  // gasto o una transferencia.
+  const entryAccountCurrency =
     type === 'income'
-      ? destination
+      ? currencyOnSide('destination', destination)
       : type === 'expense' || type === 'transfer'
-        ? source
+        ? currencyOnSide('source', source)
         : null;
-  const entryAccount =
-    entryAccountRef?.kind === 'account'
-      ? (activeAccounts.find((a) => a.id === entryAccountRef.id) ?? null)
-      : null;
   // ¿El gasto usa una tarjeta? (entonces se ofrece elegir la moneda).
   const isCardExpense = type === 'expense' && source?.kind === 'card';
-  // La divisa de captura: forzada por una cuenta en divisa (monomoneda), o la moneda elegida para un
+  // La divisa de captura: la de la cuenta del movimiento (monomoneda), o la moneda elegida para un
   // gasto con tarjeta. `null` = COP. Toda la maquinaria de abajo (DecimalInput, conversión, patch) la usa.
   const entryCurrency =
-    entryAccount?.foreignCurrency ?? (isCardExpense && expenseCurrency ? expenseCurrency : null);
+    entryAccountCurrency ?? (isCardExpense && expenseCurrency ? expenseCurrency : null);
   // Opciones de moneda del gasto (sin COP: COP = placeholder). Conserva la moneda ya elegida si la
   // tabla no está (offline), para no perderla al editar.
   const currencyCodes = table ? listCurrencyCodes(table).filter((c) => c !== 'COP') : [];
@@ -213,19 +225,14 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   const incomeAmount = entryCurrency ? (foreignCop ?? 0) : Math.round(Number(amount)) || 0;
   const boostsExceedIncome = type === 'income' && boostsTotal > incomeAmount;
 
-  // Moneda de una cuenta por su ref (null = COP o no es cuenta).
-  const currencyOf = (ref: EntityRef | null): string | null =>
-    ref?.kind === 'account'
-      ? (activeAccounts.find((a) => a.id === ref.id)?.foreignCurrency ?? null)
-      : null;
   const accountOf = (ref: EntityRef | null): Account | null =>
-    ref?.kind === 'account' ? (activeAccounts.find((a) => a.id === ref.id) ?? null) : null;
+    ref?.kind === 'account' ? accountById(ref.id) : null;
 
   // Transferencia entre cuentas de DISTINTA moneda: se capturan dos montos manuales (lo que sale
   // del origen y lo que entra al destino), cada uno en la moneda de su cuenta. El cambio real (la
   // tasa) lo define la operación del usuario, no la tasa del día.
-  const sourceCurrency = currencyOf(source);
-  const destCurrency = currencyOf(destination);
+  const sourceCurrency = currencyOnSide('source', source);
+  const destCurrency = currencyOnSide('destination', destination);
   const sourceAccount = accountOf(source);
   const destAccount = accountOf(destination);
   const crossCurrency =
@@ -297,13 +304,18 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       value: refToValue({ kind: 'card', id: c.id }),
       label: `${c.name} (TC)`,
     }));
-    // Un ajuste reconcilia una cuenta, una tarjeta o un crédito (§5.7): se puede mover a cualquiera.
+    // Un ajuste reconcilia una cuenta, una tarjeta o un crédito (§5.7) y solo se mueve a otra entidad
+    // del MISMO tipo: su dirección significa cosas distintas en un saldo y en una deuda, y su moneda
+    // es la de esa entidad. Entre cuentas, la regla de moneda revisa el cambio al guardar.
     if (isAdjustment) {
-      const loanOpts = activeLoans.map((l) => ({
-        value: refToValue({ kind: 'loan', id: l.id }),
-        label: `${l.name} (crédito)`,
-      }));
-      return [...accountOpts, ...cardOpts, ...loanOpts];
+      if (existing?.source?.kind === 'card') return cardOpts;
+      if (existing?.source?.kind === 'loan') {
+        return activeLoans.map((l) => ({
+          value: refToValue({ kind: 'loan', id: l.id }),
+          label: `${l.name} (crédito)`,
+        }));
+      }
+      return accountOpts;
     }
     if (type === 'expense') {
       return [...accountOpts, ...cardOpts];
@@ -320,7 +332,9 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!uid) return;
+    // Sin las cuentas no se sabe su moneda: guardar ahora podría dejar en pesos un movimiento en
+    // dólares (el botón ya está deshabilitado mientras cargan).
+    if (!uid || accountsLoading) return;
     setError(null);
     if (boostsExceedIncome) return; // los aumentos no pueden exceder el ingreso (mensaje inline)
 
@@ -468,6 +482,15 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
     if (errors.length > 0) {
       metrics.failed(errors[0]!);
       setError(validationErrorMessage(errors[0]!));
+      return;
+    }
+    // Cada movimiento en la moneda de su cuenta (§5.1). Al editar, un lado que conserva su cuenta y
+    // su moneda no se revisa: los movimientos viejos en pesos sobre cuentas en dólares se pueden
+    // corregir o borrar.
+    const currencyErrors = checkAccountCurrencies(draft, accounts, existing ?? null);
+    if (currencyErrors.length > 0) {
+      metrics.failed(currencyErrors[0]!);
+      setError(accountCurrencyErrorMessage(currencyErrors[0]!));
       return;
     }
 
@@ -845,7 +868,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       <button
         data-track="captura_guardar"
         type="submit"
-        disabled={busy || boostsExceedIncome}
+        disabled={busy || boostsExceedIncome || accountsLoading}
         className="rounded-xl bg-slate-800 py-3 font-medium text-white disabled:opacity-50"
       >
         {isEdit ? 'Guardar cambios' : 'Guardar'}

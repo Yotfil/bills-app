@@ -8,6 +8,7 @@ import { formatCop } from '../../../lib/currency';
 import { refToValue, valueToRef } from '../../../lib/entityRef';
 import { nowTimestamp } from '../../../lib/date';
 import { buildManualTransactionDraft } from '../../../domain/transactionDraft';
+import { pesoAccounts } from '../../../domain/accountCurrency';
 import { createTransaction } from '../../../data/transactionService';
 import type { PayLoanModalProps } from './PayLoanModalProps';
 
@@ -37,7 +38,11 @@ function PayLoanForm({
   // Guarda contra el doble toque y error visible (antes un fallo se perdía en silencio).
   const { busy, error, run } = useAsyncAction();
 
-  const options = accounts.map((a) => ({
+  // El crédito es en pesos: solo se abona desde cuentas en pesos (§5.1). Desde una cuenta en dólares
+  // el abono quedaba en pesos sobre esa cuenta y su saldo visible (en dólares) no bajaba.
+  const copAccounts = pesoAccounts(accounts);
+  const hidesForeign = copAccounts.length < accounts.length;
+  const options = copAccounts.map((a) => ({
     value: refToValue({ kind: 'account', id: a.id }),
     label: a.name,
   }));
@@ -80,6 +85,12 @@ function PayLoanForm({
         options={options}
         placeholder="Selecciona cuenta…"
       />
+      {hidesForeign && (
+        <p className="-mt-2 text-xs text-slate-400">
+          Las cuentas en otra moneda no aparecen: las deudas se pagan en pesos (el cambio de moneda
+          es manual por ahora).
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-sm text-red-600">
           {error}

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AccountsScreen } from './AccountsScreen';
 import { useSessionStore } from '../../store/sessionStore';
@@ -36,11 +36,15 @@ const usdAccount = {
   foreignAmount: 100,
 } as unknown as Account;
 
-// Tabla del día fija: 1 USD = 4.000 COP (sin red en tests).
+// Tabla del día fija: 1 USD = 4.000 COP (sin red en tests). `rate.available = false` simula que la
+// tasa aún carga o no hay conexión.
+const rate = vi.hoisted(() => ({ available: true }));
 vi.mock('../hooks/useUsdRateTable', () => ({
   useUsdRateTable: () => ({
-    table: { rates: { USD: 1, COP: 4000 }, date: '2026-07-09', source: 'exchangerate-api' },
-    loading: false,
+    table: rate.available
+      ? { rates: { USD: 1, COP: 4000 }, date: '2026-07-09', source: 'exchangerate-api' }
+      : null,
+    loading: !rate.available,
   }),
 }));
 
@@ -66,6 +70,7 @@ vi.mock('../../data/fixedMonthlyRepository', () => ({
 }));
 
 beforeEach(() => {
+  rate.available = true;
   useSessionStore.setState({
     user: { uid: 'u1', email: 'a@b.co', displayName: null },
     status: 'authenticated',
@@ -93,5 +98,19 @@ describe('AccountsScreen', () => {
     expect(screen.getAllByText(/400\.000/).length).toBeGreaterThanOrEqual(2);
     // El monto en USD aparece bajo el Saldo y bajo el Disponible (bimoneda).
     expect(screen.getAllByText(/100 USD/).length).toBeGreaterThanOrEqual(2);
+  });
+
+  // Causa F del plan de la Etapa 2: sin tasa, reconciliar la cuenta en dólares caía a pesos.
+  it('sin la tasa del día, reconciliar una cuenta en dólares sigue en dólares y no deja confirmar', () => {
+    rate.available = false;
+    renderScreen();
+    fireEvent.click(screen.getByRole('button', { name: 'Acciones de Global66' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reconciliar' }));
+
+    fireEvent.change(screen.getByLabelText('Saldo real de la cuenta (USD)'), {
+      target: { value: '120' },
+    });
+    expect(screen.getByText(/Sin la tasa del día para USD/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reconciliar' })).toBeDisabled();
   });
 });

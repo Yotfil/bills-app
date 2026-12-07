@@ -51,9 +51,20 @@ const sampleCategory = {
   isSystem: false,
 } as unknown as Category;
 
+// Cuenta en divisa ARCHIVADA: sus movimientos viejos se siguen editando (causa E de la Etapa 2).
+const archivedUsdAccount = {
+  id: 'acc-usd-old',
+  name: 'Payoneer',
+  archived: true,
+  foreignCurrency: 'USD',
+  foreignAmount: 0,
+} as unknown as Account;
+
+// `deliver: false` deja las cuentas "cargando" (la suscripción aún no responde).
+const accountsFeed = vi.hoisted(() => ({ deliver: true }));
 vi.mock('../../data/accountRepository', () => ({
   subscribeAccounts: (_uid: string, cb: (items: Account[]) => void) => {
-    cb([sampleAccount, usdAccount, usdAccount2]);
+    if (accountsFeed.deliver) cb([sampleAccount, usdAccount, usdAccount2, archivedUsdAccount]);
     return () => {};
   },
 }));
@@ -120,6 +131,7 @@ beforeEach(() => {
   });
   useEntryPrefsStore.setState({ refsByType: {} });
   useToastStore.setState({ toast: null, error: null });
+  accountsFeed.deliver = true;
 });
 
 // Pago de un fijo ya registrado (para los tests de edición).
@@ -602,6 +614,189 @@ describe('TransactionForm', () => {
     expect(useEntryPrefsStore.getState().refsByType.income?.destination).toEqual({
       kind: 'account',
       id: 'acc-1',
+    });
+  });
+
+  // Etapa 2, PR 2: cada movimiento en la moneda de su cuenta.
+  describe('moneda de la cuenta', () => {
+    // Ingreso de 250 USD a una cuenta en dólares que después se archivó.
+    const oldUsdIncome = {
+      id: 'txn-usd-old',
+      type: 'income',
+      amount: 1_000_000,
+      concept: 'Pago cliente',
+      categoryId: null,
+      source: null,
+      destination: { kind: 'account', id: 'acc-usd-old' },
+      adjustmentDirection: null,
+      tags: [],
+      note: null,
+      fixedMonthlyId: null,
+      periodMonth: null,
+      foreignCurrency: 'USD',
+      foreignAmount: 250,
+      date: { toDate: () => new Date(2026, 10, 20, 12) },
+    } as unknown as Transaction;
+
+    it('editar la nota de un ingreso en USD de una cuenta archivada conserva el monto en dólares', async () => {
+      render(<TransactionForm existing={oldUsdIncome} onDone={vi.fn()} />);
+      fireEvent.change(screen.getByPlaceholderText('Nota (opcional)'), {
+        target: { value: 'factura 12' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+      const mockedEdit = vi.mocked(queueTransactionEdit);
+      await vi.waitFor(() => expect(mockedEdit).toHaveBeenCalledTimes(1));
+      const draft = mockedEdit.mock.calls[0]![2];
+      expect(draft.note).toBe('factura 12');
+      expect(draft.foreignCurrency).toBe('USD');
+      expect(draft.foreignAmount).toBe(250);
+    });
+
+    // Antes de la regla se anotaron movimientos en pesos sobre cuentas en dólares. Se corrigen o se
+    // borran tal como están: editarlos no obliga a pasarlos a dólares (ni a tener la tasa del día).
+    const oldPesoExpense = {
+      ...oldUsdIncome,
+      id: 'txn-cop-old',
+      type: 'expense',
+      amount: 200_000,
+      concept: 'Hosting',
+      categoryId: 'cat-1',
+      // Cuenta ACTIVA a propósito: con una archivada el formulario viejo ya caía a pesos y estas
+      // pruebas pasaban sin el arreglo.
+      source: { kind: 'account', id: 'acc-usd' },
+      destination: null,
+      foreignCurrency: null,
+      foreignAmount: null,
+    } as unknown as Transaction;
+
+    it('un gasto viejo en pesos sobre la cuenta en dólares se edita en pesos', async () => {
+      render(<TransactionForm existing={oldPesoExpense} onDone={vi.fn()} />);
+      expect(screen.getByText('Monto (COP)')).toBeInTheDocument();
+      fireEvent.change(screen.getByPlaceholderText('Nota (opcional)'), {
+        target: { value: 'corregido' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+      const mockedEdit = vi.mocked(queueTransactionEdit);
+      await vi.waitFor(() => expect(mockedEdit).toHaveBeenCalledTimes(1));
+      const draft = mockedEdit.mock.calls[0]![2];
+      expect(draft.amount).toBe(200_000);
+      expect(draft.foreignCurrency).toBeNull();
+      expect(draft.foreignAmount).toBeNull();
+    });
+
+    it('una transferencia vieja en pesos hacia la cuenta en dólares se edita con un solo monto', async () => {
+      const oldPesoTransfer = {
+        ...oldPesoExpense,
+        id: 'txn-transfer-old',
+        type: 'transfer',
+        categoryId: null,
+        source: { kind: 'account', id: 'acc-1' },
+        destination: { kind: 'account', id: 'acc-usd' },
+      } as unknown as Transaction;
+      render(<TransactionForm existing={oldPesoTransfer} onDone={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+      const mockedEdit = vi.mocked(queueTransactionEdit);
+      await vi.waitFor(() => expect(mockedEdit).toHaveBeenCalledTimes(1));
+      const draft = mockedEdit.mock.calls[0]![2];
+      expect(draft.amount).toBe(200_000);
+      expect(draft.destinationAmount ?? null).toBeNull();
+      expect(draft.foreignCurrency).toBeNull();
+    });
+
+    // Cambiar el TIPO sí se revisa: el gasto viejo no puede volverse un abono (que es en pesos)
+    // desde la cuenta en dólares; la deuda bajaría sin que baje el saldo en dólares.
+    it('un gasto viejo en pesos sobre la cuenta en dólares no se puede pasar a abono', async () => {
+      render(<TransactionForm existing={oldPesoExpense} onDone={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Abono' }));
+      fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'card:tc-1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/elige una cuenta en pesos/);
+      expect(vi.mocked(queueTransactionEdit)).not.toHaveBeenCalled();
+    });
+
+    it('al pasarlo a transferencia, lo que sale de la cuenta en dólares se pide en dólares', () => {
+      render(<TransactionForm existing={oldPesoExpense} onDone={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Transferencia' }));
+      expect(screen.queryByText('Monto (COP)')).not.toBeInTheDocument();
+      expect(screen.getByText('Monto (USD)')).toBeInTheDocument();
+    });
+
+    it('editar no deja guardar mientras cargan las cuentas', () => {
+      accountsFeed.deliver = false;
+      render(<TransactionForm existing={oldUsdIncome} onDone={vi.fn()} />);
+      expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
+    });
+
+    it('no guarda un abono desde la cuenta en dólares que quedó elegida en el gasto', async () => {
+      render(<TransactionForm onDone={vi.fn()} />);
+      fireEvent.change(screen.getAllByRole('combobox')[0]!, {
+        target: { value: 'account:acc-usd' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Abono' }));
+      fillAmount('500000');
+      fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'card:tc-1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/elige una cuenta en pesos/);
+      expect(mockedCreate).not.toHaveBeenCalled();
+    });
+
+    describe('editar un ajuste', () => {
+      const adjustment = (source: { kind: string; id: string }) =>
+        ({
+          id: 'txn-adj',
+          type: 'adjustment',
+          amount: 50_000,
+          concept: 'Reconciliación',
+          categoryId: 'cat-ajuste',
+          source,
+          destination: null,
+          adjustmentDirection: 'decrease',
+          tags: [],
+          note: null,
+          fixedMonthlyId: null,
+          periodMonth: null,
+          date: { toDate: () => new Date(2026, 10, 20, 12) },
+        }) as unknown as Transaction;
+      const optionValues = () =>
+        Array.from((screen.getByRole('combobox') as HTMLSelectElement).options).map((o) => o.value);
+
+      it('el de una cuenta solo se puede mover a otra cuenta', () => {
+        render(
+          <TransactionForm
+            existing={adjustment({ kind: 'account', id: 'acc-1' })}
+            onDone={vi.fn()}
+          />,
+        );
+        expect(optionValues()).toContain('account:acc-1');
+        expect(optionValues()).not.toContain('card:tc-1');
+      });
+
+      it('el de una tarjeta solo se puede mover a otra tarjeta', () => {
+        render(
+          <TransactionForm existing={adjustment({ kind: 'card', id: 'tc-1' })} onDone={vi.fn()} />,
+        );
+        expect(optionValues()).toContain('card:tc-1');
+        expect(optionValues()).not.toContain('account:acc-1');
+      });
+
+      it('uno en pesos no se puede mover a una cuenta en dólares', async () => {
+        render(
+          <TransactionForm
+            existing={adjustment({ kind: 'account', id: 'acc-1' })}
+            onDone={vi.fn()}
+          />,
+        );
+        fireEvent.change(screen.getByRole('combobox'), { target: { value: 'account:acc-usd' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(/elige una cuenta en pesos/);
+        expect(queueTransactionEdit).not.toHaveBeenCalled();
+      });
     });
   });
 });

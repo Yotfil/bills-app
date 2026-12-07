@@ -56,4 +56,20 @@ describe('PayLoanModal', () => {
     fireEvent.click(submit);
     await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
   });
+
+  // Causa 9 del plan de la Etapa 2: el crédito es en pesos; abonarle desde una cuenta en dólares
+  // creaba un abono en pesos sobre esa cuenta y su saldo visible (en dólares) no bajaba.
+  it('solo ofrece cuentas en pesos y avisa por qué faltan las otras', () => {
+    const usd = makeAccount({
+      id: 'usd-1',
+      name: 'Global66',
+      foreignCurrency: 'USD',
+      foreignAmount: 100,
+    });
+    render(<PayLoanModal open loan={loan} accounts={[account, usd]} onClose={vi.fn()} />);
+    const options = screen.getAllByRole('option').map((o) => o.textContent);
+    expect(options).toContain('Bancolombia');
+    expect(options).not.toContain('Global66');
+    expect(screen.getByText(/otra moneda no aparecen/)).toBeInTheDocument();
+  });
 });
