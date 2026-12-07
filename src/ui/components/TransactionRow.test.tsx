@@ -76,4 +76,25 @@ describe('TransactionRow', () => {
     );
     expect(screen.getByText(`−${formatForeignAmount(120.5)} USD`)).toBeInTheDocument();
   });
+
+  // El "−" es solo del abono: en una transferencia entre monedas los dólares del destino entran.
+  it('una transferencia de pesos a dólares sigue mostrando los dólares que entran con "+"', () => {
+    const txn = makeTransaction({
+      id: 't4',
+      concept: 'Compra de dólares',
+      type: 'transfer',
+      categoryId: null,
+      destination: { kind: 'account', id: 'acc-usd' },
+      amount: 480_000,
+      destinationAmount: 480_000,
+      destinationForeignCurrency: 'USD',
+      destinationForeignAmount: 120.5,
+    });
+    render(
+      <ul>
+        <TransactionRow txn={txn} category={undefined} methodName="Ahorros" onSelect={vi.fn()} />
+      </ul>,
+    );
+    expect(screen.getByText(`+${formatForeignAmount(120.5)} USD`)).toBeInTheDocument();
+  });
 });
