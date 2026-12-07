@@ -27,6 +27,7 @@ import {
   payFixed,
 } from '../fixedMonthlyRepository';
 import { editTransaction } from '../transactionService';
+import { toDateInputValue } from '../../lib/date';
 import type { CreateInput } from '../crud';
 import type { FixedObligationMonthly } from '../../domain/types';
 
@@ -264,5 +265,24 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(await autoPayFixed(uid, fixed.id, null)).toBe(false);
     expect(await movementsOf(fixed.id)).toBe(1);
     expect(await balanceOf(accId)).toBe(900_000);
+  });
+
+  // D9: el auto-pago se fecha el día de cobro, no el día en que se abre la app.
+  it('el auto-pago queda con la fecha del día de cobro', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Auto fecha',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const id = await create(fixedMonthlyCol(uid), {
+      ...fixedDraft(accId, 50_000, '2026-07'),
+      autoPayDay: 3,
+    });
+
+    await autoPayFixed(uid, id, null);
+
+    const paid = await getById(fixedMonthlyCol(uid), id);
+    const txn = await getById(transactionsCol(uid), paid!.transactionId!);
+    expect(toDateInputValue(txn!.date)).toBe('2026-07-03');
   });
 });

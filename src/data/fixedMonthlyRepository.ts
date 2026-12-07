@@ -20,7 +20,8 @@ import { hardDelete, listAll } from './crud';
 import { addTransactionToWriter, deleteTransaction } from './transactionService';
 import { fixedMonthlyDocId, generateMonthlyFixeds } from '../domain/rollover';
 import { buildTransactionFromFixed, splitForCleanup } from '../domain/fixed';
-import { nowTimestamp } from '../lib/date';
+import { fromDateInputValue, nowTimestamp } from '../lib/date';
+import { autoPayDateInput } from '../domain/autoPay';
 import type { PayFixedInput } from './PayFixedInput';
 import type { EntityRef, FixedObligationMonthly, FixedObligationTemplate } from '../domain/types';
 
@@ -312,8 +313,8 @@ function paidFields(
  * de una TRANSACCIÓN que relee el fijo del servidor: si otro dispositivo u otra pestaña ya lo pagó o ya
  * lo auto-pagó este mes, no escribe nada y devuelve false. Así dos aperturas de la app a la vez no crean
  * dos movimientos (antes la guarda solo valía dentro de una pestaña). Paga con el monto y el medio del
- * fijo del mes tal como están en el servidor. Necesita conexión: sin red falla y el watcher reintenta
- * al volver la señal. Devuelve true si lo pagó.
+ * fijo del mes tal como están en el servidor, con fecha del día de cobro (D9). Necesita conexión: sin
+ * red falla y el watcher reintenta al volver la señal. Devuelve true si lo pagó.
  */
 export async function autoPayFixed(
   uid: string,
@@ -327,9 +328,11 @@ export async function autoPayFixed(
     const fixed = snap.data();
     if (fixed.status === 'paid' || fixed.autoPaidAt) return false;
 
+    // D9: el movimiento se fecha el día de cobro (no el día en que se abrió la app).
+    const chargeDay = autoPayDateInput(fixed);
     const draft = buildTransactionFromFixed(fixed, {
       amount: fixed.budgetedAmount,
-      date: nowTimestamp(),
+      date: chargeDay ? fromDateInputValue(chargeDay) : nowTimestamp(),
       paymentMethod: fixed.paymentMethod,
       debtTarget,
     });
