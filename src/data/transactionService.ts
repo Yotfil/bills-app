@@ -131,8 +131,9 @@ function applyForeignDeltaToBatch(
 // (`foreignDebts[moneda]`), espejo de applyForeignDeltaToBatch pero sobre `cardsCol`. `factor` netea
 // viejo/nuevo al editar. Un gasto/ajuste en divisa con tarjeta, o un abono a su deuda en divisa (D3),
 // mueve solo el pool de SU moneda (no la deuda COP, §ledger). Recibe el movimiento con su destino: sin
-// él, editar o borrar un abono en divisa no revertiría el pool. Se escribe con notación de punto (`foreignDebts.USD`), que crea el mapa/clave
-// si no existe; `increment` es conmutativo y se encola offline.
+// él, editar o borrar un abono en divisa no revertiría el pool. Se escribe con notación de punto
+// (`foreignDebts.USD`), que crea el mapa/clave si no existe; `increment` es conmutativo y se encola
+// offline.
 function applyForeignCardDeltaToBatch(
   batch: LedgerWriter,
   uid: string,
