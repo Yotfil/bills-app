@@ -119,14 +119,10 @@ export function FijosScreen() {
           gastoCategoryOptions={f.gastoCategoryOptions}
           gastoMethodOptions={f.gastoMethodOptions}
           gastosCount={f.gastosCount}
-          unpaid={f.unpaid}
-          selected={f.selected}
-          handleMarkAllPaid={f.handleMarkAllPaid}
           selectedFijos={f.selectedFijos}
           sorted={f.sorted}
           allVisibleSelected={f.allVisibleSelected}
           toggleAllVisible={f.toggleAllVisible}
-          handleBulkMarkPaid={f.handleBulkMarkPaid}
           handleBulkDelete={f.handleBulkDelete}
           fijos={f.fijos}
           activeFijos={f.activeFijos}

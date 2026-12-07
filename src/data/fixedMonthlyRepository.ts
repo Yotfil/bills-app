@@ -227,21 +227,6 @@ export async function markFixedPending(uid: string, id: string): Promise<void> {
   });
 }
 
-/**
- * Marca un fijo como pagado SIN crear movimiento ni tocar saldos. Útil para "ya estaba pagado"
- * (p.ej. al empezar a usar la app a mitad de mes, cuando los saldos ya están al día). No tiene
- * transactionId porque no hay movimiento asociado.
- */
-export async function markFixedPaidWithoutTransaction(uid: string, id: string): Promise<void> {
-  await updateDoc(rawDoc(uid, id), {
-    status: 'paid',
-    paidAmount: null, // sin monto real: se muestra/suma el presupuestado (§5.3)
-    transactionId: null,
-    paidAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-}
-
 // Campos que se copian de la plantilla al snapshot mensual. El medio de pago es opcional: el del mes
 // lo puede haber cambiado el dueño al destinar (§5.2) y solo se pisa si se manda a propósito.
 type MonthlySnapshot = Pick<

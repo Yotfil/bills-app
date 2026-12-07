@@ -8,7 +8,6 @@ import {
   generateFixedMonthly,
   linkFixedToTransaction,
   markFixedAllocated,
-  markFixedPaidWithoutTransaction,
   payFixed,
   revertFixedPayment,
   updateMonthlyFromTemplate,
@@ -36,7 +35,7 @@ function keptPaidNote(count: number): string {
 // Lo que este hook necesita de las otras capas (Pick para no re-declarar tipos, DRY).
 type FijosActionsDeps = Pick<
   ReturnType<typeof useFijosData>,
-  'loading' | 'fijos' | 'unpaid' | 'syncDiff' | 'syncReady' | 'hasSyncChanges'
+  'loading' | 'fijos' | 'syncDiff' | 'syncReady' | 'hasSyncChanges'
 > &
   Pick<ReturnType<typeof useFijosFilters>, 'selectedFijos' | 'clearSelection'> & {
     uid: string | undefined;
@@ -54,7 +53,6 @@ export function useFijosActions(deps: FijosActionsDeps) {
     month,
     loading,
     fijos,
-    unpaid,
     syncDiff,
     syncReady,
     hasSyncChanges,
@@ -85,25 +83,6 @@ export function useFijosActions(deps: FijosActionsDeps) {
     if (syncReady && !hasSyncChanges && dismissed) undismissSync(month);
   }, [syncReady, hasSyncChanges, dismissed, month, undismissSync]);
 
-  async function handleBulkMarkPaid() {
-    if (!uid) return;
-    const targets = selectedFijos.filter((f) => f.status !== 'paid');
-    if (targets.length === 0) {
-      clearSelection();
-      return;
-    }
-    if (
-      !confirm(
-        `¿Marcar ${targets.length} fijo(s) como pagados, sin crear movimientos ni tocar saldos?`,
-      )
-    ) {
-      return;
-    }
-    await Promise.all(targets.map((f) => markFixedPaidWithoutTransaction(uid, f.id)));
-    track('fijo_paid_no_txn', { count: targets.length });
-    clearSelection();
-  }
-
   // Eliminar por selección: solo los NO pagados; los pagados se conservan (D11).
   async function handleBulkDelete() {
     if (!uid || selectedFijos.length === 0) return;
@@ -126,17 +105,6 @@ export function useFijosActions(deps: FijosActionsDeps) {
     }
     await Promise.all(removable.map((f) => deleteFixedMonthly(uid, f)));
     clearSelection();
-  }
-
-  async function handleMarkAllPaid() {
-    if (!uid || unpaid.length === 0) return;
-    if (
-      !confirm(`¿Marcar ${unpaid.length} fijos como pagados, sin crear movimientos ni tocar saldos?`)
-    ) {
-      return;
-    }
-    await Promise.all(unpaid.map((f) => markFixedPaidWithoutTransaction(uid, f.id)));
-    track('fijo_paid_no_txn', { count: unpaid.length });
   }
 
   // Vaciar el mes: borra los fijos NO pagados del mes; los pagados se conservan (D11). No toca
@@ -256,8 +224,6 @@ export function useFijosActions(deps: FijosActionsDeps) {
     generating,
     handleGenerate,
     handleClearMonth,
-    handleMarkAllPaid,
-    handleBulkMarkPaid,
     handleBulkDelete,
     syncOpen,
     setSyncOpen,

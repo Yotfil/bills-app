@@ -18,14 +18,10 @@ export function FixedExpensesTab({
   gastoCategoryOptions,
   gastoMethodOptions,
   gastosCount,
-  unpaid,
-  selected,
-  handleMarkAllPaid,
   selectedFijos,
   sorted,
   allVisibleSelected,
   toggleAllVisible,
-  handleBulkMarkPaid,
   handleBulkDelete,
   fijos,
   activeFijos,
@@ -88,26 +84,14 @@ export function FixedExpensesTab({
         </>
       )}
 
-      {/* Acciones masivas: marcar todos como pagados (sin movimiento) y la barra de selección. */}
-      {unpaid.length > 1 && selected.size === 0 && (
-        <button
-          data-track="fijos_marcar_todos"
-          type="button"
-          onClick={handleMarkAllPaid}
-          className="text-center text-sm text-slate-500 underline"
-        >
-          Marcar los {unpaid.length} como pagados (sin movimiento)
-        </button>
-      )}
+      {/* Acciones masivas sobre la selección. "Marcar pagados (sin movimiento)" se quitó (D2): un fijo
+          ya anotado se enlaza con "Ya lo anoté", uno por uno. */}
       <BulkSelectBar
         selectedCount={selectedFijos.length}
         totalCount={sorted.length}
         allSelected={allVisibleSelected}
         onToggleAll={toggleAllVisible}
-        actions={[
-          { label: 'Marcar pagados', onClick: () => void handleBulkMarkPaid() },
-          { label: 'Eliminar', danger: true, onClick: () => void handleBulkDelete() },
-        ]}
+        actions={[{ label: 'Eliminar', danger: true, onClick: () => void handleBulkDelete() }]}
       />
 
       {/* Mes sin generar (o sin plantilla aún). */}
