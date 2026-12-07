@@ -7,12 +7,25 @@
 import 'fake-indexeddb/auto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { disableNetwork, doc, enableNetwork, getDoc } from 'firebase/firestore';
+import {
+  disableNetwork,
+  doc,
+  enableNetwork,
+  getDoc,
+  getDocs,
+  query,
+  where,
+} from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { accountsCol, fixedMonthlyCol, transactionsCol } from '../collections';
 import { createAccount } from '../accountRepository';
 import { create, getById } from '../crud';
-import { clearFixedMonthly, deleteFixedMonthly, payFixed } from '../fixedMonthlyRepository';
+import {
+  autoPayFixed,
+  clearFixedMonthly,
+  deleteFixedMonthly,
+  payFixed,
+} from '../fixedMonthlyRepository';
 import { editTransaction } from '../transactionService';
 import type { CreateInput } from '../crud';
 import type { FixedObligationMonthly } from '../../domain/types';
@@ -212,4 +225,44 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(paid?.transactionId).toBeTruthy();
     expect(await balanceOf(accId)).toBe(400_000);
   }, 20_000);
+
+  // Etapa 2, PR 3 (causa 3): dos auto-pagos del mismo fijo a la vez (dos dispositivos o dos pestañas)
+  // crean UN solo movimiento: la transacción relee el fijo y la segunda lo ve ya pagado.
+  const movementsOf = async (fixedId: string) =>
+    (await getDocs(query(transactionsCol(uid), where('fixedMonthlyId', '==', fixedId)))).size;
+
+  it('dos auto-pagos simultáneos del mismo fijo crean un solo movimiento', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Auto',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const fixed = await seedFixed(accId, 100_000);
+
+    const results = await Promise.all([
+      autoPayFixed(uid, fixed.id, null),
+      autoPayFixed(uid, fixed.id, null),
+    ]);
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const paid = await getById(fixedMonthlyCol(uid), fixed.id);
+    expect(paid?.status).toBe('paid');
+    expect(paid?.autoPaidAt).toBeTruthy();
+    expect(await movementsOf(fixed.id)).toBe(1);
+    expect(await balanceOf(accId)).toBe(900_000);
+  });
+
+  it('el auto-pago no hace nada si el fijo ya se pagó a mano', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Auto ya pagado',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const fixed = await seedFixed(accId, 100_000);
+    await payFixed(uid, fixed, { amount: 100_000, paymentMethod: fixed.paymentMethod });
+
+    expect(await autoPayFixed(uid, fixed.id, null)).toBe(false);
+    expect(await movementsOf(fixed.id)).toBe(1);
+    expect(await balanceOf(accId)).toBe(900_000);
+  });
 });

@@ -281,17 +281,65 @@ export async function payFixed(
 
   const batch = writeBatch(fixedMonthlyCol(uid).firestore);
   const transactionId = addTransactionToWriter(batch, uid, draft);
-  batch.update(rawDoc(uid, fixed.id), {
+  batch.update(
+    rawDoc(uid, fixed.id),
+    paidFields(input.paymentMethod, input.amount, transactionId, opts.auto ?? false),
+  );
+  await batch.commit(); // sin lecturas → offline se encola igual que un movimiento manual
+}
+
+/** Campos que marcan un fijo como pagado con su movimiento (§5.3). */
+function paidFields(
+  paymentMethod: EntityRef,
+  amount: number,
+  transactionId: string,
+  auto: boolean,
+): Record<string, unknown> {
+  return {
     status: 'paid',
-    paymentMethod: input.paymentMethod,
-    paidAmount: input.amount, // monto REAL pagado (§5.3): puede diferir del presupuestado
+    paymentMethod,
+    paidAmount: amount, // monto REAL pagado (§5.3): puede diferir del presupuestado
     transactionId,
     paidAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
     // Auto-registro: marca el mes como ya auto-pagado (guard que persiste tras "Deshacer pago").
-    ...(opts.auto ? { autoPaidAt: serverTimestamp() } : {}),
+    ...(auto ? { autoPaidAt: serverTimestamp() } : {}),
+  };
+}
+
+/**
+ * Auto-pago de un fijo en su día de cobro (§5.3; Etapa 2, PR 3, causa 3). Como `payFixed`, pero dentro
+ * de una TRANSACCIÓN que relee el fijo del servidor: si otro dispositivo u otra pestaña ya lo pagó o ya
+ * lo auto-pagó este mes, no escribe nada y devuelve false. Así dos aperturas de la app a la vez no crean
+ * dos movimientos (antes la guarda solo valía dentro de una pestaña). Paga con el monto y el medio del
+ * fijo del mes tal como están en el servidor. Necesita conexión: sin red falla y el watcher reintenta
+ * al volver la señal. Devuelve true si lo pagó.
+ */
+export async function autoPayFixed(
+  uid: string,
+  fixedId: string,
+  debtTarget: EntityRef | null,
+): Promise<boolean> {
+  const col = fixedMonthlyCol(uid);
+  return runTransaction(col.firestore, async (tx) => {
+    const snap = await tx.get(doc(col, fixedId));
+    if (!snap.exists()) return false;
+    const fixed = snap.data();
+    if (fixed.status === 'paid' || fixed.autoPaidAt) return false;
+
+    const draft = buildTransactionFromFixed(fixed, {
+      amount: fixed.budgetedAmount,
+      date: nowTimestamp(),
+      paymentMethod: fixed.paymentMethod,
+      debtTarget,
+    });
+    const transactionId = addTransactionToWriter(tx, uid, draft);
+    tx.update(
+      rawDoc(uid, fixedId),
+      paidFields(fixed.paymentMethod, fixed.budgetedAmount, transactionId, true),
+    );
+    return true;
   });
-  await batch.commit(); // sin lecturas → offline se encola igual que un movimiento manual
 }
 
 /**

@@ -1,8 +1,9 @@
 // Auto-registro de gastos fijos en su día de cobro (§5.3). Recorre los fijos del mes en curso y, para
-// los que toca hoy (`isAutoPayDue`), crea el movimiento con su monto/medio configurados reusando
-// `payFixed` (atómico: baja saldo, marca pagado, setea el guard `autoPaidAt`). Para abonos a deuda,
-// resuelve el destino (tarjeta/crédito) por `debtTargetId`. Lo dispara el watcher al abrir la app.
-import { payFixed } from './fixedMonthlyRepository';
+// los que toca hoy (`isAutoPayDue`), crea el movimiento con su monto/medio configurados con
+// `autoPayFixed`: una transacción que relee el fijo, así otro dispositivo no lo paga dos veces (Etapa 2,
+// PR 3), y que en un solo commit baja el saldo, lo marca pagado y setea el guard `autoPaidAt`. Para
+// abonos a deuda, resuelve el destino (tarjeta/crédito) por `debtTargetId`. Lo dispara el watcher.
+import { autoPayFixed } from './fixedMonthlyRepository';
 import { isAutoPayDue } from '../domain/autoPay';
 import type { CreditCard, EntityRef, FixedObligationMonthly, Loan } from '../domain/types';
 import type { AutoPayResult } from './AutoPayResult';
@@ -39,13 +40,8 @@ export async function autoPayDueFixeds(
     }
 
     try {
-      await payFixed(
-        uid,
-        f,
-        { amount: f.budgetedAmount, paymentMethod: f.paymentMethod, debtTarget },
-        { auto: true },
-      );
-      result.paid += 1;
+      // false = otro dispositivo o pestaña ya lo pagó: no hay nada que contar aquí.
+      if (await autoPayFixed(uid, f.id, debtTarget)) result.paid += 1;
     } catch {
       result.failed += 1;
     }
