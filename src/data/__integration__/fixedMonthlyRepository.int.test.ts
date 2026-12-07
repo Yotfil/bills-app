@@ -202,6 +202,37 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(await balanceOf(accId)).toBe(380_000);
   });
 
+  // Etapa 2, PR 7: las reglas de Firestore también lo frenan. Un dispositivo con una copia vieja (que
+  // lo ve pendiente) no borra el fijo que otro ya pagó: dejaría el movimiento sin su fijo.
+  it('las reglas no dejan borrar un fijo pagado desde una copia vieja', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Copia vieja',
+      type: 'savings',
+      initialBalance: 500_000,
+    });
+    const staleCopy = await seedFixed(accId, 80_000, '2026-10');
+    await payFixed(uid, staleCopy, { amount: 80_000, paymentMethod: staleCopy.paymentMethod });
+
+    // `staleCopy` es de antes del pago: el cliente lo deja pasar y el servidor lo rechaza.
+    await expect(deleteFixedMonthly(uid, staleCopy)).rejects.toMatchObject({
+      code: 'permission-denied',
+    });
+    expect((await getById(fixedMonthlyCol(uid), staleCopy.id))?.status).toBe('paid');
+  });
+
+  it('un fijo pendiente se borra, y borrar uno que ya no existe no falla', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Borrar pendiente',
+      type: 'savings',
+      initialBalance: 500_000,
+    });
+    const fixed = await seedFixed(accId, 30_000, '2026-10');
+
+    await deleteFixedMonthly(uid, fixed);
+    expect(await getById(fixedMonthlyCol(uid), fixed.id)).toBeNull();
+    await expect(deleteFixedMonthly(uid, fixed)).resolves.toBeUndefined();
+  });
+
   // Caso OFFLINE: payFixed no hace lecturas, así que su ÚNICO commit (movimiento + marca de
   // pagado) se encola sin red y aterriza completo al reconectar — nunca "a medias".
   it('OFFLINE: el pago se encola completo y sincroniza al reconectar', async () => {

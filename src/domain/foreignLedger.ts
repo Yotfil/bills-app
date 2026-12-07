@@ -10,7 +10,9 @@
 //                  Cross-moneda (destinationAmount presente): el destino usa su propia divisa
 //                  (destinationForeignAmount), independiente de la del origen.
 //   adjustment   → ±foreignAmount a la cuenta origen según adjustmentDirection (reconciliación)
-//   debt_payment → nunca (las deudas son COP; se paga solo desde cuentas COP)
+//   debt_payment → nunca: sale de una cuenta en pesos (§5.1). Un abono a la deuda en divisa de una
+//                  tarjeta (D3) lleva divisa solo en la pata de destino, que es la tarjeta
+//                  (foreignCardLedger), no una cuenta.
 import { formatCopPlain } from '../lib/currency';
 import type { TransactionDraft } from './types';
 
@@ -73,7 +75,7 @@ export function foreignDelta(txn: ForeignTxn): ForeignDeltaEntry[] {
       }
       break;
     case 'debt_payment':
-      break; // prohibido por validación (§11): las deudas son COP
+      break; // la cuenta origen es en pesos; la divisa del destino es de la tarjeta (D3)
   }
   return entries;
 }

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { SelectField } from '../components/SelectField';
 import { MoneyInput } from '../components/MoneyInput';
 import { DecimalInput } from '../components/DecimalInput';
+import { CardDebtPaymentFields } from './CardDebtPaymentFields';
 import type { TransactionFormProps } from './TransactionFormProps';
 import { useUserCollection } from '../hooks/useUserCollection';
 import { useAsyncAction } from '../hooks/useAsyncAction';
@@ -21,6 +22,7 @@ import {
   ENTRY_TYPE_LABELS,
 } from '../../domain/transactionDraft';
 import { validateTransaction, validationErrorMessage } from '../../domain/validation';
+import { cardPaymentCurrencies } from '../../domain/cardDebtPayment';
 import {
   accountCurrencyErrorMessage,
   accountSideCurrency,
@@ -106,6 +108,8 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   // activo cuenta como "sin elegir". Al editar se respeta el del movimiento (puede ser histórico), y
   // mientras cargan las listas no se descarta nada.
   const entitiesLoaded = !accountsLoading && !cardsLoading && !loansLoading;
+  // Lo que decide la moneda de un movimiento: las cuentas (la suya) y las tarjetas (sus deudas).
+  const currenciesLoaded = !accountsLoading && !cardsLoading;
   function usableRef(ref: EntityRef | null): EntityRef | null {
     if (!ref || isEdit || !entitiesLoaded) return ref;
     const actives =
@@ -158,6 +162,17 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   const [expenseCurrency, setExpenseCurrency] = useState(
     existing?.type === 'expense' && existing.source?.kind === 'card'
       ? (existing.foreignCurrency ?? '')
+      : '',
+  );
+  // Abono a la deuda en divisa de una tarjeta (Etapa 2, PR 7, D3): '' = a la deuda en pesos, o la
+  // divisa elegida, y lo abonado en ella (del extracto). Se prellenan desde el abono editado.
+  const editsForeignPayment = existing?.type === 'debt_payment';
+  const [paymentCurrency, setPaymentCurrency] = useState(
+    editsForeignPayment ? (existing.destinationForeignCurrency ?? '') : '',
+  );
+  const [paymentForeignText, setPaymentForeignText] = useState(
+    editsForeignPayment && existing.destinationForeignAmount != null
+      ? String(existing.destinationForeignAmount)
       : '',
   );
   const { busy, error, setError, run } = useAsyncAction();
@@ -239,6 +254,25 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   const crossCurrency =
     type === 'transfer' && !!source && !!destination && sourceCurrency !== destCurrency;
 
+  // Abono a una tarjeta con deuda en divisa (D3): se elige a qué deuda va. Se busca entre TODAS las
+  // tarjetas (al editar puede estar archivada). La moneda con que se anotó el abono editado se ofrece
+  // mientras siga en la misma tarjeta, aunque esa deuda ya esté en cero. Si la tarjeta elegida no
+  // tiene la moneda que quedó elegida, el abono es en pesos.
+  const paymentCard =
+    type === 'debt_payment' && destination?.kind === 'card'
+      ? (cards.find((c) => c.id === destination.id) ?? null)
+      : null;
+  const recordedPaymentCurrency =
+    editsForeignPayment &&
+    existing.destination?.kind === 'card' &&
+    existing.destination.id === paymentCard?.id
+      ? (existing.destinationForeignCurrency ?? null)
+      : null;
+  const paymentCurrencies = cardPaymentCurrencies(paymentCard, recordedPaymentCurrency);
+  const foreignPaymentCurrency = paymentCurrencies.includes(paymentCurrency)
+    ? paymentCurrency
+    : null;
+
   // Montos por lado según su moneda (divisa → decimal; COP → entero).
   const outForeign = crossCurrency && sourceCurrency ? parseDecimal(outText) : null;
   const inForeign = crossCurrency && destCurrency ? parseDecimal(inText) : null;
@@ -275,6 +309,29 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
     }
   }
 
+  // "A la deuda en USD" se elige para UNA tarjeta en ESTE abono. Al cambiar de tarjeta o de tipo se
+  // vuelve al punto de partida: si no, al regresar reaparecería elegida con el monto anterior y se
+  // guardaría en dólares sin que el dueño lo haya pedido. El punto de partida es la deuda en pesos;
+  // al editar un abono, en SU tarjeta es lo que ya tenía anotado (pesos o los dólares del extracto).
+  function resetDebtCurrency(target: EntityRef | null) {
+    const recorded =
+      existing?.type === 'debt_payment' &&
+      existing.destination?.kind === 'card' &&
+      target?.kind === 'card' &&
+      target.id === existing.destination.id
+        ? existing
+        : null;
+    setPaymentCurrency(recorded?.destinationForeignCurrency ?? '');
+    setPaymentForeignText(
+      recorded?.destinationForeignAmount != null ? String(recorded.destinationForeignAmount) : '',
+    );
+  }
+  function handleDebtTargetChange(value: string) {
+    const target = valueToRef(value);
+    setDestination(target);
+    resetDebtCurrency(target);
+  }
+
   // Cambiar de tipo en un movimiento NUEVO prellena lo recordado de ese tipo (p.ej. la cuenta a la
   // que suele entrar un ingreso). Si no hay nada recordado, se conserva el origen y se limpia el
   // destino (el de otro tipo no aplica: un ingreso entra a una cuenta, un abono va a una deuda).
@@ -282,6 +339,8 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
     // Re-tocar el tipo activo no debe pisar el medio que el dueño ya cambió a mano.
     if (next === type) return;
     setType(next);
+    // Al editar, el destino se conserva: la deuda vuelve a lo que el abono tenía anotado.
+    resetDebtCurrency(isEdit ? destination : null);
     if (isEdit) return;
     const remembered = refsByType[next];
     if (remembered) setSource(remembered.source);
@@ -321,8 +380,8 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
     if (type === 'expense') {
       return [...accountOpts, ...cardOpts];
     }
-    // Abono a deuda: solo cuentas COP (las deudas son COP; una cuenta en divisa tendría que
-    // pasar por un cambio de moneda, que por ahora es manual, fuera de la app).
+    // Abono a deuda: solo cuentas en pesos (§5.1). También el abono a la deuda en dólares de una
+    // tarjeta sale de una cuenta en pesos: los dólares abonados van en la pata de destino (D3).
     if (type === 'debt_payment') {
       return activeAccounts
         .filter((a) => !a.foreignCurrency)
@@ -334,8 +393,9 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     // Sin las cuentas no se sabe su moneda: guardar ahora podría dejar en pesos un movimiento en
-    // dólares (el botón ya está deshabilitado mientras cargan).
-    if (!uid || accountsLoading) return;
+    // dólares. Sin las tarjetas no se sabe a qué deuda va un abono: uno a la deuda en dólares se
+    // guardaría a la de pesos. (El botón ya está deshabilitado mientras cargan.)
+    if (!uid || !currenciesLoaded) return;
     setError(null);
     if (boostsExceedIncome) return; // los aumentos no pueden exceder el ingreso (mensaje inline)
     // El campo de fecha se puede vaciar; sin esto el movimiento quedaría fechado en 1900.
@@ -477,6 +537,18 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       // fuente de verdad de la cuenta (Account.foreignAmount). `null` limpia el campo al editar.
       draft.foreignCurrency = entryCurrency;
       draft.foreignAmount = entryCurrency ? parsedForeign : null;
+      // Abono a la deuda en divisa de una tarjeta (D3): lo abonado en esa moneda va en la pata de
+      // destino y baja esa deuda; `amount` son los pesos que salieron de la cuenta. Sin esto (abono en
+      // pesos) los campos quedan vacíos y al editar se limpian.
+      if (foreignPaymentCurrency) {
+        const paid = parseDecimal(paymentForeignText);
+        if (paid === null || paid <= 0) {
+          failCheck(`Ingresa cuántos ${foreignPaymentCurrency} abonas (los del extracto).`);
+          return;
+        }
+        draft.destinationForeignCurrency = foreignPaymentCurrency;
+        draft.destinationForeignAmount = paid;
+      }
     }
 
     // Para la métrica: ¿se guardó con la cuenta que se ofreció por defecto para este tipo? En un
@@ -525,8 +597,12 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       });
       // Solo lo anotado nuevo enseña los valores por defecto (corregir un movimiento viejo no). Un
       // movimiento en divisa tampoco: lo recordado es lo que propone Anotar, que solo anota en pesos;
-      // recordar una cuenta en divisa la dejaría sin medio elegido en el siguiente gasto.
-      const touchesForeign = !!draft.foreignCurrency || !!draft.destinationForeignCurrency;
+      // recordar una cuenta en divisa la dejaría sin medio elegido en el siguiente gasto. Un abono a
+      // la deuda en dólares de una tarjeta sí se recuerda: su cuenta es en pesos y su tarjeta sirve
+      // igual para un abono en pesos.
+      const touchesForeign =
+        !!draft.foreignCurrency ||
+        (!!draft.destinationForeignCurrency && draft.type !== 'debt_payment');
       if (!isEdit && !touchesForeign) {
         rememberPrefs(type, { source: draft.source, destination: draft.destination });
       }
@@ -569,7 +645,11 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       {!crossCurrency && (
         <>
           <label data-field="amount" className="flex flex-col gap-1">
-            <span className="text-xs text-slate-400">Monto ({entryCurrency ?? 'COP'})</span>
+            <span className="text-xs text-slate-400">
+              {foreignPaymentCurrency
+                ? 'Pesos que salen de la cuenta (COP)'
+                : `Monto (${entryCurrency ?? 'COP'})`}
+            </span>
             {entryCurrency ? (
               <DecimalInput
                 autoFocus
@@ -652,8 +732,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       )}
       {type === 'debt_payment' && activeAccounts.some((a) => a.foreignCurrency) && (
         <p className="-mt-2 text-xs text-slate-400">
-          Las cuentas en otra moneda no aparecen: las deudas se pagan en pesos (el cambio de
-          moneda es manual por ahora).
+          Las cuentas en otra moneda no aparecen: los abonos salen de una cuenta en pesos.
         </p>
       )}
 
@@ -821,7 +900,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
         <SelectField
           label="Abonar a"
           value={refToValue(destination)}
-          onChange={(v) => setDestination(valueToRef(v))}
+          onChange={handleDebtTargetChange}
           options={[
             ...activeCards.map((c) => ({
               value: refToValue({ kind: 'card', id: c.id }),
@@ -833,6 +912,16 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
             })),
           ]}
           placeholder="Selecciona tarjeta o crédito…"
+        />
+      )}
+      {paymentCurrencies.length > 0 && (
+        <CardDebtPaymentFields
+          currencies={paymentCurrencies}
+          currency={foreignPaymentCurrency ?? ''}
+          onCurrencyChange={setPaymentCurrency}
+          foreignText={paymentForeignText}
+          onForeignTextChange={setPaymentForeignText}
+          pesosAmount={Math.round(Number(amount) || 0)}
         />
       )}
 
@@ -874,7 +963,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       <button
         data-track="captura_guardar"
         type="submit"
-        disabled={busy || boostsExceedIncome || accountsLoading}
+        disabled={busy || boostsExceedIncome || !currenciesLoaded}
         className="rounded-xl bg-slate-800 py-3 font-medium text-white disabled:opacity-50"
       >
         {isEdit ? 'Guardar cambios' : 'Guardar'}

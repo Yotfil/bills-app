@@ -84,9 +84,20 @@ const card = {
   cachedDebt: 0,
   foreignDebts: {},
 } as unknown as CreditCard;
+// Tarjeta con deuda en dólares: un abono puede ir a esa deuda (Etapa 2, PR 7, D3).
+const usdDebtCard = {
+  id: 'tc-usd',
+  name: 'TC Davivienda',
+  archived: false,
+  creditLimit: 10_000_000,
+  cachedDebt: 300_000,
+  foreignDebts: { USD: 200 },
+} as unknown as CreditCard;
+// `deliver: false` deja las tarjetas "cargando".
+const cardsFeed = vi.hoisted(() => ({ deliver: true }));
 vi.mock('../../data/cardRepository', () => ({
   subscribeCards: (_uid: string, cb: (items: unknown[]) => void) => {
-    cb([card]);
+    if (cardsFeed.deliver) cb([card, usdDebtCard]);
     return () => {};
   },
 }));
@@ -132,6 +143,7 @@ beforeEach(() => {
   useEntryPrefsStore.setState({ refsByType: {} });
   useToastStore.setState({ toast: null, error: null });
   accountsFeed.deliver = true;
+  cardsFeed.deliver = true;
 });
 
 // Pago de un fijo ya registrado (para los tests de edición).
@@ -394,7 +406,7 @@ describe('TransactionForm', () => {
     const values = Array.from(sourceSelect.options).map((o) => o.value);
     expect(values).toContain('account:acc-1');
     expect(values).not.toContain('account:acc-usd');
-    expect(screen.getByText(/las deudas se pagan en pesos/i)).toBeInTheDocument();
+    expect(screen.getByText(/los abonos salen de una cuenta en pesos/i)).toBeInTheDocument();
   });
 
   it('transferencia: el destino ofrece todas las cuentas menos el origen (permite cross-moneda)', () => {
@@ -627,6 +639,282 @@ describe('TransactionForm', () => {
     expect(useEntryPrefsStore.getState().refsByType.income?.destination).toEqual({
       kind: 'account',
       id: 'acc-1',
+    });
+  });
+
+  // Etapa 2, PR 7 (D3): abonar a la deuda en dólares de una tarjeta. Los pesos que salen de la cuenta
+  // van en el monto; los dólares del extracto, en la pata de destino.
+  describe('abono a la deuda en dólares de una tarjeta', () => {
+    const debtSelect = () => screen.getByRole('combobox', { name: '¿A qué deuda abonas?' });
+    const startPayment = (cardValue: string) => {
+      render(<TransactionForm onDone={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Abono' }));
+      fillAmount('480000');
+      const [sourceSelect, destSelect] = screen.getAllByRole('combobox');
+      fireEvent.change(sourceSelect!, { target: { value: 'account:acc-1' } });
+      fireEvent.change(destSelect!, { target: { value: cardValue } });
+    };
+
+    it('solo pregunta a qué deuda si la tarjeta tiene deuda en divisa', () => {
+      startPayment('card:tc-1');
+      expect(screen.queryByRole('combobox', { name: '¿A qué deuda abonas?' })).toBeNull();
+    });
+
+    it('guarda los pesos que salieron y los dólares abonados', async () => {
+      startPayment('card:tc-usd');
+      fireEvent.change(debtSelect(), { target: { value: 'USD' } });
+      expect(screen.getByText('Pesos que salen de la cuenta (COP)')).toBeInTheDocument();
+      fireEvent.change(screen.getAllByPlaceholderText('0')[1]!, { target: { value: '120,5' } });
+      expect(screen.getByText(/por USD/).textContent).toContain(formatCop(3983));
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      await vi.waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+      const draft = mockedCreate.mock.calls[0]![1] as TransactionDraft;
+      expect(draft).toMatchObject({
+        type: 'debt_payment',
+        amount: 480_000,
+        source: { kind: 'account', id: 'acc-1' },
+        destination: { kind: 'card', id: 'tc-usd' },
+        foreignCurrency: null,
+        foreignAmount: null,
+        destinationForeignCurrency: 'USD',
+        destinationForeignAmount: 120.5,
+      });
+    });
+
+    it('a la deuda en pesos no lleva dólares', async () => {
+      startPayment('card:tc-usd');
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      await vi.waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+      const draft = mockedCreate.mock.calls[0]![1] as TransactionDraft;
+      expect(draft.amount).toBe(480_000);
+      expect(draft.destinationForeignCurrency).toBeUndefined();
+      expect(draft.destinationForeignAmount).toBeUndefined();
+    });
+
+    it('sin los dólares abonados no guarda', async () => {
+      startPayment('card:tc-usd');
+      fireEvent.change(debtSelect(), { target: { value: 'USD' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/cuántos USD abonas/);
+      expect(mockedCreate).not.toHaveBeenCalled();
+    });
+
+    it('cambiar a una tarjeta sin deuda en dólares lo deja en pesos', async () => {
+      startPayment('card:tc-usd');
+      fireEvent.change(debtSelect(), { target: { value: 'USD' } });
+      fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'card:tc-1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      await vi.waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+      const draft = mockedCreate.mock.calls[0]![1] as TransactionDraft;
+      expect(draft.destination).toEqual({ kind: 'card', id: 'tc-1' });
+      expect(draft.destinationForeignCurrency).toBeUndefined();
+    });
+
+    // Su cuenta (en pesos) y su tarjeta sirven igual para el siguiente abono, también en Anotar.
+    it('un abono en dólares también enseña el medio por defecto', async () => {
+      startPayment('card:tc-usd');
+      fireEvent.change(debtSelect(), { target: { value: 'USD' } });
+      fireEvent.change(screen.getAllByPlaceholderText('0')[1]!, { target: { value: '120,5' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      await vi.waitFor(() =>
+        expect(useEntryPrefsStore.getState().refsByType.debt_payment).toEqual({
+          source: { kind: 'account', id: 'acc-1' },
+          destination: { kind: 'card', id: 'tc-usd' },
+        }),
+      );
+    });
+
+    // La elección "a la deuda en USD" es de ESA tarjeta en ESE abono: no debe reaparecer sola, con
+    // el monto anterior, al volver a la tarjeta o al tipo.
+    it('ir a otra tarjeta y volver deja el abono en pesos', async () => {
+      startPayment('card:tc-usd');
+      fireEvent.change(debtSelect(), { target: { value: 'USD' } });
+      fireEvent.change(screen.getAllByPlaceholderText('0')[1]!, { target: { value: '120,5' } });
+      const destSelect = () => screen.getAllByRole('combobox')[1]!;
+      fireEvent.change(destSelect(), { target: { value: 'card:tc-1' } });
+      fireEvent.change(destSelect(), { target: { value: 'card:tc-usd' } });
+
+      expect(debtSelect()).toHaveValue('');
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      await vi.waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+      const draft = mockedCreate.mock.calls[0]![1] as TransactionDraft;
+      expect(draft.destinationForeignCurrency).toBeUndefined();
+      expect(draft.destinationForeignAmount).toBeUndefined();
+    });
+
+    it('cambiar de tipo y volver al abono lo deja en pesos', () => {
+      startPayment('card:tc-usd');
+      fireEvent.change(debtSelect(), { target: { value: 'USD' } });
+      fireEvent.change(screen.getAllByPlaceholderText('0')[1]!, { target: { value: '120,5' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Gasto' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Abono' }));
+      fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'card:tc-usd' } });
+
+      expect(debtSelect()).toHaveValue('');
+      expect(screen.queryByText('Abonas a la deuda (USD)')).toBeNull();
+    });
+
+    // Red de seguridad (pasaba también antes de limpiar la elección): los dólares solo viajan en un
+    // abono a una tarjeta que ofrece esa moneda.
+    it('pasarlo a gasto no lleva los dólares del abono', async () => {
+      startPayment('card:tc-usd');
+      fireEvent.change(debtSelect(), { target: { value: 'USD' } });
+      fireEvent.change(screen.getAllByPlaceholderText('0')[1]!, { target: { value: '120,5' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Gasto' }));
+      fireEvent.click(screen.getByRole('button', { name: /Comidas/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      await vi.waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+      const draft = mockedCreate.mock.calls[0]![1] as TransactionDraft;
+      expect(draft.type).toBe('expense');
+      expect(draft.destinationForeignCurrency).toBeUndefined();
+      expect(draft.destinationForeignAmount).toBeUndefined();
+    });
+
+    describe('al editar', () => {
+      const usdPayment = {
+        id: 'txn-abono-usd',
+        type: 'debt_payment',
+        amount: 480_000,
+        concept: 'Abono TC',
+        categoryId: null,
+        source: { kind: 'account', id: 'acc-1' },
+        destination: { kind: 'card', id: 'tc-1' },
+        adjustmentDirection: null,
+        tags: [],
+        note: null,
+        fixedMonthlyId: null,
+        periodMonth: null,
+        foreignCurrency: null,
+        foreignAmount: null,
+        destinationForeignCurrency: 'USD',
+        destinationForeignAmount: 120.5,
+        date: { toDate: () => new Date(2026, 10, 20, 12) },
+      } as unknown as Transaction;
+      const editedDraft = () => vi.mocked(queueTransactionEdit).mock.calls[0]![2];
+
+      it('conserva los dólares aunque esa deuda ya esté en cero', async () => {
+        // tc-1 no tiene deuda en dólares: la moneda del abono se ofrece igual para poder corregirlo.
+        render(<TransactionForm existing={usdPayment} onDone={vi.fn()} />);
+        expect(debtSelect()).toHaveValue('USD');
+        fireEvent.change(screen.getByPlaceholderText('Nota (opcional)'), {
+          target: { value: 'extracto nov' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+        await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+        expect(editedDraft()).toMatchObject({
+          amount: 480_000,
+          destinationForeignCurrency: 'USD',
+          destinationForeignAmount: 120.5,
+        });
+      });
+
+      // Sin las tarjetas no se sabe a qué deuda iba el abono: guardar ahora lo pasaría a la deuda en
+      // pesos y devolvería los dólares a la otra, sin aviso.
+      it('no deja guardar mientras cargan las tarjetas', () => {
+        cardsFeed.deliver = false;
+        render(<TransactionForm existing={usdPayment} onDone={vi.fn()} />);
+        const save = screen.getByRole('button', { name: 'Guardar cambios' });
+        expect(save).toBeDisabled();
+        fireEvent.submit(save.closest('form')!);
+        expect(queueTransactionEdit).not.toHaveBeenCalled();
+      });
+
+      // Al editar, lo que se restaura al volver a la tarjeta o al tipo es lo que el abono YA tenía
+      // anotado, no lo que se eligió de paso en esta edición.
+      const pesoPayment = {
+        ...usdPayment,
+        id: 'txn-abono-cop',
+        destination: { kind: 'card', id: 'tc-usd' },
+        destinationForeignCurrency: null,
+        destinationForeignAmount: null,
+      } as unknown as Transaction;
+      const pickUsd = () => {
+        fireEvent.change(debtSelect(), { target: { value: 'USD' } });
+        fireEvent.change(screen.getAllByPlaceholderText('0')[1]!, { target: { value: '50' } });
+      };
+      const destSelect = () => screen.getAllByRole('combobox')[1]!;
+
+      it('un abono en pesos: elegir dólares, ir a otra tarjeta y volver lo deja en pesos', async () => {
+        render(<TransactionForm existing={pesoPayment} onDone={vi.fn()} />);
+        pickUsd();
+        fireEvent.change(destSelect(), { target: { value: 'card:tc-1' } });
+        fireEvent.change(destSelect(), { target: { value: 'card:tc-usd' } });
+
+        expect(debtSelect()).toHaveValue('');
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+        await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+        expect(editedDraft().destinationForeignCurrency).toBeUndefined();
+        expect(editedDraft().destinationForeignAmount).toBeUndefined();
+      });
+
+      it('un abono en pesos: elegir dólares, cambiar de tipo y volver lo deja en pesos', () => {
+        render(<TransactionForm existing={pesoPayment} onDone={vi.fn()} />);
+        pickUsd();
+        fireEvent.click(screen.getByRole('button', { name: 'Gasto' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Abono' }));
+
+        expect(debtSelect()).toHaveValue('');
+      });
+
+      it('un abono en dólares: ir a otra tarjeta y volver recupera los dólares anotados', async () => {
+        const onUsdCard = { ...usdPayment, destination: { kind: 'card', id: 'tc-usd' } };
+        render(<TransactionForm existing={onUsdCard as Transaction} onDone={vi.fn()} />);
+        fireEvent.change(screen.getAllByPlaceholderText('0')[1]!, { target: { value: '999' } });
+        fireEvent.change(destSelect(), { target: { value: 'card:tc-1' } });
+        fireEvent.change(destSelect(), { target: { value: 'card:tc-usd' } });
+
+        expect(debtSelect()).toHaveValue('USD');
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+        await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+        expect(editedDraft()).toMatchObject({
+          destinationForeignCurrency: 'USD',
+          destinationForeignAmount: 120.5,
+        });
+      });
+
+      // Red de seguridad (estos dos pasaban también antes de limpiar la elección).
+      it('cambiarlo a una tarjeta sin deuda en dólares suelta los dólares', async () => {
+        const onUsdCard = { ...usdPayment, destination: { kind: 'card', id: 'tc-usd' } };
+        render(<TransactionForm existing={onUsdCard as Transaction} onDone={vi.fn()} />);
+        expect(debtSelect()).toHaveValue('USD');
+        fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'card:tc-1' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+        await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+        expect(editedDraft().destination).toEqual({ kind: 'card', id: 'tc-1' });
+        expect(editedDraft().destinationForeignCurrency).toBeUndefined();
+        expect(editedDraft().destinationForeignAmount).toBeUndefined();
+      });
+
+      it('pasarlo a transferencia no lleva los dólares del abono', async () => {
+        render(<TransactionForm existing={usdPayment} onDone={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Transferencia' }));
+        fireEvent.change(screen.getAllByRole('combobox')[1]!, {
+          target: { value: 'account:acc-usd' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+        // Queda una transferencia entre monedas sin sus dos montos: no se guarda con los del abono.
+        await vi.waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+        expect(queueTransactionEdit).not.toHaveBeenCalled();
+      });
+
+      it('pasarlo a la deuda en pesos suelta los dólares', async () => {
+        render(<TransactionForm existing={usdPayment} onDone={vi.fn()} />);
+        fireEvent.change(debtSelect(), { target: { value: '' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+        await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+        expect(editedDraft().destinationForeignCurrency).toBeUndefined();
+        expect(editedDraft().destinationForeignAmount).toBeUndefined();
+      });
     });
   });
 

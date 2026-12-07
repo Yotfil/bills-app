@@ -127,6 +127,24 @@ describe('checkAccountCurrencies — altas', () => {
     expect(checkAccountCurrencies(txn, accounts)).toEqual([]);
   });
 
+  // Etapa 2, PR 7 (D3): el abono a la deuda en dólares de una tarjeta sale de una cuenta en PESOS (los
+  // pesos que salieron); los dólares son de la tarjeta, no de la cuenta.
+  it('abono a la deuda en dólares de una tarjeta: sale de una cuenta en pesos', () => {
+    const usdPayment = (accountId: string) =>
+      makeTxn({
+        type: 'debt_payment',
+        source: accountRef(accountId),
+        destination: cardRef('tc'),
+        categoryId: null,
+        destinationForeignCurrency: 'USD',
+        destinationForeignAmount: 120.5,
+      });
+    expect(checkAccountCurrencies(usdPayment('cop-1'), accounts)).toEqual([]);
+    expect(checkAccountCurrencies(usdPayment('usd-1'), accounts)).toEqual([
+      'peso_movement_on_foreign_account',
+    ]);
+  });
+
   it('transferencia en la misma moneda: las dos cuentas deben ser de esa moneda', () => {
     const pesosAPesos = makeTxn({
       type: 'transfer',

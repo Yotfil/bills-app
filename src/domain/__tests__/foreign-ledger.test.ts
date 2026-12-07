@@ -118,6 +118,20 @@ describe('foreignDelta', () => {
     ).toEqual([]);
   });
 
+  it('abono a la deuda en dólares de una tarjeta (D3): no mueve ninguna cuenta en divisa', () => {
+    // La divisa va en la pata de destino, que es la tarjeta: la cuenta origen es en pesos.
+    expect(
+      foreignDelta({
+        type: 'debt_payment',
+        source: acc('acc-cop'),
+        destination: { kind: 'card', id: 'card-1' },
+        foreignAmount: null,
+        adjustmentDirection: null,
+        destinationForeignAmount: 120.5,
+      }),
+    ).toEqual([]);
+  });
+
   it('sin foreignAmount: [] (movimientos COP intactos)', () => {
     expect(
       foreignDelta({

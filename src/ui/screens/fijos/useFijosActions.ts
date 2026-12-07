@@ -20,6 +20,7 @@ import type { Budget, EntityRef, FixedObligationMonthly, Transaction } from '../
 import { splitForCleanup } from '../../../domain/fixed';
 import { useToastStore } from '../../../store/toastStore';
 import { describeError } from '../../../lib/firebaseError';
+import { describeFixedDeleteError } from './fixedDeleteError';
 import { track } from '../../../data/usageTracker';
 
 /**
@@ -103,8 +104,15 @@ export function useFijosActions(deps: FijosActionsDeps) {
     if (!confirm(`${question} No se puede deshacer.${keptPaidNote(keptPaid.length)}`)) {
       return;
     }
-    await Promise.all(removable.map((f) => deleteFixedMonthly(uid, f)));
+    // Cada borrado va por su cuenta: si el servidor rechaza uno, los demás se quitan igual.
+    const results = await Promise.allSettled(removable.map((f) => deleteFixedMonthly(uid, f)));
     clearSelection();
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed) {
+      showToast(`No se pudo eliminar todo: ${describeFixedDeleteError(failed.reason)}`, {
+        tone: 'error',
+      });
+    }
   }
 
   // Vaciar el mes: borra los fijos NO pagados del mes; los pagados se conservan (D11). No toca
@@ -128,7 +136,13 @@ export function useFijosActions(deps: FijosActionsDeps) {
     ) {
       return;
     }
-    await clearFixedMonthly(uid, month);
+    try {
+      await clearFixedMonthly(uid, month);
+    } catch (err) {
+      showToast(`No se pudo vaciar todo el mes: ${describeFixedDeleteError(err)}`, {
+        tone: 'error',
+      });
+    }
   }
 
   // Generar el mes necesita conexión (Etapa 2, PR 3): sin señal se avisa en vez de fallar en silencio.
@@ -190,7 +204,12 @@ export function useFijosActions(deps: FijosActionsDeps) {
         .map((c) => updateMonthlyFromTemplate(uid, c.fixed.id, c.template)),
       ...syncDiff.toRemove
         .filter((f) => sel.remove.has(f.id))
-        .map((f) => deleteFixedMonthly(uid, f)),
+        .map((f) =>
+          // El modal muestra el mensaje del error: que diga qué pasó, no el genérico de permisos.
+          deleteFixedMonthly(uid, f).catch((err: unknown) => {
+            throw new Error(describeFixedDeleteError(err));
+          }),
+        ),
     ]);
   }
 
