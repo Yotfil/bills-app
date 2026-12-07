@@ -105,8 +105,6 @@ export function useFijosData(month: string) {
   };
 
   const activeTemplates = templates.filter((t) => t.active && !t.archived);
-  const unpaid = gastosItems.filter((f) => f.status !== 'paid');
-
   // Diferencias plantilla→mes (§5.10). Mientras algo carga no hay diff: sin plantillas, todos los
   // fijos del mes parecerían huérfanos y caerían en "Quitar"; y al cambiar de mes, `fijos` sigue
   // trayendo los del mes anterior hasta que llega el nuevo.
@@ -131,7 +129,6 @@ export function useFijosData(month: string) {
     presupuestosCount,
     totals,
     activeTemplates,
-    unpaid,
     syncDiff,
     syncReady,
     hasSyncChanges,
@@ -140,8 +137,11 @@ export function useFijosData(month: string) {
     accounts: rawAccounts.filter((a) => !a.archived),
     cards: rawCards.filter((c) => !c.archived),
     loans: rawLoans.filter((l) => !l.archived),
+    allAccounts: rawAccounts, // con las archivadas: "Ya lo anoté" mira de qué cuenta salió cada movimiento
     allCards: rawCards,
     allLoans: rawLoans,
     categories,
+    // Todos los movimientos: "Ya lo anoté" elige entre ellos con qué enlazar un fijo (D2).
+    transactions,
   };
 }

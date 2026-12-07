@@ -344,6 +344,7 @@ export async function queueTransactionDelete(uid: string, id: string): Promise<Q
       transactionId: null,
       paidAmount: null,
       paidAt: null,
+      paidByLink: false, // ya no hay movimiento enlazado ("Ya lo anoté", D2)
       updatedAt: serverTimestamp(),
     });
   }

@@ -10,7 +10,11 @@ import { BackButton } from '../../components/BackButton';
 import { ConfirmDeleteModal } from '../../components/ConfirmDeleteModal';
 import { ReconcileModal } from '../ReconcileModal';
 import { entityHasMovements } from '../../../domain/entityUsage';
-import { cuotaMonthlyFor, hasLinkedCuota } from '../../../domain/debtCuota';
+import {
+  cuotaMonthlyFor,
+  hasLinkedCuota,
+  LINKED_CUOTA_UNDO_CONFIRM,
+} from '../../../domain/debtCuota';
 import { archiveLoan, deleteLoan, subscribeLoans } from '../../../data/loanRepository';
 import { subscribeAccounts } from '../../../data/accountRepository';
 import { subscribeTransactions } from '../../../data/transactionRepository';
@@ -73,7 +77,9 @@ export function LoansScreen() {
 
   function handleUndoCuota(loan: Loan) {
     const cuota = cuotaMonthlyFor(loan.id, monthlyFixeds);
-    if (uid && cuota) void cuotaAction.run(loan.id, () => revertFixedPayment(uid, cuota));
+    if (!uid || !cuota) return;
+    if (cuota.paidByLink && !confirm(LINKED_CUOTA_UNDO_CONFIRM)) return;
+    void cuotaAction.run(loan.id, () => revertFixedPayment(uid, cuota));
   }
 
   async function handleArchive(loan: Loan) {

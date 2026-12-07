@@ -23,13 +23,15 @@ export function fixedTotals(
   statusOf: (fixed: FixedObligationMonthly) => FixedStatus = (f) => f.status,
   amountOf: (fixed: FixedObligationMonthly) => number = (f) => f.paidAmount ?? f.budgetedAmount,
 ): FixedTotals {
+  // "Este mes no aplica" (D12): fuera de las cuentas, ni pendiente ni pagado ni en el total.
+  const applicable = monthlyFixeds.filter((f) => !f.notApplicable);
   const totals: FixedTotals = {
     pendingAmount: 0,
     allocatedAmount: 0,
     paidAmount: 0,
-    counts: { pending: 0, allocated: 0, paid: 0, total: monthlyFixeds.length },
+    counts: { pending: 0, allocated: 0, paid: 0, total: applicable.length },
   };
-  for (const fixed of monthlyFixeds) {
+  for (const fixed of applicable) {
     const status = statusOf(fixed);
     const amount = amountOf(fixed);
     if (status === 'pending') {
@@ -60,7 +62,8 @@ export function mutedPendingTotal(
   amountOf: (fixed: FixedObligationMonthly) => number = (f) => f.paidAmount ?? f.budgetedAmount,
 ): number {
   return monthlyFixeds.reduce(
-    (sum, f) => (isMuted(f.id) && statusOf(f) === 'pending' ? sum + amountOf(f) : sum),
+    (sum, f) =>
+      isMuted(f.id) && !f.notApplicable && statusOf(f) === 'pending' ? sum + amountOf(f) : sum,
     0,
   );
 }

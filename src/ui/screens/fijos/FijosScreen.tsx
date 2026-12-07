@@ -9,6 +9,7 @@ import { FixedTotalsBar } from './FixedTotalsBar';
 import { FixedExpensesTab } from './FixedExpensesTab';
 import { FixedBudgetsTab } from './FixedBudgetsTab';
 import { PayFixedModal } from './PayFixedModal';
+import { LinkFixedModal } from './LinkFixedModal';
 import { AllocateFixedModal } from './AllocateFixedModal';
 import { FixedSyncBanner } from './FixedSyncBanner';
 import { FixedSyncModal } from './FixedSyncModal';
@@ -118,14 +119,10 @@ export function FijosScreen() {
           gastoCategoryOptions={f.gastoCategoryOptions}
           gastoMethodOptions={f.gastoMethodOptions}
           gastosCount={f.gastosCount}
-          unpaid={f.unpaid}
-          selected={f.selected}
-          handleMarkAllPaid={f.handleMarkAllPaid}
           selectedFijos={f.selectedFijos}
           sorted={f.sorted}
           allVisibleSelected={f.allVisibleSelected}
           toggleAllVisible={f.toggleAllVisible}
-          handleBulkMarkPaid={f.handleBulkMarkPaid}
           handleBulkDelete={f.handleBulkDelete}
           fijos={f.fijos}
           activeFijos={f.activeFijos}
@@ -159,6 +156,17 @@ export function FijosScreen() {
         loans={f.loans}
         onClose={() => f.setPaying(null)}
         onConfirm={f.handlePay}
+      />
+
+      <LinkFixedModal
+        key={f.linking?.id ?? 'ninguno'}
+        open={!!f.linking}
+        fixed={f.linking}
+        transactions={f.transactions}
+        accounts={f.allAccounts}
+        methodLabel={f.methodLabel}
+        onClose={() => f.setLinking(null)}
+        onConfirm={f.handleLink}
       />
 
       <AllocateFixedModal
