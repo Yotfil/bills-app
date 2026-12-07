@@ -510,6 +510,24 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect((await getById(fixedMonthlyCol(uid), fixed.id))?.status).toBe('paid');
   });
 
+  it('"Este mes no aplica" sobre un fijo ya pagado no hace nada', async () => {
+    const accId = await createAccount(uid, {
+      name: 'No aplica tarde',
+      type: 'savings',
+      initialBalance: 2_000_000,
+    });
+    const fixed = await seedFixed(accId, 300_000);
+    await payFixed(uid, fixed, { amount: 300_000, paymentMethod: fixed.paymentMethod });
+
+    await markFixedNotApplicable(uid, fixed.id);
+
+    const after = await getById(fixedMonthlyCol(uid), fixed.id);
+    expect(after?.status).toBe('paid');
+    expect(after?.notApplicable).toBe(false);
+    expect(after?.transactionId).not.toBeNull();
+    expect(await balanceOf(accId)).toBe(1_700_000);
+  });
+
   // D12 (Etapa 2, PR 5): "Este mes no aplica" saca el fijo de pendientes sin tocar saldos.
   it('"Este mes no aplica" libera lo destinado y se puede deshacer, sin mover saldos', async () => {
     const accId = await createAccount(uid, {

@@ -223,10 +223,15 @@ export async function markFixedAllocated(
  * "Este mes no aplica" (D12, Etapa 2, PR 5): el fijo no se cobra este mes (o lo pagó otra persona). Sale
  * de pendientes sin tocar saldos ni contar como pagado, y el auto-pago no lo toca. El estado queda en
  * 'pending' (las reglas solo admiten tres estados): si estaba destinado, vuelve a pendiente y libera su
- * reserva (el reservado cuenta los destinados). Solo para fijos sin pagar (la pantalla no lo ofrece en
- * un pagado).
+ * reserva (el reservado cuenta los destinados). Solo para fijos sin pagar: sobre uno ya pagado no hace
+ * nada.
  */
 export async function markFixedNotApplicable(uid: string, id: string): Promise<void> {
+  // Se relee antes de escribir (sin red: de la caché): la pantalla pudo quedarse con una copia vieja y
+  // el auto-pago u otro dispositivo ya lo pagó. Volverlo a 'pending' a ciegas dejaría su movimiento
+  // suelto, y pagarlo después crearía otro.
+  const snap = await getDoc(doc(fixedMonthlyCol(uid), id));
+  if (!snap.exists() || snap.data().status === 'paid') return;
   await updateDoc(rawDoc(uid, id), {
     notApplicable: true,
     status: 'pending',
