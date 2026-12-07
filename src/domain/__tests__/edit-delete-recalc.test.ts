@@ -5,6 +5,7 @@ import {
   revertTransaction,
   transactionDelta,
 } from '../ledger';
+import { foreignCardDelta } from '../foreignCardLedger';
 import { accountRef, cardRef, loanRef, makeTxn } from './fixtures';
 
 // CLAUDE.md §12.1 — Editar/eliminar movimientos y recálculo total. Principio §2/§9.3: la
@@ -38,6 +39,53 @@ describe('Eliminar una transacción', () => {
     const txn = makeTxn({ type: 'expense', amount: 50_000, source: cardRef('card-1') });
     expect(transactionDelta(txn).cards['card-1']).toBe(50_000);
     expect(revertTransaction(txn).cards['card-1']).toBe(-50_000);
+  });
+});
+
+// Etapa 2, PR 7 (D3): un abono a tarjeta va a la deuda en pesos o a la de una divisa. La cuenta baja
+// igual en los dos casos (los pesos que salieron); lo que cambia es cuál deuda se mueve. La deuda en
+// divisa la lleva foreignCardDelta.
+describe('Editar o eliminar un abono a la deuda en dólares de una tarjeta', () => {
+  const pesoPayment = makeTxn({
+    type: 'debt_payment',
+    amount: 480_000,
+    source: accountRef('acc-1'),
+    destination: cardRef('card-1'),
+    categoryId: null,
+  });
+  const usdPayment = makeTxn({
+    ...pesoPayment,
+    destinationForeignCurrency: 'USD',
+    destinationForeignAmount: 120.5,
+  });
+  // Lo que se aplica a los pools en divisa al editar: se quita lo viejo y se pone lo nuevo.
+  const editForeignDeltas = (oldTxn: typeof pesoPayment, newTxn: typeof pesoPayment) => [
+    ...foreignCardDelta(oldTxn).map((d) => ({ ...d, amount: -d.amount })),
+    ...foreignCardDelta(newTxn),
+  ];
+
+  it('pasarlo de dólares a pesos baja la deuda en pesos y devuelve los dólares', () => {
+    const delta = editTransactionDelta(usdPayment, pesoPayment);
+    expect(delta.accounts['acc-1'] ?? 0).toBe(0); // salieron los mismos pesos
+    expect(delta.cards['card-1']).toBe(-480_000);
+    expect(editForeignDeltas(usdPayment, pesoPayment)).toEqual([
+      { cardId: 'card-1', currency: 'USD', amount: 120.5 },
+    ]);
+  });
+
+  it('pasarlo de pesos a dólares devuelve la deuda en pesos y baja la de dólares', () => {
+    const delta = editTransactionDelta(pesoPayment, usdPayment);
+    expect(delta.accounts['acc-1'] ?? 0).toBe(0);
+    expect(delta.cards['card-1']).toBe(480_000);
+    expect(editForeignDeltas(pesoPayment, usdPayment)).toEqual([
+      { cardId: 'card-1', currency: 'USD', amount: -120.5 },
+    ]);
+  });
+
+  it('eliminarlo devuelve los pesos a la cuenta y no toca la deuda en pesos', () => {
+    const delta = revertTransaction(usdPayment);
+    expect(delta.accounts['acc-1']).toBe(480_000);
+    expect(delta.cards['card-1']).toBeUndefined();
   });
 });
 
