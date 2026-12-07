@@ -76,7 +76,7 @@ export function useFijosFilters(data: FijosDataForFilters) {
     if (sort === 'name-desc') return b.name.localeCompare(a.name);
     if (sort === 'category')
       return groupLabel(a).localeCompare(groupLabel(b)) || a.name.localeCompare(b.name);
-    // 'status': lo pendiente primero, lo pagado al final; desempata por nombre.
+    // 'status': lo pendiente primero, luego lo pagado y al final lo que no aplica; desempata por nombre.
     return statusRank(a) - statusRank(b) || a.name.localeCompare(b.name);
   };
 
@@ -103,7 +103,7 @@ export function useFijosFilters(data: FijosDataForFilters) {
     ([value, label]) => ({ value, label }),
   );
 
-  // Selección para acciones masivas (§8.3): eliminar y marcar pagados sin movimiento.
+  // Selección para acciones masivas (§8.3): eliminar.
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // La selección se cuenta solo sobre lo VISIBLE (respeta el buscador y los filtros).
   const selectedFijos = sorted.filter((f) => selected.has(f.id));

@@ -127,7 +127,7 @@ export function FixedRow({
             data-track="fijo_ya_lo_anote"
             type="button"
             onClick={onLink}
-            className="underline"
+            className="px-2 py-1.5 underline"
           >
             Ya lo anoté
           </button>
@@ -135,7 +135,7 @@ export function FixedRow({
             data-track="fijo_no_aplica"
             type="button"
             onClick={onNotApplicable}
-            className="underline"
+            className="px-2 py-1.5 underline"
           >
             Este mes no aplica
           </button>

@@ -49,7 +49,11 @@ export function LinkFixedModal({
           No hay {kind} de {monthName(fixed.month)} sin enlazar. Anótalo primero, o usa Pagar.
         </p>
       ) : (
-        <ul className="flex max-h-72 flex-col gap-2 overflow-y-auto">
+        <ul
+          role="radiogroup"
+          aria-label="Movimiento con el que pagaste este fijo"
+          className="flex max-h-72 flex-col gap-2 overflow-y-auto"
+        >
           {candidates.map((t) => (
             <li key={t.id}>
               <label
