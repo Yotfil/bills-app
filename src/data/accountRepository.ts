@@ -29,6 +29,8 @@ export function buildAccountCreateInput(input: NewAccount): CreateInput<Account>
     savingsBucket: input.savingsBucket ?? false,
     foreignCurrency: input.foreignCurrency ?? null,
     foreignAmount: input.foreignAmount ?? null,
+    // Semilla en divisa para Recalcular (§9.3): el monto con que nace la cuenta. Solo en divisa.
+    initialForeignAmount: input.foreignCurrency ? (input.foreignAmount ?? null) : null,
     color: input.color ?? '#64748b',
     icon: input.icon ?? 'wallet',
     sortOrder: input.sortOrder ?? 0,

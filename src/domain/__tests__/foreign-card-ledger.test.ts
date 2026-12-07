@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { foreignCardDelta } from '../foreignCardLedger';
+import { foreignCardDelta, recomputeForeignCardDebts } from '../foreignCardLedger';
 
 // Tarjeta multimoneda (2026-07-07): un gasto/ajuste en divisa con tarjeta mueve el pool de SU moneda
 // (foreignDebts[moneda]), no la deuda COP. El signo lo deriva el tipo; el delta lleva la moneda.
@@ -80,5 +80,71 @@ describe('foreignCardDelta', () => {
         }),
       ).toEqual([]);
     }
+  });
+});
+
+// Etapa 2, PR 6 — Recalcular reconstruye también los pools en divisa de la tarjeta: semilla por moneda
+// + Σ deltas de los gastos y ajustes en esa moneda.
+describe('recomputeForeignCardDebts', () => {
+  it('suma a la semilla de cada moneda los gastos y ajustes en esa moneda', () => {
+    const result = recomputeForeignCardDebts({ tc: { USD: 10 } }, [
+      {
+        type: 'expense',
+        source: card('tc'),
+        foreignCurrency: 'USD',
+        foreignAmount: 52.1,
+        adjustmentDirection: null,
+      },
+      {
+        type: 'expense',
+        source: card('tc'),
+        foreignCurrency: 'EUR',
+        foreignAmount: 30,
+        adjustmentDirection: null,
+      },
+      {
+        type: 'adjustment',
+        source: card('tc'),
+        foreignCurrency: 'USD',
+        foreignAmount: 2.1,
+        adjustmentDirection: 'decrease',
+      },
+    ]);
+    expect(result).toEqual({ tc: { USD: 60, EUR: 30 } });
+  });
+
+  it('ignora lo que no sale de una tarjeta en divisa', () => {
+    const result = recomputeForeignCardDebts({ tc: { USD: 5 } }, [
+      {
+        type: 'expense',
+        source: card('tc'),
+        foreignCurrency: null,
+        foreignAmount: null,
+        adjustmentDirection: null,
+      },
+      {
+        type: 'expense',
+        source: account('acc-usd'),
+        foreignCurrency: 'USD',
+        foreignAmount: 9,
+        adjustmentDirection: null,
+      },
+    ]);
+    expect(result).toEqual({ tc: { USD: 5 } });
+  });
+
+  it('redondea a centavos y no cambia las semillas que recibe', () => {
+    const seeds = { tc: { USD: 0.1 } };
+    const result = recomputeForeignCardDebts(seeds, [
+      {
+        type: 'expense',
+        source: card('tc'),
+        foreignCurrency: 'USD',
+        foreignAmount: 0.2,
+        adjustmentDirection: null,
+      },
+    ]);
+    expect(result).toEqual({ tc: { USD: 0.3 } });
+    expect(seeds).toEqual({ tc: { USD: 0.1 } });
   });
 });

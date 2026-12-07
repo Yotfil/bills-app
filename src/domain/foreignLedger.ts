@@ -78,6 +78,34 @@ export function foreignDelta(txn: ForeignTxn): ForeignDeltaEntry[] {
   return entries;
 }
 
+/**
+ * Redondea un monto en divisa a centavos. Las divisas admiten dos decimales y sumar flotantes deja
+ * ruido (0.1 + 0.2 = 0.30000000000000004): el recálculo compara y escribe montos ya redondeados.
+ */
+export function roundForeign(amount: number): number {
+  return Math.round(amount * 100) / 100;
+}
+
+/**
+ * Recálculo total EN DIVISA de las cuentas (CLAUDE.md §9.3, Etapa 2 PR 6): semilla + Σ de los deltas en
+ * divisa de todos los movimientos, por cuenta. Es el espejo de `recomputeBalances` (que hace lo mismo en
+ * pesos). Devuelve también las cuentas que solo aparecen en los movimientos (semilla 0): quien llama
+ * decide cuáles son de verdad cuentas en divisa.
+ */
+export function recomputeForeignAccounts(
+  seeds: Record<string, number>,
+  transactions: ForeignTxn[],
+): Record<string, number> {
+  const result: Record<string, number> = { ...seeds };
+  for (const txn of transactions) {
+    for (const delta of foreignDelta(txn)) {
+      result[delta.accountId] = (result[delta.accountId] ?? 0) + delta.amount;
+    }
+  }
+  for (const [id, amount] of Object.entries(result)) result[id] = roundForeign(amount);
+  return result;
+}
+
 /** Nota por defecto al reconciliar en divisa, p.ej. "Reconciliación en USD (tasa 3.950)". */
 export function buildForeignReconcileNote(currency: string, rateToCop: number): string {
   return `Reconciliación en ${currency} (tasa ${formatCopPlain(rateToCop)})`;

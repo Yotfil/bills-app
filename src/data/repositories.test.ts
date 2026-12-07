@@ -20,6 +20,23 @@ describe('buildAccountCreateInput', () => {
     expect(input.archived).toBe(false);
     expect(input.archivedAt).toBeNull();
   });
+
+  it('una cuenta en divisa guarda su monto inicial como semilla en divisa (Recalcular, §9.3)', () => {
+    const input = buildAccountCreateInput({
+      name: 'Global66',
+      type: 'savings',
+      initialBalance: 400_000,
+      foreignCurrency: 'USD',
+      foreignAmount: 100.5,
+    });
+    expect(input.foreignAmount).toBe(100.5);
+    expect(input.initialForeignAmount).toBe(100.5);
+  });
+
+  it('una cuenta en pesos no lleva semilla en divisa', () => {
+    const input = buildAccountCreateInput({ name: 'Efectivo', type: 'cash', initialBalance: 0 });
+    expect(input.initialForeignAmount).toBeNull();
+  });
 });
 
 describe('buildCardCreateInput', () => {
@@ -32,6 +49,7 @@ describe('buildCardCreateInput', () => {
     expect(input.creditLimit).toBe(2_000_000);
     expect(input.cachedDebt).toBe(350_000);
     expect(input.initialDebt).toBe(350_000); // semilla persistida para el recálculo (§9.3)
+    expect(input.initialForeignDebts).toEqual({}); // nace sin deudas en divisa
     expect(input.archived).toBe(false);
   });
 });

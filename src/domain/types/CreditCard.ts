@@ -21,4 +21,8 @@ export interface CreditCard extends BaseDoc, Archivable {
   // TRM del día del pago, no de la compra). El cupo sigue en COP y el disponible ≈ es
   // creditLimit − (cachedDebt + Σ monto_divisa × tasa). Ausente/{} = tarjeta sin deuda en divisa.
   foreignDebts?: Record<string, number>;
+  // Semilla de los pools en divisa (Etapa 2, PR 6): la deuda en divisa al crear la tarjeta (siempre {}
+  // desde entonces). Recalcular reconstruye `foreignDebts` = semilla + Σ movimientos en divisa. Las
+  // tarjetas creadas antes no la traen (ausente): el primer recálculo la deduce de la deuda actual.
+  initialForeignDebts?: Record<string, number>;
 }
