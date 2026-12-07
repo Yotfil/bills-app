@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { SelectField } from '../components/SelectField';
 import { MoneyInput } from '../components/MoneyInput';
 import { DecimalInput } from '../components/DecimalInput';
+import { CardDebtPaymentFields } from './CardDebtPaymentFields';
 import type { TransactionFormProps } from './TransactionFormProps';
 import { useUserCollection } from '../hooks/useUserCollection';
 import { useAsyncAction } from '../hooks/useAsyncAction';
@@ -21,6 +22,7 @@ import {
   ENTRY_TYPE_LABELS,
 } from '../../domain/transactionDraft';
 import { validateTransaction, validationErrorMessage } from '../../domain/validation';
+import { cardPaymentCurrencies } from '../../domain/cardDebtPayment';
 import {
   accountCurrencyErrorMessage,
   accountSideCurrency,
@@ -160,6 +162,17 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       ? (existing.foreignCurrency ?? '')
       : '',
   );
+  // Abono a la deuda en divisa de una tarjeta (Etapa 2, PR 7, D3): '' = a la deuda en pesos, o la
+  // divisa elegida, y lo abonado en ella (del extracto). Se prellenan desde el abono editado.
+  const editsForeignPayment = existing?.type === 'debt_payment';
+  const [paymentCurrency, setPaymentCurrency] = useState(
+    editsForeignPayment ? (existing.destinationForeignCurrency ?? '') : '',
+  );
+  const [paymentForeignText, setPaymentForeignText] = useState(
+    editsForeignPayment && existing.destinationForeignAmount != null
+      ? String(existing.destinationForeignAmount)
+      : '',
+  );
   const { busy, error, setError, run } = useAsyncAction();
   // Registro de uso: mide cuánto tarda anotar y qué campos se tocan (no guarda concepto ni monto).
   // Abierto desde "Más opciones" de Anotar (llega con lo ya escrito): se mide aparte de la línea base.
@@ -238,6 +251,25 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   const destAccount = accountOf(destination);
   const crossCurrency =
     type === 'transfer' && !!source && !!destination && sourceCurrency !== destCurrency;
+
+  // Abono a una tarjeta con deuda en divisa (D3): se elige a qué deuda va. Se busca entre TODAS las
+  // tarjetas (al editar puede estar archivada). La moneda con que se anotó el abono editado se ofrece
+  // mientras siga en la misma tarjeta, aunque esa deuda ya esté en cero. Si la tarjeta elegida no
+  // tiene la moneda que quedó elegida, el abono es en pesos.
+  const paymentCard =
+    type === 'debt_payment' && destination?.kind === 'card'
+      ? (cards.find((c) => c.id === destination.id) ?? null)
+      : null;
+  const recordedPaymentCurrency =
+    editsForeignPayment &&
+    existing.destination?.kind === 'card' &&
+    existing.destination.id === paymentCard?.id
+      ? (existing.destinationForeignCurrency ?? null)
+      : null;
+  const paymentCurrencies = cardPaymentCurrencies(paymentCard, recordedPaymentCurrency);
+  const foreignPaymentCurrency = paymentCurrencies.includes(paymentCurrency)
+    ? paymentCurrency
+    : null;
 
   // Montos por lado según su moneda (divisa → decimal; COP → entero).
   const outForeign = crossCurrency && sourceCurrency ? parseDecimal(outText) : null;
@@ -477,6 +509,18 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       // fuente de verdad de la cuenta (Account.foreignAmount). `null` limpia el campo al editar.
       draft.foreignCurrency = entryCurrency;
       draft.foreignAmount = entryCurrency ? parsedForeign : null;
+      // Abono a la deuda en divisa de una tarjeta (D3): lo abonado en esa moneda va en la pata de
+      // destino y baja esa deuda; `amount` son los pesos que salieron de la cuenta. Sin esto (abono en
+      // pesos) los campos quedan vacíos y al editar se limpian.
+      if (foreignPaymentCurrency) {
+        const paid = parseDecimal(paymentForeignText);
+        if (paid === null || paid <= 0) {
+          failCheck(`Ingresa cuántos ${foreignPaymentCurrency} abonas (los del extracto).`);
+          return;
+        }
+        draft.destinationForeignCurrency = foreignPaymentCurrency;
+        draft.destinationForeignAmount = paid;
+      }
     }
 
     // Para la métrica: ¿se guardó con la cuenta que se ofreció por defecto para este tipo? En un
@@ -569,7 +613,11 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       {!crossCurrency && (
         <>
           <label data-field="amount" className="flex flex-col gap-1">
-            <span className="text-xs text-slate-400">Monto ({entryCurrency ?? 'COP'})</span>
+            <span className="text-xs text-slate-400">
+              {foreignPaymentCurrency
+                ? 'Pesos que salen de la cuenta (COP)'
+                : `Monto (${entryCurrency ?? 'COP'})`}
+            </span>
             {entryCurrency ? (
               <DecimalInput
                 autoFocus
@@ -833,6 +881,16 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
             })),
           ]}
           placeholder="Selecciona tarjeta o crédito…"
+        />
+      )}
+      {paymentCurrencies.length > 0 && (
+        <CardDebtPaymentFields
+          currencies={paymentCurrencies}
+          currency={foreignPaymentCurrency ?? ''}
+          onCurrencyChange={setPaymentCurrency}
+          foreignText={paymentForeignText}
+          onForeignTextChange={setPaymentForeignText}
+          pesosAmount={Math.round(Number(amount) || 0)}
         />
       )}
 
