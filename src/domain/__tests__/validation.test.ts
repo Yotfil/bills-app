@@ -59,6 +59,40 @@ describe('Validación de transacciones (§11)', () => {
       ).toEqual([]);
     });
 
+    // Etapa 2, PR 8 (D4): devolución o cashback que llega a una tarjeta.
+    it('acepta destination = tarjeta (devolución o cashback)', () => {
+      expect(
+        validateTransaction(
+          makeTxn({ type: 'income', source: null, destination: cardRef('tc'), categoryId: null }),
+        ),
+      ).toEqual([]);
+    });
+
+    it('rechaza income sin destino o hacia un crédito', () => {
+      for (const destination of [null, loanRef('l')]) {
+        expect(
+          validateTransaction(
+            makeTxn({ type: 'income', source: null, destination, categoryId: null }),
+          ),
+        ).toContain('income_requires_account_or_card_destination');
+      }
+    });
+
+    it('rechaza una devolución a tarjeta en divisa (por ahora solo en pesos)', () => {
+      expect(
+        validateTransaction(
+          makeTxn({
+            type: 'income',
+            source: null,
+            destination: cardRef('tc'),
+            categoryId: null,
+            foreignCurrency: 'USD',
+            foreignAmount: 10,
+          }),
+        ),
+      ).toContain('foreign_requires_account_side');
+    });
+
     it('rechaza income con source', () => {
       expect(
         validateTransaction(
@@ -335,6 +369,21 @@ describe('Validación de transacciones (§11)', () => {
           income({ budgetBoosts: [{ budgetId: 'b1', month: '2026-07', amount: 200_000 }] }),
         ),
       ).toEqual([]);
+    });
+
+    // D14: una devolución a la tarjeta no es plata nueva: no sube presupuestos.
+    it('rechaza boosts en un ingreso que llega a una tarjeta', () => {
+      expect(
+        validateTransaction(
+          makeTxn({
+            type: 'income',
+            source: null,
+            destination: cardRef('tc'),
+            categoryId: null,
+            budgetBoosts: [{ budgetId: 'b1', month: '2026-07', amount: 100 }],
+          }),
+        ),
+      ).toContain('budget_boosts_forbidden_on_card_refund');
     });
 
     it('rechaza boosts en un tipo que no es ingreso', () => {
