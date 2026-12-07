@@ -11,6 +11,7 @@ export function LoanCard({
   loan,
   linked,
   cuotaPaid,
+  cuotaNotApplicable = false,
   cuotaBusy = false,
   cuotaError = null,
   monthLabel,
@@ -79,6 +80,10 @@ export function LoanCard({
           {cuotaPaid ? (
             <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
               Pagada
+            </span>
+          ) : cuotaNotApplicable ? (
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-400">
+              No aplica
             </span>
           ) : (
             <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-700">

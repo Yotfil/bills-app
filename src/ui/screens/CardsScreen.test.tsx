@@ -104,6 +104,21 @@ describe('CardsScreen — cuota ligada', () => {
     );
   });
 
+  // D12: una cuota marcada "Este mes no aplica" no se muestra pendiente, y pagarla pide confirmación.
+  it('una cuota que no aplica este mes lo dice y pide confirmación antes de pagarla', () => {
+    monthly = [{ ...cuota('pending'), notApplicable: true }];
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderScreen();
+    expect(screen.getByText('No aplica')).toBeInTheDocument();
+    expect(screen.queryByText('Pendiente')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pagar cuota' }));
+
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/no aplica/));
+    expect(data.payLinkedCuota).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
   it('dos toques en "Deshacer" deshacen una sola vez', () => {
     monthly = [cuota('paid')];
     data.revertFixedPayment.mockReturnValue(new Promise(() => {}));
