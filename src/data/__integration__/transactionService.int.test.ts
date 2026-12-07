@@ -141,8 +141,13 @@ describe.skipIf(!ENABLED)('transactionService (integración con emulador)', () =
     });
     const txnId = await createTransaction(uid, expense(accId, 100_000)); // 900.000
 
-    await Promise.allSettled([deleteTransaction(uid, txnId), deleteTransaction(uid, txnId)]);
+    const results = await Promise.allSettled([
+      deleteTransaction(uid, txnId),
+      deleteTransaction(uid, txnId),
+    ]);
 
+    // El segundo no es un error para el dueño: el movimiento ya estaba borrado.
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
     expect(await serverBalanceOf(accId)).toBe(1_000_000);
     expect((await getDocFromServer(doc(transactionsCol(uid), txnId))).exists()).toBe(false);
   });
@@ -175,7 +180,10 @@ describe.skipIf(!ENABLED)('transactionService (integración con emulador)', () =
     const created = createBatch.commit();
 
     const { synced } = await queueTransactionDelete(uid, txnRef.id); // "Deshacer" enseguida
-    await Promise.allSettled([created, synced]);
+    const [createResult, undoResult] = await Promise.allSettled([created, synced]);
+
+    expect(createResult.status).toBe('rejected'); // el alta sí avisa su error
+    expect(undoResult.status).toBe('fulfilled'); // el Deshacer no: no había nada que deshacer
 
     expect(await serverBalanceOf(accId)).toBe(1_000_000);
   });
