@@ -285,4 +285,35 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     const txn = await getById(transactionsCol(uid), paid!.transactionId!);
     expect(toDateInputValue(txn!.date)).toBe('2026-07-03');
   });
+
+  // Etapa 2, PR 3: los fijos son en pesos. Desde una cuenta en dólares, o una que ya no existe, el pago
+  // se rechaza sin escribir nada (antes quedaba en pesos sobre la cuenta en dólares).
+  it('pagar un fijo desde una cuenta en dólares se rechaza y no escribe nada', async () => {
+    const usdId = await createAccount(uid, {
+      name: 'Global66',
+      type: 'savings',
+      initialBalance: 400_000,
+      foreignCurrency: 'USD',
+      foreignAmount: 100,
+    });
+    const fixed = await seedFixed(usdId, 50_000);
+
+    await expect(
+      payFixed(uid, fixed, { amount: 50_000, paymentMethod: fixed.paymentMethod }),
+    ).rejects.toThrow(/Global66 es una cuenta en USD/);
+    await expect(autoPayFixed(uid, fixed.id, null)).rejects.toThrow(/cuenta en USD/);
+
+    expect((await getById(fixedMonthlyCol(uid), fixed.id))?.status).toBe('pending');
+    expect(await movementsOf(fixed.id)).toBe(0);
+    expect(await balanceOf(usdId)).toBe(400_000);
+  });
+
+  it('pagar un fijo desde una cuenta que ya no existe se rechaza', async () => {
+    const fixed = await seedFixed('cuenta-borrada', 50_000);
+
+    await expect(
+      payFixed(uid, fixed, { amount: 50_000, paymentMethod: fixed.paymentMethod }),
+    ).rejects.toThrow(/No se encontró la cuenta/);
+    expect(await movementsOf(fixed.id)).toBe(0);
+  });
 });

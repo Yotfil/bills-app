@@ -2,6 +2,8 @@
 // movimientos (al pagar) pasa SIEMPRE por transactionService (efectos atómicos en saldos).
 import {
   doc,
+  getDoc,
+  getDocFromCache,
   getDocs,
   getDocsFromServer,
   onSnapshot,
@@ -15,15 +17,26 @@ import {
   type WithFieldValue,
   type WriteBatch,
 } from 'firebase/firestore';
-import { CURRENT_SCHEMA_VERSION, fixedMonthlyCol, fixedTemplatesCol } from './collections';
+import {
+  accountsCol,
+  CURRENT_SCHEMA_VERSION,
+  fixedMonthlyCol,
+  fixedTemplatesCol,
+} from './collections';
 import { hardDelete, listAll } from './crud';
 import { addTransactionToWriter, deleteTransaction } from './transactionService';
 import { fixedMonthlyDocId, generateMonthlyFixeds } from '../domain/rollover';
 import { buildTransactionFromFixed, splitForCleanup } from '../domain/fixed';
 import { fromDateInputValue, nowTimestamp } from '../lib/date';
 import { autoPayDateInput } from '../domain/autoPay';
+import { fixedPaymentAccountError } from '../domain/accountCurrency';
 import type { PayFixedInput } from './PayFixedInput';
-import type { EntityRef, FixedObligationMonthly, FixedObligationTemplate } from '../domain/types';
+import type {
+  Account,
+  EntityRef,
+  FixedObligationMonthly,
+  FixedObligationTemplate,
+} from '../domain/types';
 
 export type { PayFixedInput } from './PayFixedInput';
 
@@ -263,6 +276,10 @@ export async function syncMonthlyToTemplate(
  * Movimiento + marca de pagado van en UN batch atómico: entran juntos o no entra nada. Antes
  * eran dos escrituras separadas y un fallo entre ambas dejaba un movimiento huérfano sin enlace
  * en el fijo (el fijo seguía "pendiente" con el gasto ya descontado del saldo).
+ *
+ * Etapa 2, PR 3: si sale de una cuenta, la cuenta debe existir y ser en pesos (los fijos y las deudas
+ * son en pesos). Cubre "Pagar el fijo" y "Pagar cuota". La cuenta se lee primero de la caché local
+ * (`readPaymentAccount`): pagar a mano no espera al servidor y sigue funcionando sin señal.
  */
 export async function payFixed(
   uid: string,
@@ -270,6 +287,11 @@ export async function payFixed(
   input: PayFixedInput,
   opts: { auto?: boolean } = {},
 ): Promise<void> {
+  if (input.paymentMethod.kind === 'account') {
+    const account = await readPaymentAccount(uid, input.paymentMethod.id);
+    const accountError = account === undefined ? null : fixedPaymentAccountError(account);
+    if (accountError) throw new Error(accountError);
+  }
   const draft = buildTransactionFromFixed(fixed, {
     amount: input.amount,
     // Fecha REAL del pago (hoy): así el Registro/caja muestra cuándo se pagó. La pertenencia al mes
@@ -286,7 +308,29 @@ export async function payFixed(
     rawDoc(uid, fixed.id),
     paidFields(input.paymentMethod, input.amount, transactionId, opts.auto ?? false),
   );
-  await batch.commit(); // sin lecturas → offline se encola igual que un movimiento manual
+  await batch.commit(); // sin red se encola igual que un movimiento manual
+}
+
+/**
+ * La cuenta desde la que se paga un fijo: de la caché local (instantáneo, también sin red; el watcher
+ * del auto-pago mantiene las cuentas suscritas en toda la app) y del servidor solo si no está en
+ * caché. null = la cuenta no existe. undefined = no se pudo leer (sin red y sin caché): el pago sigue,
+ * porque las pantallas ya solo ofrecen cuentas en pesos, y no debe bloquearse sin señal.
+ */
+async function readPaymentAccount(uid: string, id: string): Promise<Account | null | undefined> {
+  const ref = doc(accountsCol(uid), id);
+  try {
+    const cached = await getDocFromCache(ref);
+    return cached.exists() ? cached.data() : null;
+  } catch {
+    // No está en la caché: se pregunta al servidor.
+  }
+  try {
+    const fresh = await getDoc(ref);
+    return fresh.exists() ? fresh.data() : null;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Campos que marcan un fijo como pagado con su movimiento (§5.3). */
@@ -327,6 +371,14 @@ export async function autoPayFixed(
     if (!snap.exists()) return false;
     const fixed = snap.data();
     if (fixed.status === 'paid' || fixed.autoPaidAt) return false;
+    // La cuenta del pago debe existir y ser en pesos (Etapa 2, PR 3). Se lee aquí, antes de escribir.
+    if (fixed.paymentMethod.kind === 'account') {
+      const accountSnap = await tx.get(doc(accountsCol(uid), fixed.paymentMethod.id));
+      const accountError = fixedPaymentAccountError(
+        accountSnap.exists() ? accountSnap.data() : null,
+      );
+      if (accountError) throw new Error(accountError);
+    }
 
     // D9: el movimiento se fecha el día de cobro (no el día en que se abrió la app).
     const chargeDay = autoPayDateInput(fixed);

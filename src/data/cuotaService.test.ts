@@ -1,15 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { payLinkedCuota } from './cuotaService';
-import { accountRef, makeAccount, makeFixed } from '../domain/__tests__/fixtures';
+import { accountRef, makeFixed } from '../domain/__tests__/fixtures';
 
 // "Pagar cuota" en 1 toque desde Tarjetas y Créditos (§5.5, §5.6). Causa B del plan de la Etapa 2:
-// la cuota usa el medio guardado en el fijo, que podía ser una cuenta en dólares; el abono (en pesos)
-// no bajaba el saldo visible de esa cuenta.
+// la cuota usa el medio guardado en el fijo, que podía ser una cuenta en dólares. `payFixed` lo
+// rechaza (ver su test de integración); aquí se comprueba que el rechazo llega a quien llama.
 const repo = vi.hoisted(() => ({
   generateFixedMonthly: vi.fn(),
   listFixedMonthlyForMonth: vi.fn(),
   payFixed: vi.fn(),
-  getById: vi.fn(),
 }));
 vi.mock('./fixedMonthlyRepository', () => ({
   generateFixedMonthly: repo.generateFixedMonthly,
@@ -17,11 +16,8 @@ vi.mock('./fixedMonthlyRepository', () => ({
   payFixed: repo.payFixed,
   syncMonthlyAmount: vi.fn(),
 }));
-vi.mock('./crud', () => ({ getById: repo.getById, listAll: vi.fn() }));
-vi.mock('./collections', () => ({
-  accountsCol: vi.fn(() => 'accounts'),
-  fixedTemplatesCol: vi.fn(),
-}));
+vi.mock('./crud', () => ({ listAll: vi.fn() }));
+vi.mock('./collections', () => ({ fixedTemplatesCol: vi.fn() }));
 vi.mock('./loanRepository', () => ({ updateLoan: vi.fn() }));
 
 const cuotaDesde = (accountId: string) =>
@@ -43,40 +39,34 @@ beforeEach(() => {
 describe('payLinkedCuota', () => {
   it('paga la cuota desde su cuenta en pesos', async () => {
     repo.listFixedMonthlyForMonth.mockResolvedValue([cuotaDesde('cop-1')]);
-    repo.getById.mockResolvedValue(makeAccount({ id: 'cop-1', name: 'Bancolombia' }));
 
     await payLinkedCuota('u1', { kind: 'loan', id: 'carro' }, '2026-12');
 
     expect(repo.payFixed).toHaveBeenCalledTimes(1);
   });
 
-  it('no paga desde una cuenta en dólares y explica qué hacer', async () => {
+  it('si el pago se rechaza (p.ej. cuenta en dólares), el aviso llega a la pantalla', async () => {
     repo.listFixedMonthlyForMonth.mockResolvedValue([cuotaDesde('usd-1')]);
-    repo.getById.mockResolvedValue(
-      makeAccount({ id: 'usd-1', name: 'Global66', foreignCurrency: 'USD', foreignAmount: 100 }),
-    );
+    repo.payFixed.mockRejectedValue(new Error('Global66 es una cuenta en USD'));
 
     await expect(payLinkedCuota('u1', { kind: 'loan', id: 'carro' }, '2026-12')).rejects.toThrow(
       /Global66 es una cuenta en USD/,
     );
-    expect(repo.payFixed).not.toHaveBeenCalled();
   });
 
-  it('una cuota ya pagada no se vuelve a pagar ni lee la cuenta', async () => {
+  it('una cuota ya pagada no se vuelve a pagar', async () => {
     repo.listFixedMonthlyForMonth.mockResolvedValue([
       { ...cuotaDesde('usd-1'), status: 'paid' as const },
     ]);
 
     await payLinkedCuota('u1', { kind: 'loan', id: 'carro' }, '2026-12');
 
-    expect(repo.getById).not.toHaveBeenCalled();
     expect(repo.payFixed).not.toHaveBeenCalled();
   });
 
   // Generar el mes necesita conexión (Etapa 2, PR 3): con la cuota ya generada, pagarla no la pide.
   it('si la cuota del mes ya existe, la paga sin generar el mes', async () => {
     repo.listFixedMonthlyForMonth.mockResolvedValue([cuotaDesde('cop-1')]);
-    repo.getById.mockResolvedValue(makeAccount({ id: 'cop-1', name: 'Bancolombia' }));
 
     await payLinkedCuota('u1', { kind: 'loan', id: 'carro' }, '2026-12');
 
@@ -88,7 +78,6 @@ describe('payLinkedCuota', () => {
     repo.listFixedMonthlyForMonth
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([cuotaDesde('cop-1')]);
-    repo.getById.mockResolvedValue(makeAccount({ id: 'cop-1', name: 'Bancolombia' }));
 
     await payLinkedCuota('u1', { kind: 'loan', id: 'carro' }, '2026-12');
 
