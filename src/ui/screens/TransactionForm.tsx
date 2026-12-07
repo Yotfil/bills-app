@@ -572,8 +572,12 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       });
       // Solo lo anotado nuevo enseña los valores por defecto (corregir un movimiento viejo no). Un
       // movimiento en divisa tampoco: lo recordado es lo que propone Anotar, que solo anota en pesos;
-      // recordar una cuenta en divisa la dejaría sin medio elegido en el siguiente gasto.
-      const touchesForeign = !!draft.foreignCurrency || !!draft.destinationForeignCurrency;
+      // recordar una cuenta en divisa la dejaría sin medio elegido en el siguiente gasto. Un abono a
+      // la deuda en dólares de una tarjeta sí se recuerda: su cuenta es en pesos y su tarjeta sirve
+      // igual para un abono en pesos.
+      const touchesForeign =
+        !!draft.foreignCurrency ||
+        (!!draft.destinationForeignCurrency && draft.type !== 'debt_payment');
       if (!isEdit && !touchesForeign) {
         rememberPrefs(type, { source: draft.source, destination: draft.destination });
       }

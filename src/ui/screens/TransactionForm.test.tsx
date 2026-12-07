@@ -714,6 +714,20 @@ describe('TransactionForm', () => {
       expect(draft.destination).toEqual({ kind: 'card', id: 'tc-1' });
       expect(draft.destinationForeignCurrency).toBeUndefined();
     });
+    // Su cuenta (en pesos) y su tarjeta sirven igual para el siguiente abono, también en Anotar.
+    it('un abono en dólares también enseña el medio por defecto', async () => {
+      startPayment('card:tc-usd');
+      fireEvent.change(debtSelect(), { target: { value: 'USD' } });
+      fireEvent.change(screen.getAllByPlaceholderText('0')[1]!, { target: { value: '120,5' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      await vi.waitFor(() =>
+        expect(useEntryPrefsStore.getState().refsByType.debt_payment).toEqual({
+          source: { kind: 'account', id: 'acc-1' },
+          destination: { kind: 'card', id: 'tc-usd' },
+        }),
+      );
+    });
 
     describe('al editar', () => {
       const usdPayment = {
