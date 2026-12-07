@@ -5,6 +5,8 @@ import {
   loanLedgerState,
   planRecalculation,
   sameLedgerState,
+  type RecalculationInput,
+  type RecalculationPlan,
 } from '../recalculation';
 import type { CreditCard, Loan, TransactionDraft } from '../types';
 import { accountRef, cardRef, loanRef, makeAccount, makeCard, makeLoan, makeTxn } from './fixtures';
@@ -259,6 +261,98 @@ describe('planRecalculation — divisa', () => {
     });
     expect(plan.changes).toEqual([]);
     expect(plan.patches[0]?.fields).toEqual({ initialForeignDebts: { USD: 20 } });
+  });
+});
+
+describe('planRecalculation — aplicar el plan lo deja sin nada pendiente', () => {
+  // Lo que haría la escritura: cada parche pisa sus campos en la entidad.
+  const applyPatches = (input: RecalculationInput, plan: RecalculationPlan): RecalculationInput => {
+    const fieldsOf = (kind: string, id: string) =>
+      plan.patches.find((p) => p.entity.kind === kind && p.entity.id === id)?.fields ?? {};
+    return {
+      accounts: input.accounts.map((a) => ({ ...a, ...fieldsOf('account', a.id) })),
+      cards: input.cards.map((c) => ({ ...c, ...fieldsOf('card', c.id) })),
+      loans: input.loans.map((l) => ({ ...l, ...fieldsOf('loan', l.id) })),
+      transactions: input.transactions,
+    };
+  };
+
+  const transactions = [
+    makeTxn({ amount: 50_000 }),
+    usdIncome('usd-1', 50),
+    usdCardExpense('card-1', 20),
+    makeTxn({ source: cardRef('card-1'), amount: 30_000 }),
+    makeTxn({
+      type: 'debt_payment',
+      categoryId: null,
+      source: accountRef('acc-1'),
+      destination: loanRef('loan-1'),
+      amount: 500_000,
+    }),
+  ];
+
+  it('con cachés desfasadas: corrige y un segundo plan sale vacío', () => {
+    const input: RecalculationInput = {
+      accounts: [
+        makeAccount({ initialBalance: 1_000_000, cachedBalance: 123 }),
+        makeAccount({
+          id: 'usd-1',
+          foreignCurrency: 'USD',
+          initialBalance: 400_000,
+          cachedBalance: 1,
+          initialForeignAmount: 100,
+          foreignAmount: 7,
+        }),
+      ],
+      cards: [
+        makeCard({
+          initialDebt: 0,
+          cachedDebt: 5,
+          initialForeignDebts: {},
+          foreignDebts: { USD: 3 },
+        }),
+      ],
+      loans: [makeLoan({ seedBalance: 10_000_000, cachedBalance: 9 })],
+      transactions,
+    };
+    const plan = planRecalculation(input);
+    expect(plan.changes).toHaveLength(6);
+
+    expect(planRecalculation(applyPatches(input, plan))).toEqual({
+      changes: [],
+      seedBackfills: 0,
+      patches: [],
+    });
+  });
+
+  it('con entidades viejas sin semilla: las guarda y un segundo plan sale vacío', () => {
+    const input: RecalculationInput = {
+      accounts: [
+        makeAccount({
+          id: 'usd-1',
+          foreignCurrency: 'USD',
+          initialBalance: 400_000,
+          cachedBalance: 800_000,
+          foreignAmount: 150,
+        }),
+      ],
+      cards: [
+        { ...makeCard({ cachedDebt: 130_000, foreignDebts: { USD: 25 } }), initialDebt: undefined },
+      ] as unknown as CreditCard[],
+      loans: [
+        { ...makeLoan({ cachedBalance: 9_500_000 }), seedBalance: undefined },
+      ] as unknown as Loan[],
+      transactions,
+    };
+    const plan = planRecalculation(input);
+    expect(plan.changes).toEqual([]);
+    expect(plan.seedBackfills).toBe(4);
+
+    expect(planRecalculation(applyPatches(input, plan))).toEqual({
+      changes: [],
+      seedBackfills: 0,
+      patches: [],
+    });
   });
 });
 
