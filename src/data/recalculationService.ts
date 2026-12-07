@@ -6,8 +6,8 @@
 //      (`planRecalculation`) más el diagnóstico de pagos de fijos (`auditFixedPayments`). No escribe.
 //   2. `applyRecalculation`: dentro de una transacción relee cada entidad que va a cambiar. Si alguna ya
 //      no vale lo que se vio en la vista previa (un movimiento nuevo, otro dispositivo), no escribe nada y
-//      pide repetir (`StaleRecalculationError`). Si todo sigue igual, guarda un respaldo de los valores
-//      anteriores en el documento del usuario y escribe los valores correctos, todo en el mismo commit.
+//      responde 'stale' para que se repita la vista previa. Si todo sigue igual, guarda un respaldo de los
+//      valores anteriores en el documento del usuario y escribe los valores correctos, en el mismo commit.
 //
 // Por qué releer las entidades y no los movimientos: una transacción del SDK web solo lee documentos
 // sueltos, no consultas. Pero cada movimiento mueve las cachés de sus entidades en el MISMO commit, así
@@ -46,13 +46,11 @@ export type { RecalculationPreview } from './RecalculationPreview';
 /** Cuánto esperar a que el servidor confirme lo pendiente antes de rendirse (sin señal no llega). */
 const PENDING_WRITES_TIMEOUT_MS = 20_000;
 
-/** Lo que se vio en la vista previa ya no vale: algo cambió los saldos entre medias. No se escribió nada. */
-export class StaleRecalculationError extends Error {
-  constructor() {
-    super('Tus saldos cambiaron mientras revisabas. Vuelve a revisar antes de corregir.');
-    this.name = 'StaleRecalculationError';
-  }
-}
+/** Cómo terminó una corrección: se escribió, o los saldos cambiaron desde la vista previa y no. */
+export type RecalculationOutcome = 'applied' | 'stale';
+
+/** Lo que se vio en la vista previa ya no vale: aborta la transacción sin escribir nada. */
+class StaleRecalculationError extends Error {}
 
 function requireDb(): Firestore {
   if (!db) throw new Error('Firestore no está configurado. Define las claves en .env.local.');
@@ -141,32 +139,41 @@ function buildBackup(patches: LedgerPatch[]) {
 
 /**
  * Paso 2: escribe lo que mostró la vista previa, solo si los saldos no cambiaron desde entonces. Si
- * cambiaron, lanza `StaleRecalculationError` sin escribir nada.
+ * cambiaron, no escribe nada y responde 'stale'.
  */
-export async function applyRecalculation(uid: string, plan: RecalculationPlan): Promise<void> {
-  if (plan.patches.length === 0) return;
+export async function applyRecalculation(
+  uid: string,
+  plan: RecalculationPlan,
+): Promise<RecalculationOutcome> {
+  if (plan.patches.length === 0) return 'applied';
   const firestore = requireDb();
   await waitForServerSync(firestore);
-  await runTransaction(firestore, async (tx) => {
-    // En una transacción todas las lecturas van antes que las escrituras.
-    const fresh = await Promise.all(plan.patches.map((p) => readLedgerState(tx, uid, p.entity)));
-    plan.patches.forEach((patch, i) => {
-      const state = fresh[i];
-      if (!state || !sameLedgerState(state, patch.before)) throw new StaleRecalculationError();
-    });
-
-    // El respaldo va en un campo del documento del usuario (como la limpieza de 0.7.0): las reglas no
-    // permiten colecciones nuevas. Guarda solo el último recálculo.
-    tx.set(
-      doc(firestore, 'users', uid),
-      { recalculationBackup: buildBackup(plan.patches) },
-      { merge: true },
-    );
-    for (const patch of plan.patches) {
-      tx.update(rawLedgerDoc(firestore, uid, patch.entity), {
-        ...patch.fields,
-        updatedAt: serverTimestamp(),
+  try {
+    await runTransaction(firestore, async (tx) => {
+      // En una transacción todas las lecturas van antes que las escrituras.
+      const fresh = await Promise.all(plan.patches.map((p) => readLedgerState(tx, uid, p.entity)));
+      plan.patches.forEach((patch, i) => {
+        const state = fresh[i];
+        if (!state || !sameLedgerState(state, patch.before)) throw new StaleRecalculationError();
       });
-    }
-  });
+
+      // El respaldo va en un campo del documento del usuario (como la limpieza de 0.7.0): las reglas
+      // no permiten colecciones nuevas. Guarda solo el último recálculo.
+      tx.set(
+        doc(firestore, 'users', uid),
+        { recalculationBackup: buildBackup(plan.patches) },
+        { merge: true },
+      );
+      for (const patch of plan.patches) {
+        tx.update(rawLedgerDoc(firestore, uid, patch.entity), {
+          ...patch.fields,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
+  } catch (err) {
+    if (err instanceof StaleRecalculationError) return 'stale';
+    throw err;
+  }
+  return 'applied';
 }

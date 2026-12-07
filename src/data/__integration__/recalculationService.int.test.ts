@@ -11,11 +11,7 @@ import { auth, db } from '../firebase';
 import { accountsCol } from '../collections';
 import { createAccount } from '../accountRepository';
 import { createTransaction } from '../transactionService';
-import {
-  StaleRecalculationError,
-  applyRecalculation,
-  previewRecalculation,
-} from '../recalculationService';
+import { applyRecalculation, previewRecalculation } from '../recalculationService';
 import { nowTimestamp } from '../../lib/date';
 import type { Account, TransactionDraft } from '../../domain/types';
 
@@ -107,7 +103,7 @@ describe.skipIf(!ENABLED)('recalculationService (integración con emulador)', ()
     expect(change).toMatchObject({ current: 900_000, correct: 950_000, currency: null });
     expect((await serverAccount(accId)).cachedBalance).toBe(900_000); // la vista previa no escribe
 
-    await applyRecalculation(uid, preview.plan);
+    expect(await applyRecalculation(uid, preview.plan)).toBe('applied');
     expect((await serverAccount(accId)).cachedBalance).toBe(950_000);
 
     const userDoc = await getDocFromServer(doc(db!, 'users', uid));
@@ -161,9 +157,7 @@ describe.skipIf(!ENABLED)('recalculationService (integración con emulador)', ()
 
     await createTransaction(uid, expense(accId, 10_000)); // otro movimiento entre medias: 470.000
 
-    await expect(applyRecalculation(uid, preview.plan)).rejects.toBeInstanceOf(
-      StaleRecalculationError,
-    );
+    expect(await applyRecalculation(uid, preview.plan)).toBe('stale');
     expect((await serverAccount(accId)).cachedBalance).toBe(470_000); // intacta
 
     // Repetir la vista previa ve el estado nuevo y corrige: 500.000 − 10.000.
