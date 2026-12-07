@@ -183,6 +183,19 @@ describe('TransactionForm', () => {
     expect(mockedCreate).not.toHaveBeenCalled();
   });
 
+  it('con la fecha vacía no guarda y pide elegirla (antes quedaba en el año 1900)', async () => {
+    const { container } = render(<TransactionForm onDone={vi.fn()} />);
+
+    fillAmount('25000');
+    fireEvent.click(screen.getByRole('button', { name: /Comidas/ }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'account:acc-1' } });
+    fireEvent.change(container.querySelector('[data-field="date"]')!, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    expect(await screen.findByText('Elige la fecha del movimiento.')).toBeInTheDocument();
+    expect(mockedCreate).not.toHaveBeenCalled();
+  });
+
   it('prellena el medio de pago con el del último gasto (§5.4)', () => {
     useEntryPrefsStore.setState({
       refsByType: { expense: { source: { kind: 'account', id: 'acc-1' }, destination: null } },
