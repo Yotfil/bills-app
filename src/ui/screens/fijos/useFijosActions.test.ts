@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+import { FirebaseError } from 'firebase/app';
 import { useFijosActions } from './useFijosActions';
 import { makeFixed, makeTemplate } from '../../../domain/__tests__/fixtures';
 import { useToastStore } from '../../../store/toastStore';
@@ -143,6 +144,60 @@ describe('Vaciar mes', () => {
     const { result } = renderActions([pendiente, pagado], []);
     await act(() => result.current.handleClearMonth());
     expect(repo.clearFixedMonthly).not.toHaveBeenCalled();
+  });
+});
+
+// Etapa 2, PR 7: las reglas de Firestore no dejan borrar un fijo pagado. Solo pasa si OTRO dispositivo
+// lo pagó y este todavía lo ve pendiente: el servidor rechaza el borrado y la pantalla lo explica.
+describe('El servidor rechaza borrar un fijo que ya se pagó en otro dispositivo', () => {
+  const denied = () =>
+    new FirebaseError('permission-denied', 'Missing or insufficient permissions.');
+  const paidElsewhere = /ya se pagó en otro dispositivo/;
+
+  it('"Eliminar" lo avisa, quita los demás y suelta la selección', async () => {
+    const otro = makeFixed({ id: 'otro', status: 'pending', month: MONTH });
+    repo.deleteFixedMonthly.mockRejectedValueOnce(denied());
+    const { result, clearSelection } = renderActions([pendiente, otro], [pendiente, otro]);
+
+    await act(() => result.current.handleBulkDelete());
+
+    expect(repo.deleteFixedMonthly).toHaveBeenCalledTimes(2);
+    expect(useToastStore.getState().error?.text).toMatch(paidElsewhere);
+    expect(clearSelection).toHaveBeenCalled();
+  });
+
+  it('"Vaciar mes" lo avisa', async () => {
+    repo.clearFixedMonthly.mockRejectedValueOnce(denied());
+    const { result } = renderActions([pendiente], []);
+
+    await act(() => result.current.handleClearMonth());
+
+    expect(useToastStore.getState().error?.text).toMatch(paidElsewhere);
+  });
+
+  it('otro error al eliminar se avisa con su propio mensaje', async () => {
+    repo.deleteFixedMonthly.mockRejectedValueOnce(new FirebaseError('unavailable', 'x'));
+    const { result } = renderActions([pendiente], [pendiente]);
+
+    await act(() => result.current.handleBulkDelete());
+
+    expect(useToastStore.getState().error?.text).toMatch(/Sin conexión/);
+  });
+
+  it('al sincronizar, el modal recibe ese aviso y no el genérico de permisos', async () => {
+    repo.deleteFixedMonthly.mockRejectedValueOnce(denied());
+    const { result } = renderActions([pendiente], [], {
+      syncDiff: { toAdd: [], toUpdate: [], toRemove: [pendiente] },
+    });
+    const selection = {
+      add: new Set<string>(),
+      update: new Set<string>(),
+      remove: new Set(['pendiente']),
+    };
+
+    await expect(act(() => result.current.handleApplySync(selection))).rejects.toThrow(
+      paidElsewhere,
+    );
   });
 });
 
