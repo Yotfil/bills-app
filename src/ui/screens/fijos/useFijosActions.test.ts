@@ -152,7 +152,7 @@ describe('Vaciar mes', () => {
 describe('El servidor rechaza borrar un fijo que ya se pagó en otro dispositivo', () => {
   const denied = () =>
     new FirebaseError('permission-denied', 'Missing or insufficient permissions.');
-  const paidElsewhere = /ya se pagó en otro dispositivo/;
+  const paidElsewhere = /Lo más probable es que ya se pagó en otro dispositivo/;
 
   it('"Eliminar" lo avisa, quita los demás y suelta la selección', async () => {
     const otro = makeFixed({ id: 'otro', status: 'pending', month: MONTH });
