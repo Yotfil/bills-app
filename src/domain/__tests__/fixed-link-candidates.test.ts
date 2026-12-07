@@ -31,13 +31,17 @@ const luz = makeFixed({
 const ids = (list: Transaction[]) => list.map((t) => t.id);
 
 describe('fixedLinkCandidates', () => {
-  it('ofrece los gastos del mes del fijo que no están enlazados a otro fijo', () => {
+  it('ofrece los gastos del mes del fijo y de los meses vecinos que no están enlazados', () => {
     const candidates = fixedLinkCandidates(luz, [
       txn('luz-diciembre', { categoryId: 'cat-servicios', amount: 215_000 }),
-      txn('noviembre', { categoryId: 'cat-servicios', date: onDay('2026-11-28') }),
+      // Pagada el 2 de enero o el 28 de noviembre: los meses vecinos también cuentan.
+      txn('enero', { categoryId: 'cat-servicios', date: onDay('2027-01-02'), amount: 215_000 }),
+      txn('noviembre', { categoryId: 'cat-servicios', date: onDay('2026-11-28'), amount: 215_000 }),
+      txn('octubre', { categoryId: 'cat-servicios', date: onDay('2026-10-28') }),
       txn('ya-enlazado', { categoryId: 'cat-servicios', fixedMonthlyId: 'fx-agua' }),
     ]);
-    expect(ids(candidates)).toEqual(['luz-diciembre']);
+    // Primero el del mismo mes; luego los vecinos.
+    expect(ids(candidates)).toEqual(['luz-diciembre', 'enero', 'noviembre']);
   });
 
   it('usa el mes contable del movimiento (un pago adelantado de diciembre cuenta)', () => {
@@ -58,7 +62,7 @@ describe('fixedLinkCandidates', () => {
     expect(ids(candidates)).toEqual(['gasto']);
   });
 
-  it('un fijo de abono solo se enlaza con abonos, primero los de su misma deuda', () => {
+  it('un fijo de abono solo se enlaza con abonos a SU deuda (no a otra)', () => {
     const cuota = makeFixed({
       id: 'fx-carro',
       month: '2026-12',
@@ -81,7 +85,8 @@ describe('fixedLinkCandidates', () => {
         amount: 2_000_000,
       }),
     ]);
-    expect(ids(candidates)).toEqual(['abono-carro', 'abono-tarjeta']);
+    // Enlazar la cuota del carro con un abono a la tarjeta la mostraría pagada sin que el crédito baje.
+    expect(ids(candidates)).toEqual(['abono-carro']);
   });
 
   it('primero la misma categoría y, dentro de cada grupo, el monto más parecido', () => {
