@@ -136,3 +136,18 @@ export function buildTransactionFromFixed(
     adjustmentDirection: null,
   };
 }
+
+/**
+ * ¿Un movimiento editado sigue siendo el pago de este fijo? Lo es mientras conserve el tipo que el fijo
+ * genera (gasto, o abono a LA deuda del fijo). Si el dueño lo convierte en otra cosa (una transferencia,
+ * un ingreso, un abono a otra deuda), ya no lo paga: quien guarda la edición devuelve el fijo a
+ * pendiente y suelta el enlace, en vez de dejarlo "pagado" con un movimiento que ya no es su pago.
+ */
+export function stillPaysFixed(
+  fixed: Pick<FixedObligationMonthly, 'payKind' | 'debtTargetId'>,
+  txn: Pick<TransactionDraft, 'type' | 'destination'>,
+): boolean {
+  if (fixed.payKind !== 'debt_payment') return txn.type === 'expense';
+  if (txn.type !== 'debt_payment') return false;
+  return !fixed.debtTargetId || txn.destination?.id === fixed.debtTargetId;
+}

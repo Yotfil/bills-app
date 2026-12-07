@@ -528,6 +528,67 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(await balanceOf(accId)).toBe(1_700_000);
   });
 
+  it('pasar a transferencia el movimiento enlazado devuelve el fijo a pendiente y lo desenlaza', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Enlace editado',
+      type: 'savings',
+      initialBalance: 2_000_000,
+    });
+    const otherId = await createAccount(uid, {
+      name: 'Enlace editado destino',
+      type: 'savings',
+      initialBalance: 0,
+    });
+    const txn = await anotarGasto(accId, 1_600_000);
+    const fixed = await seedFixed(accId, 1_650_000);
+    await linkFixedToTransaction(uid, fixed, txn);
+
+    // El dueño corrige: no era el arriendo, era una transferencia entre sus cuentas.
+    const { id: _id, createdAt: _c, updatedAt: _u, schemaVersion: _s, ...draft } = txn;
+    await editTransaction(uid, txn.id, {
+      ...draft,
+      type: 'transfer',
+      categoryId: null,
+      destination: { kind: 'account', id: otherId },
+    });
+
+    const back = await getById(fixedMonthlyCol(uid), fixed.id);
+    expect(back?.status).toBe('pending');
+    expect(back?.transactionId).toBeNull();
+    expect(back?.paidByLink).toBe(false);
+    const edited = await getById(transactionsCol(uid), txn.id);
+    expect(edited?.fixedMonthlyId).toBeNull();
+    expect(edited?.periodMonth).toBeNull();
+    expect(await balanceOf(otherId)).toBe(1_600_000);
+  });
+
+  it('cambiar la cuenta del movimiento que paga un fijo actualiza el medio del fijo', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Medio viejo',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const otherId = await createAccount(uid, {
+      name: 'Medio nuevo',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const fixed = await seedFixed(accId, 230_000);
+    await payFixed(uid, fixed, { amount: 230_000, paymentMethod: fixed.paymentMethod });
+    const txnId = (await getById(fixedMonthlyCol(uid), fixed.id))!.transactionId!;
+    const txn = await getById(transactionsCol(uid), txnId);
+
+    const { id: _id, createdAt: _c, updatedAt: _u, schemaVersion: _s, ...draft } = txn!;
+    await editTransaction(uid, txnId, { ...draft, source: { kind: 'account', id: otherId } });
+
+    const edited = await getById(fixedMonthlyCol(uid), fixed.id);
+    expect(edited?.status).toBe('paid');
+    expect(edited?.transactionId).toBe(txnId);
+    expect(edited?.paymentMethod).toEqual({ kind: 'account', id: otherId });
+    expect(await balanceOf(accId)).toBe(1_000_000);
+    expect(await balanceOf(otherId)).toBe(770_000);
+  });
+
   // D12 (Etapa 2, PR 5): "Este mes no aplica" saca el fijo de pendientes sin tocar saldos.
   it('"Este mes no aplica" libera lo destinado y se puede deshacer, sin mover saldos', async () => {
     const accId = await createAccount(uid, {
