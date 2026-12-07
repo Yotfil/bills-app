@@ -425,6 +425,7 @@ export async function linkFixedToTransaction(
   });
   batch.update(rawTransactionDoc(uid, txn.id), {
     fixedMonthlyId: fixed.id,
+    fixedLinkedByOwner: true, // lo anotó el dueño: sigue contando como anotado a mano
     periodMonth: currentFixed.month,
     updatedAt: serverTimestamp(),
   });
@@ -537,6 +538,7 @@ export async function revertFixedPayment(
     if (txnSnap.exists() && txnSnap.data().fixedMonthlyId === fixed.id) {
       batch.update(rawTransactionDoc(uid, fixed.transactionId), {
         fixedMonthlyId: null,
+        fixedLinkedByOwner: false,
         periodMonth: null, // vuelve al mes de su fecha, como cualquier movimiento anotado a mano
         updatedAt: serverTimestamp(),
       });

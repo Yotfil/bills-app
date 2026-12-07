@@ -24,6 +24,10 @@ export interface Transaction extends BaseDoc {
   tags: string[]; // p.ej. ['hormiga']
   note: string | null;
   fixedMonthlyId: string | null; // enlace al fijo que lo generó (si aplica)
+  // El movimiento lo anotó el DUEÑO y después se enlazó a un fijo con "Ya lo anoté" (D2): no lo creó la
+  // app al pagar. Sigue contando como anotado a mano para el aviso "Ayer no anotaste nada". Ausente o
+  // false = sin enlace, o pago creado por la app.
+  fixedLinkedByOwner?: boolean;
   // Mes contable 'YYYY-MM' al que pertenece el movimiento para PRESUPUESTOS (no para la caja). Si es
   // null, se usa el mes de `date`. Lo setea el pago de un fijo con el mes del fijo: así pagar HOY un
   // fijo de otro mes (p.ej. Julio por adelantado) consume el presupuesto de Julio, aunque el
