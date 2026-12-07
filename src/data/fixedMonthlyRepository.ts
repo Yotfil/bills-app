@@ -37,6 +37,7 @@ import {
   type AutoPayOutcome,
 } from '../domain/autoPay';
 import { fixedPaymentAccountError, isPesoAccount } from '../domain/accountCurrency';
+import { fixedLinkError } from '../domain/fixedLinkCandidates';
 import type { PayFixedInput } from './PayFixedInput';
 import type { AutoPayFixedOptions } from './AutoPayFixedOptions';
 import type {
@@ -387,21 +388,39 @@ function rawTransactionDoc(uid: string, id: string): DocumentReference {
  * - Si el fijo tiene día de cobro, queda la marca de ya auto-pagado (`autoPaidAt`): si después se
  *   desenlaza o se borra el movimiento, el auto-pago no lo vuelve a pagar (contaría doble con el
  *   movimiento del dueño). Es la misma regla de "Deshacer pago" tras un auto-pago.
+ * - Rechaza con aviso un fijo ya pagado, un movimiento ya enlazado o uno que salió de una cuenta en
+ *   divisa (los fijos se pagan en pesos, §5.1).
  */
 export async function linkFixedToTransaction(
   uid: string,
   fixed: FixedObligationMonthly,
   txn: Transaction,
 ): Promise<void> {
+  // Se decide con copias recién leídas (sin red: de la caché), no con las del modal (ver
+  // `fixedLinkError`): el fijo pudo pagarse o el movimiento enlazarse mientras estaba abierto.
+  const [fixedSnap, txnSnap] = await Promise.all([
+    getDoc(doc(fixedMonthlyCol(uid), fixed.id)),
+    getDoc(doc(transactionsCol(uid), txn.id)),
+  ]);
+  const currentFixed = fixedSnap.exists() ? fixedSnap.data() : null;
+  const currentTxn = txnSnap.exists() ? txnSnap.data() : null;
+  const source = currentTxn?.source ?? null;
+  const sourceAccount =
+    source?.kind === 'account' ? ((await readPaymentAccount(uid, source.id)) ?? null) : null;
+  const linkError = fixedLinkError(currentFixed, currentTxn, sourceAccount);
+  if (linkError || !currentFixed || !currentTxn) {
+    throw new Error(linkError ?? 'No se pudo enlazar el fijo.');
+  }
+
   const batch = writeBatch(fixedMonthlyCol(uid).firestore);
-  const hasAutoPay = fixed.autoPayDay != null;
+  const hasAutoPay = currentFixed.autoPayDay != null;
   batch.update(rawDoc(uid, fixed.id), {
-    ...paidFields(txn.source ?? fixed.paymentMethod, txn.amount, txn.id, hasAutoPay),
+    ...paidFields(source ?? currentFixed.paymentMethod, currentTxn.amount, txn.id, hasAutoPay),
     paidByLink: true,
   });
   batch.update(rawTransactionDoc(uid, txn.id), {
     fixedMonthlyId: fixed.id,
-    periodMonth: fixed.month,
+    periodMonth: currentFixed.month,
     updatedAt: serverTimestamp(),
   });
   await batch.commit();

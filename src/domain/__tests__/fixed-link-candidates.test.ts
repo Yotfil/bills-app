@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Timestamp } from 'firebase/firestore';
-import { fixedLinkCandidates } from '../fixedLinkCandidates';
+import { fixedLinkCandidates, fixedLinkError } from '../fixedLinkCandidates';
 import { accountRef, cardRef, loanRef, makeFixed, makeTxn, STUB_TS } from './fixtures';
 import type { Transaction, TransactionDraft } from '../types';
 
@@ -96,5 +96,71 @@ describe('fixedLinkCandidates', () => {
       txn('misma-cerca', { categoryId: 'cat-servicios', amount: 228_000 }),
     ]);
     expect(ids(candidates)).toEqual(['misma-cerca', 'misma-lejos', 'otra-categoria-exacta']);
+  });
+});
+
+describe('fixedLinkCandidates: cuentas en divisa', () => {
+  const accounts = [
+    { id: 'acc-pesos', foreignCurrency: null },
+    { id: 'acc-usd', foreignCurrency: 'USD' },
+  ];
+
+  it('no ofrece un gasto que salió de una cuenta en divisa (los fijos se pagan en pesos)', () => {
+    const candidates = fixedLinkCandidates(
+      luz,
+      [
+        txn('desde-pesos', { source: accountRef('acc-pesos') }),
+        txn('desde-usd', { source: accountRef('acc-usd') }),
+      ],
+      accounts,
+    );
+    expect(ids(candidates)).toEqual(['desde-pesos']);
+  });
+
+  it('sí ofrece un gasto con tarjeta, aunque se haya cobrado en divisa', () => {
+    const candidates = fixedLinkCandidates(
+      luz,
+      [
+        txn('con-tarjeta', {
+          source: cardRef('card-1'),
+          foreignCurrency: 'USD',
+          foreignAmount: 12,
+        }),
+      ],
+      accounts,
+    );
+    expect(ids(candidates)).toEqual(['con-tarjeta']);
+  });
+});
+
+describe('fixedLinkError', () => {
+  const pending = { status: 'pending' as const };
+  const free = { fixedMonthlyId: null };
+
+  it('deja enlazar un fijo sin pagar con un movimiento sin enlace', () => {
+    expect(fixedLinkError(pending, free)).toBeNull();
+    expect(fixedLinkError({ status: 'allocated' }, free)).toBeNull();
+    expect(
+      fixedLinkError(pending, free, { name: 'Bancolombia', foreignCurrency: null }),
+    ).toBeNull();
+  });
+
+  it('rechaza un fijo que ya está pagado (lo pagó el auto-pago u otro dispositivo)', () => {
+    expect(fixedLinkError({ status: 'paid' }, free)).toMatch(/ya está pagado/);
+  });
+
+  it('rechaza un movimiento que ya está enlazado a un fijo', () => {
+    expect(fixedLinkError(pending, { fixedMonthlyId: 'fx-agua' })).toMatch(/ya está enlazado/);
+  });
+
+  it('rechaza si el fijo o el movimiento ya no existen', () => {
+    expect(fixedLinkError(null, free)).toMatch(/fijo ya no existe/);
+    expect(fixedLinkError(pending, null)).toMatch(/movimiento ya no existe/);
+  });
+
+  it('rechaza un movimiento que salió de una cuenta en divisa', () => {
+    expect(fixedLinkError(pending, free, { name: 'Global66', foreignCurrency: 'USD' })).toMatch(
+      /Global66, una cuenta en USD/,
+    );
   });
 });

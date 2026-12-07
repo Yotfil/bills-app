@@ -19,6 +19,7 @@ export function LinkFixedModal({
   open,
   fixed,
   transactions,
+  accounts,
   methodLabel,
   onClose,
   onConfirm,
@@ -27,7 +28,7 @@ export function LinkFixedModal({
   const { busy, error, run } = useAsyncAction();
   if (!fixed) return null;
 
-  const candidates = fixedLinkCandidates(fixed, transactions);
+  const candidates = fixedLinkCandidates(fixed, transactions, accounts);
   const chosen = candidates.find((t) => t.id === chosenId) ?? null;
   const kind = fixed.payKind === 'debt_payment' ? 'abonos' : 'gastos';
 

@@ -163,6 +163,7 @@ export function FijosScreen() {
         open={!!f.linking}
         fixed={f.linking}
         transactions={f.transactions}
+        accounts={f.allAccounts}
         methodLabel={f.methodLabel}
         onClose={() => f.setLinking(null)}
         onConfirm={f.handleLink}

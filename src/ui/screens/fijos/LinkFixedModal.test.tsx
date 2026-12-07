@@ -30,6 +30,7 @@ function renderModal(transactions: Transaction[], onConfirm = vi.fn(async () => 
       open
       fixed={luz}
       transactions={transactions}
+      accounts={[]}
       methodLabel={() => 'Bancolombia'}
       onClose={onClose}
       onConfirm={onConfirm}

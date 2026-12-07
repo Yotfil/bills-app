@@ -436,6 +436,80 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(await balanceOf(accId)).toBe(400_000);
   });
 
+  it('"Ya lo anoté" sobre un fijo que ya se pagó se rechaza y no pisa su pago', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Enlace tarde',
+      type: 'savings',
+      initialBalance: 5_000_000,
+    });
+    const txn = await anotarGasto(accId, 1_600_000);
+    const stale = await seedFixed(accId, 1_650_000); // la copia que tenía el modal abierto
+    await payFixed(uid, stale, { amount: 1_650_000, paymentMethod: stale.paymentMethod });
+    const paid = await getById(fixedMonthlyCol(uid), stale.id);
+
+    await expect(linkFixedToTransaction(uid, stale, txn)).rejects.toThrow(/ya está pagado/);
+
+    const after = await getById(fixedMonthlyCol(uid), stale.id);
+    expect(after?.transactionId).toBe(paid?.transactionId);
+    expect(after?.paidByLink).toBe(false);
+    expect((await getById(transactionsCol(uid), txn.id))?.fixedMonthlyId).toBeNull();
+  });
+
+  it('un movimiento ya enlazado a un fijo no se enlaza a otro', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Enlace doble',
+      type: 'savings',
+      initialBalance: 5_000_000,
+    });
+    const txn = await anotarGasto(accId, 1_600_000); // copia vieja: aún sin enlace
+    const first = await seedFixed(accId, 1_650_000);
+    const second = await seedFixed(accId, 1_600_000);
+    await linkFixedToTransaction(uid, first, txn);
+
+    await expect(linkFixedToTransaction(uid, second, txn)).rejects.toThrow(/ya está enlazado/);
+
+    expect((await getById(fixedMonthlyCol(uid), second.id))?.status).toBe('pending');
+    expect((await getById(transactionsCol(uid), txn.id))?.fixedMonthlyId).toBe(first.id);
+  });
+
+  it('un gasto que salió de una cuenta en dólares no se enlaza con un fijo', async () => {
+    const pesosId = await createAccount(uid, {
+      name: 'Pesos enlace',
+      type: 'savings',
+      initialBalance: 2_000_000,
+    });
+    const usdId = await createAccount(uid, {
+      name: 'Global66 enlace',
+      type: 'savings',
+      initialBalance: 400_000,
+      foreignCurrency: 'USD',
+      foreignAmount: 100,
+    });
+    const txn = await anotarGasto(usdId, 50_000);
+    const fixed = await seedFixed(pesosId, 50_000);
+
+    await expect(linkFixedToTransaction(uid, fixed, txn)).rejects.toThrow(/una cuenta en USD/);
+
+    const after = await getById(fixedMonthlyCol(uid), fixed.id);
+    expect(after?.status).toBe('pending');
+    expect(after?.paymentMethod).toEqual({ kind: 'account', id: pesosId });
+  });
+
+  it('enlazar un fijo destinado lo deja pagado (ya no reserva)', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Enlace destinado',
+      type: 'savings',
+      initialBalance: 2_000_000,
+    });
+    const txn = await anotarGasto(accId, 1_600_000);
+    const fixed = await seedFixed(accId, 1_650_000);
+    await markFixedAllocated(uid, fixed.id, { kind: 'account', id: accId });
+
+    await linkFixedToTransaction(uid, fixed, txn);
+
+    expect((await getById(fixedMonthlyCol(uid), fixed.id))?.status).toBe('paid');
+  });
+
   // D12 (Etapa 2, PR 5): "Este mes no aplica" saca el fijo de pendientes sin tocar saldos.
   it('"Este mes no aplica" libera lo destinado y se puede deshacer, sin mover saldos', async () => {
     const accId = await createAccount(uid, {

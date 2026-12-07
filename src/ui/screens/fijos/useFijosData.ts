@@ -137,6 +137,7 @@ export function useFijosData(month: string) {
     accounts: rawAccounts.filter((a) => !a.archived),
     cards: rawCards.filter((c) => !c.archived),
     loans: rawLoans.filter((l) => !l.archived),
+    allAccounts: rawAccounts, // con las archivadas: "Ya lo anoté" mira de qué cuenta salió cada movimiento
     allCards: rawCards,
     allLoans: rawLoans,
     categories,
