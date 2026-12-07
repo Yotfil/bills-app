@@ -19,6 +19,7 @@ import type { useFijosFilters } from './useFijosFilters';
 import type { Budget, EntityRef, FixedObligationMonthly } from '../../../domain/types';
 import { splitForCleanup } from '../../../domain/fixed';
 import { useToastStore } from '../../../store/toastStore';
+import { describeError } from '../../../lib/firebaseError';
 import { track } from '../../../data/usageTracker';
 
 /**
@@ -159,11 +160,14 @@ export function useFijosActions(deps: FijosActionsDeps) {
     await clearFixedMonthly(uid, month);
   }
 
+  // Generar el mes necesita conexión (Etapa 2, PR 3): sin señal se avisa en vez de fallar en silencio.
   async function handleGenerate() {
     if (!uid) return;
     setGenerating(true);
     try {
       await generateFixedMonthly(uid, month);
+    } catch (err) {
+      showToast(`No se pudo generar el mes: ${describeError(err)}`, { tone: 'error' });
     } finally {
       setGenerating(false);
     }
@@ -195,12 +199,14 @@ export function useFijosActions(deps: FijosActionsDeps) {
     await setBudgetManualPaid(uid, budget.id, month, false);
   }
 
-  // Aplica solo lo que el usuario marcó en el modal de sincronización (§5.10).
+  // Aplica solo lo que el usuario marcó en el modal de sincronización (§5.10). Agregar va primero y
+  // solo: necesita conexión (Etapa 2, PR 3). Si falla sin señal, no se aplica nada a medias y el modal
+  // muestra el error.
   async function handleApplySync(sel: FixedSyncSelection) {
     if (!uid) return;
     const addTemplates = syncDiff.toAdd.filter((t) => sel.add.has(t.id));
+    if (addTemplates.length) await addFixedMonthlyFromTemplates(uid, month, addTemplates);
     await Promise.all([
-      ...(addTemplates.length ? [addFixedMonthlyFromTemplates(uid, month, addTemplates)] : []),
       ...syncDiff.toUpdate
         .filter((c) => sel.update.has(c.fixed.id))
         .map((c) => updateMonthlyFromTemplate(uid, c.fixed.id, c.template)),
