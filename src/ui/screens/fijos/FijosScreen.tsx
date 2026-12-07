@@ -9,6 +9,7 @@ import { FixedTotalsBar } from './FixedTotalsBar';
 import { FixedExpensesTab } from './FixedExpensesTab';
 import { FixedBudgetsTab } from './FixedBudgetsTab';
 import { PayFixedModal } from './PayFixedModal';
+import { LinkFixedModal } from './LinkFixedModal';
 import { AllocateFixedModal } from './AllocateFixedModal';
 import { FixedSyncBanner } from './FixedSyncBanner';
 import { FixedSyncModal } from './FixedSyncModal';
@@ -159,6 +160,16 @@ export function FijosScreen() {
         loans={f.loans}
         onClose={() => f.setPaying(null)}
         onConfirm={f.handlePay}
+      />
+
+      <LinkFixedModal
+        key={f.linking?.id ?? 'ninguno'}
+        open={!!f.linking}
+        fixed={f.linking}
+        transactions={f.transactions}
+        methodLabel={f.methodLabel}
+        onClose={() => f.setLinking(null)}
+        onConfirm={f.handleLink}
       />
 
       <AllocateFixedModal

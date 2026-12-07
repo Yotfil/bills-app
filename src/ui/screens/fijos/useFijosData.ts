@@ -143,5 +143,7 @@ export function useFijosData(month: string) {
     allCards: rawCards,
     allLoans: rawLoans,
     categories,
+    // Todos los movimientos: "Ya lo anoté" elige entre ellos con qué enlazar un fijo (D2).
+    transactions,
   };
 }

@@ -15,7 +15,7 @@ export function FixedRow({
   onAllocate,
   onUnallocate,
   onPay,
-  onMarkPaid,
+  onLink,
   onRevert,
   selected = false,
   onToggleSelect,
@@ -103,19 +103,21 @@ export function FixedRow({
       )}
 
       {fixed.status !== 'paid' && (
-        // "Ya estaba pagado": marca pagado sin crear movimiento ni tocar saldos (§ back-fill).
+        // "Ya lo anoté" (D2): si ya se anotó el pago a mano, se enlaza con ese movimiento en vez de
+        // crear otro (antes "Ya estaba pagado (sin movimiento)", que no dejaba respaldo).
         <button
-          data-track="fijo_ya_pagado"
+          data-track="fijo_ya_lo_anote"
           type="button"
-          onClick={onMarkPaid}
+          onClick={onLink}
           className="mt-2 w-full text-center text-xs text-slate-400 underline"
         >
-          Ya estaba pagado (sin movimiento)
+          Ya lo anoté
         </button>
       )}
 
       {fixed.status === 'paid' && (
-        // Deshacer: si hubo movimiento, devuelve el dinero a su origen; si no, solo vuelve a pendiente.
+        // Deshacer: si la app creó el movimiento, devuelve el dinero a su origen; si se enlazó con "Ya lo
+        // anoté", lo desenlaza y lo conserva; si no hubo movimiento, solo vuelve a pendiente.
         <button
           data-track="fijo_deshacer_pago"
           type="button"

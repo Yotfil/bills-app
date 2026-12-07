@@ -6,6 +6,7 @@ import {
   clearFixedMonthly,
   deleteFixedMonthly,
   generateFixedMonthly,
+  linkFixedToTransaction,
   markFixedAllocated,
   markFixedPaidWithoutTransaction,
   payFixed,
@@ -16,7 +17,7 @@ import type { PayFixedInput } from '../../../data/PayFixedInput';
 import type { FixedSyncSelection } from './FixedSyncModalProps';
 import type { useFijosData } from './useFijosData';
 import type { useFijosFilters } from './useFijosFilters';
-import type { Budget, EntityRef, FixedObligationMonthly } from '../../../domain/types';
+import type { Budget, EntityRef, FixedObligationMonthly, Transaction } from '../../../domain/types';
 import { splitForCleanup } from '../../../domain/fixed';
 import { useToastStore } from '../../../store/toastStore';
 import { describeError } from '../../../lib/firebaseError';
@@ -63,6 +64,8 @@ export function useFijosActions(deps: FijosActionsDeps) {
 
   const [paying, setPaying] = useState<FixedObligationMonthly | null>(null);
   const [allocating, setAllocating] = useState<FixedObligationMonthly | null>(null);
+  // "Ya lo anoté" (D2): fijo que se está enlazando con un movimiento ya anotado.
+  const [linking, setLinking] = useState<FixedObligationMonthly | null>(null);
   // Presupuesto cuyo tope de ESTE mes se está editando (override por mes). El tope vive en el `Budget`.
   const [editingBudgetCap, setEditingBudgetCap] = useState<Budget | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -178,6 +181,13 @@ export function useFijosActions(deps: FijosActionsDeps) {
     await payFixed(uid, paying, input);
   }
 
+  // "Ya lo anoté" (D2): el fijo queda pagado con el movimiento que el dueño ya anotó, sin crear otro.
+  async function handleLink(txn: Transaction) {
+    if (!uid || !linking) return;
+    await linkFixedToTransaction(uid, linking, txn);
+    track('fijo_link');
+  }
+
   // Destinar eligiendo la cuenta de la que se reserva (§5.2): fija el medio y marca 'allocated'.
   async function handleAllocate(account: EntityRef) {
     if (!uid || !allocating) return;
@@ -218,9 +228,12 @@ export function useFijosActions(deps: FijosActionsDeps) {
 
   async function handleRevert(fixed: FixedObligationMonthly) {
     if (!uid) return;
-    const msg = fixed.transactionId
-      ? '¿Deshacer el pago? Se eliminará el movimiento y el dinero volverá a la cuenta de origen.'
-      : '¿Deshacer? Volverá a pendiente (no hubo movimiento, no se devuelve dinero).';
+    // Un fijo enlazado con "Ya lo anoté" conserva el movimiento: es del dueño (D2).
+    const msg = fixed.paidByLink
+      ? '¿Deshacer? El fijo vuelve a pendiente y el movimiento que anotaste se conserva (solo deja de estar enlazado).'
+      : fixed.transactionId
+        ? '¿Deshacer el pago? Se eliminará el movimiento y el dinero volverá a la cuenta de origen.'
+        : '¿Deshacer? Volverá a pendiente (no hubo movimiento, no se devuelve dinero).';
     if (!confirm(msg)) return;
     await revertFixedPayment(uid, fixed);
   }
@@ -229,6 +242,9 @@ export function useFijosActions(deps: FijosActionsDeps) {
     paying,
     setPaying,
     handlePay,
+    linking,
+    setLinking,
+    handleLink,
     allocating,
     setAllocating,
     handleAllocate,

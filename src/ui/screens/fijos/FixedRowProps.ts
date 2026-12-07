@@ -5,7 +5,7 @@ export interface FixedRowProps {
   onAllocate: () => void; // pendiente → destinado
   onUnallocate: () => void; // destinado → pendiente (deshacer)
   onPay: () => void; // abrir el flujo de pago (crea movimiento)
-  onMarkPaid: () => void; // marcar pagado SIN movimiento ("ya estaba pagado")
+  onLink: () => void; // "Ya lo anoté": enlazar con un movimiento ya anotado (D2)
   onRevert: () => void; // deshacer el pago (devuelve el dinero si hubo movimiento)
   // Selección para acciones masivas (opcional). Si se pasa onToggleSelect, se muestra el checkbox.
   selected?: boolean;

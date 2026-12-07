@@ -1,9 +1,6 @@
 import { useState } from 'react';
 import { useSessionStore } from '../../../store/sessionStore';
-import {
-  markFixedPaidWithoutTransaction,
-  markFixedPending,
-} from '../../../data/fixedMonthlyRepository';
+import { markFixedPending } from '../../../data/fixedMonthlyRepository';
 import { currentMonthKey } from '../../../lib/date';
 import { useFijosData } from './useFijosData';
 import { useFijosFilters } from './useFijosFilters';
@@ -44,7 +41,7 @@ export function useFijos() {
     onAllocate: () => actions.setAllocating(fixed),
     onUnallocate: () => uid && markFixedPending(uid, fixed.id),
     onPay: () => actions.setPaying(fixed),
-    onMarkPaid: () => uid && markFixedPaidWithoutTransaction(uid, fixed.id),
+    onLink: () => actions.setLinking(fixed),
     onRevert: () => actions.handleRevert(fixed),
   });
 
