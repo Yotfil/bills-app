@@ -3,19 +3,22 @@
 import {
   doc,
   getDocs,
+  getDocsFromServer,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   updateDoc,
   where,
   writeBatch,
   type DocumentReference,
+  type WithFieldValue,
   type WriteBatch,
 } from 'firebase/firestore';
-import { fixedMonthlyCol, fixedTemplatesCol } from './collections';
-import { createMany, hardDelete, listAll } from './crud';
+import { CURRENT_SCHEMA_VERSION, fixedMonthlyCol, fixedTemplatesCol } from './collections';
+import { hardDelete, listAll } from './crud';
 import { addTransactionToBatch, deleteTransaction } from './transactionService';
-import { generateMonthlyFixeds } from '../domain/rollover';
+import { fixedMonthlyDocId, generateMonthlyFixeds } from '../domain/rollover';
 import { buildTransactionFromFixed, splitForCleanup } from '../domain/fixed';
 import { nowTimestamp } from '../lib/date';
 import type { PayFixedInput } from './PayFixedInput';
@@ -89,32 +92,64 @@ export async function syncMonthlyAmount(
 }
 
 /**
- * Genera los fijos del mes desde la plantilla, sin duplicar los ya existentes (§5.10).
- * Devuelve cuántos creó.
+ * Crea en el mes los fijos de las plantillas que aún no lo tienen, SIN duplicar nunca (Etapa 2, PR 3,
+ * causa 3). Devuelve cuántos creó.
+ * - Lee el mes del SERVIDOR (no de la caché) para ver lo que otro dispositivo ya generó, también lo
+ *   generado con ids aleatorios por la versión anterior de la app: por eso se compara por plantilla.
+ * - Cada fijo nuevo usa el id determinista `{mes}_{plantilla}` y se crea dentro de una transacción
+ *   que comprueba que no exista. Si dos dispositivos generan a la vez, la transacción del segundo se
+ *   reintenta, ve el fijo del primero y no lo crea. Nunca se escribe sobre un id que ya existe:
+ *   pisaría un fijo pagado con uno pendiente (y las reglas lo permitirían).
+ * - Necesita conexión (lectura al servidor y transacción): sin red lanza, y quien llama reintenta al
+ *   volver la señal. Pagar a mano sigue funcionando sin red.
  */
-export async function generateFixedMonthly(uid: string, month: string): Promise<number> {
-  const existingSnap = await getDocs(query(fixedMonthlyCol(uid), where('month', '==', month)));
-  const existingTemplateIds = existingSnap.docs.map((d) => d.data().templateId);
-  const templates = await listAll(fixedTemplatesCol(uid));
-
+async function createMissingMonthlyFixeds(
+  uid: string,
+  month: string,
+  templates: FixedObligationTemplate[],
+): Promise<number> {
+  const col = fixedMonthlyCol(uid);
+  const existing = await getDocsFromServer(query(col, where('month', '==', month)));
+  const existingTemplateIds = existing.docs.map((d) => d.data().templateId);
   const drafts = generateMonthlyFixeds(templates, month, existingTemplateIds);
-  await createMany(fixedMonthlyCol(uid), drafts); // atómico: el mes se genera completo o no se genera
-  return drafts.length;
+  if (drafts.length === 0) return 0;
+
+  return runTransaction(col.firestore, async (tx) => {
+    const refs = drafts.map((draft) => doc(col, fixedMonthlyDocId(month, draft.templateId)));
+    const snaps = await Promise.all(refs.map((ref) => tx.get(ref))); // lecturas antes de escribir
+    let created = 0;
+    drafts.forEach((draft, i) => {
+      if (snaps[i]!.exists()) return;
+      const payload = {
+        ...draft,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      } as unknown as WithFieldValue<FixedObligationMonthly>;
+      tx.set(refs[i]!, payload);
+      created += 1;
+    });
+    return created;
+  });
+}
+
+/** Genera los fijos del mes desde la plantilla, sin duplicar los ya existentes (§5.10). */
+export async function generateFixedMonthly(uid: string, month: string): Promise<number> {
+  const templates = await listAll(fixedTemplatesCol(uid));
+  return createMissingMonthlyFixeds(uid, month, templates);
 }
 
 /**
  * Agrega al mes los fijos de las plantillas dadas (sincronización plantilla→mes, §5.10). Se usa
- * cuando se crearon plantillas DESPUÉS de generar el mes y el usuario decide sumarlas. Reusa la
- * función pura `generateMonthlyFixeds` (que ya filtra activas/no archivadas). Devuelve cuántos creó.
+ * cuando se crearon plantillas DESPUÉS de generar el mes y el usuario decide sumarlas. Las que ya
+ * tienen su fijo en el mes no se repiten. Devuelve cuántos creó.
  */
 export async function addFixedMonthlyFromTemplates(
   uid: string,
   month: string,
   templates: FixedObligationTemplate[],
 ): Promise<number> {
-  const drafts = generateMonthlyFixeds(templates, month, []);
-  await createMany(fixedMonthlyCol(uid), drafts);
-  return drafts.length;
+  return createMissingMonthlyFixeds(uid, month, templates);
 }
 
 /**
