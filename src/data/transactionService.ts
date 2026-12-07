@@ -8,10 +8,12 @@
 // y sincroniza al reconectar, así registrar un gasto funciona offline. La lectura del movimiento viejo
 // (editar/borrar) usa `getDoc`, que offline cae a la caché local. La red de seguridad ante cualquier
 // desfase de cachés sigue siendo `recalculateBalances` ("Recalcular saldos").
+import { FirebaseError } from 'firebase/app';
 import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   increment,
   runTransaction,
   serverTimestamp,
@@ -324,7 +326,14 @@ export async function queueTransactionDelete(uid: string, id: string): Promise<Q
 
   const delta = revertTransaction(data);
   const batch = writeBatch(requireDb());
-  batch.delete(rawDoc(transactionsCol(uid), id));
+  const txnRef = rawDoc(transactionsCol(uid), id);
+  // Precondición (Etapa 2, PR 4, causa 8): el movimiento debe seguir existiendo EN EL SERVIDOR. Un
+  // `update` exige que el documento exista, así que si otro borrado ya lo quitó (Deshacer + Registro,
+  // doble toque) o el servidor nunca aplicó su alta, el lote entero se rechaza y su efecto no se
+  // revierte dos veces (ni se devuelve plata que nunca salió). La lectura de arriba no basta: viene de
+  // la caché y los dos borrados la ven igual.
+  batch.update(txnRef, { updatedAt: serverTimestamp() });
+  batch.delete(txnRef);
   applyDeltaToBatch(batch, uid, delta);
   // Divisa: al borrar un ingreso en divisa, su monto original sale de la fuente de verdad.
   applyForeignDeltaToBatch(batch, uid, [{ txn: data, factor: -1 }]);
@@ -339,9 +348,27 @@ export async function queueTransactionDelete(uid: string, id: string): Promise<Q
     });
   }
   // Revierte los aumentos de presupuesto que este ingreso había aplicado (§5.9).
-  const synced = batch.commit().then(() => applyBudgetBoosts(uid, data.budgetBoosts, -1));
+  const synced = batch.commit().then(
+    () => applyBudgetBoosts(uid, data.budgetBoosts, -1),
+    (error: unknown) => alreadyDeletedOrThrow(error, txnRef),
+  );
   // Esa reversión ocurre cuando el servidor confirma: quien elimina debería esperar `synced`.
   return { synced, touchesBudgets: (data.budgetBoosts?.length ?? 0) > 0 };
+}
+
+/**
+ * Un borrado rechazado con 'not-found' porque el movimiento ya no estaba en el servidor (otro borrado
+ * ganó, o su alta nunca se aplicó) no es un error: el movimiento ya no existe y no había nada que
+ * revertir. Si el movimiento SIGUE en el servidor, lo que faltaba era otra cosa (p.ej. su cuenta) y el
+ * borrado de verdad falló: se relanza el error.
+ */
+async function alreadyDeletedOrThrow(error: unknown, txnRef: DocumentReference): Promise<void> {
+  if (!(error instanceof FirebaseError && error.code === 'not-found')) throw error;
+  const stillThere = await getDocFromServer(txnRef).then(
+    (snap) => snap.exists(),
+    () => true, // si no se puede comprobar, se avisa el error
+  );
+  if (stillThere) throw error;
 }
 
 /** Elimina un movimiento y ESPERA a que el servidor lo confirme (sin red: hasta reconectar). */
