@@ -83,6 +83,59 @@ describe('foreignCardDelta', () => {
   });
 });
 
+// Etapa 2, PR 7 (D3) — Abono a la deuda en divisa de una tarjeta: va por el DESTINO (la tarjeta) con
+// lo que entra en su moneda (destinationForeign*) y baja el pool de esa moneda.
+describe('foreignCardDelta — abono a la deuda en divisa', () => {
+  const usdPayment = {
+    type: 'debt_payment' as const,
+    source: account('cop'),
+    destination: card('tc'),
+    foreignCurrency: null,
+    foreignAmount: null,
+    adjustmentDirection: null,
+    destinationForeignCurrency: 'USD',
+    destinationForeignAmount: 120.5,
+  };
+
+  it('baja el pool de su moneda en la tarjeta destino', () => {
+    expect(foreignCardDelta(usdPayment)).toEqual([
+      { cardId: 'tc', currency: 'USD', amount: -120.5 },
+    ]);
+  });
+
+  it('abono en pesos (sin monto en divisa del destino): []', () => {
+    expect(
+      foreignCardDelta({
+        ...usdPayment,
+        destinationForeignCurrency: null,
+        destinationForeignAmount: null,
+      }),
+    ).toEqual([]);
+  });
+
+  it('sin su moneda: [] (inválido; la validación lo rechaza)', () => {
+    expect(foreignCardDelta({ ...usdPayment, destinationForeignCurrency: null })).toEqual([]);
+  });
+
+  it('a un crédito: [] (los créditos son en pesos)', () => {
+    expect(foreignCardDelta({ ...usdPayment, destination: { kind: 'loan', id: 'l' } })).toEqual([]);
+  });
+
+  it('el recálculo resta el abono del pool de su moneda', () => {
+    const result = recomputeForeignCardDebts({ tc: { USD: 200, EUR: 30 } }, [
+      {
+        type: 'expense',
+        source: card('tc'),
+        foreignCurrency: 'USD',
+        foreignAmount: 20.25,
+        adjustmentDirection: null,
+      },
+      usdPayment,
+    ]);
+    expect(result).toEqual({ tc: { USD: 99.75, EUR: 30 } });
+  });
+});
+
 // Etapa 2, PR 6 — Recalcular reconstruye también los pools en divisa de la tarjeta: semilla por moneda
 // + Σ deltas de los gastos y ajustes en esa moneda.
 describe('recomputeForeignCardDebts', () => {

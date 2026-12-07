@@ -260,6 +260,42 @@ describe('planRecalculation — divisa', () => {
     expect(plan.changes).toEqual([]);
     expect(plan.patches[0]?.fields).toEqual({ initialForeignDebts: { USD: 20 } });
   });
+
+  // Etapa 2, PR 7 (D3): el abono a la deuda en dólares baja el pool en dólares y la cuenta en pesos;
+  // la deuda en pesos de la tarjeta no se mueve.
+  it('un abono a la deuda en dólares baja el pool en USD y deja intacta la deuda en pesos', () => {
+    const card = makeCard({
+      id: 'tc-1',
+      initialDebt: 300_000,
+      cachedDebt: 300_000,
+      initialForeignDebts: { USD: 200 },
+      foreignDebts: { USD: 200 },
+    });
+    const account = makeAccount({ initialBalance: 1_000_000, cachedBalance: 1_000_000 });
+    const plan = planRecalculation({
+      ...empty,
+      accounts: [account],
+      cards: [card],
+      transactions: [
+        makeTxn({
+          type: 'debt_payment',
+          categoryId: null,
+          source: accountRef('acc-1'),
+          destination: cardRef('tc-1'),
+          amount: 480_000,
+          destinationForeignCurrency: 'USD',
+          destinationForeignAmount: 120.5,
+        }),
+      ],
+    });
+    expect(plan.changes).toEqual([
+      expect.objectContaining({ measure: 'balance', current: 1_000_000, correct: 520_000 }),
+      expect.objectContaining({ measure: 'debt', currency: 'USD', current: 200, correct: 79.5 }),
+    ]);
+    expect(plan.patches.find((p) => p.entity.kind === 'card')?.fields).toEqual({
+      foreignDebts: { USD: 79.5 },
+    });
+  });
 });
 
 describe('planRecalculation — aplicar el plan lo deja sin nada pendiente', () => {

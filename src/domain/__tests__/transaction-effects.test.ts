@@ -108,6 +108,24 @@ describe('Efectos de transacciones sobre saldos', () => {
       expect(delta.cards['card-1']).toBe(-300_000);
     });
 
+    // Etapa 2, PR 7 (D3): el abono a la deuda en dólares de una tarjeta baja la cuenta en pesos (los
+    // pesos que salieron) y baja el pool en dólares (foreignCardDelta), NO la deuda en pesos.
+    it('a la deuda en dólares de una tarjeta → baja la cuenta y no toca la deuda en pesos', () => {
+      const delta = transactionDelta(
+        makeTxn({
+          type: 'debt_payment',
+          amount: 480_000,
+          source: accountRef('acc-1'),
+          destination: cardRef('card-1'),
+          categoryId: null,
+          destinationForeignCurrency: 'USD',
+          destinationForeignAmount: 120.5,
+        }),
+      );
+      expect(delta.accounts['acc-1']).toBe(-480_000);
+      expect(delta.cards['card-1']).toBeUndefined();
+    });
+
     it('a crédito → baja la cuenta origen y baja el cachedBalance del crédito; recalcula progreso', () => {
       const loan = makeLoan({ originalAmount: 10_000_000, cachedBalance: 10_000_000 });
       const delta = transactionDelta(

@@ -58,9 +58,13 @@ export function transactionDelta(txn: TransactionDraft): LedgerDelta {
       break;
 
     case 'debt_payment':
-      // Abono: baja la cuenta origen y baja la deuda/saldo de la tarjeta o crédito.
+      // Abono: baja la cuenta origen y baja la deuda/saldo de la tarjeta o crédito. Un abono a la
+      // deuda EN DIVISA de una tarjeta (D3) no mueve la deuda COP (`cachedDebt`): baja el pool en
+      // divisa (vía foreignCardDelta), igual que un gasto en divisa lo sube. La cuenta sí baja por
+      // `amount`: son los pesos que salieron.
       if (source?.kind === 'account') add(delta.accounts, source.id, -amount);
-      if (destination?.kind === 'card') add(delta.cards, destination.id, -amount);
+      if (destination?.kind === 'card' && !txn.destinationForeignAmount)
+        add(delta.cards, destination.id, -amount);
       else if (destination?.kind === 'loan') add(delta.loans, destination.id, -amount);
       break;
 

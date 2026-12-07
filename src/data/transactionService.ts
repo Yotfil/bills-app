@@ -37,7 +37,7 @@ import {
 } from '../domain/ledger';
 import { applyBudgetBoosts } from './budgetBoostService';
 import { foreignDelta } from '../domain/foreignLedger';
-import { foreignCardDelta } from '../domain/foreignCardLedger';
+import { foreignCardDelta, type ForeignCardTxn } from '../domain/foreignCardLedger';
 import { stillPaysFixed } from '../domain/fixed';
 import type { FixedObligationMonthly, TransactionDraft } from '../domain/types';
 import type { LedgerWriter } from './LedgerWriter';
@@ -129,19 +129,14 @@ function applyForeignDeltaToBatch(
 
 // Aplica al batch el delta en DIVISA sobre los pools de deuda de una tarjeta multimoneda
 // (`foreignDebts[moneda]`), espejo de applyForeignDeltaToBatch pero sobre `cardsCol`. `factor` netea
-// viejo/nuevo al editar. Un gasto/ajuste en divisa con tarjeta mueve solo el pool de SU moneda (no la
-// deuda COP, §ledger). Se escribe con notación de punto (`foreignDebts.USD`), que crea el mapa/clave
+// viejo/nuevo al editar. Un gasto/ajuste en divisa con tarjeta, o un abono a su deuda en divisa (D3),
+// mueve solo el pool de SU moneda (no la deuda COP, §ledger). Recibe el movimiento con su destino: sin
+// él, editar o borrar un abono en divisa no revertiría el pool. Se escribe con notación de punto (`foreignDebts.USD`), que crea el mapa/clave
 // si no existe; `increment` es conmutativo y se encola offline.
 function applyForeignCardDeltaToBatch(
   batch: LedgerWriter,
   uid: string,
-  entries: Array<{
-    txn: Pick<
-      TransactionDraft,
-      'type' | 'source' | 'foreignCurrency' | 'foreignAmount' | 'adjustmentDirection'
-    >;
-    factor: 1 | -1;
-  }>,
+  entries: Array<{ txn: ForeignCardTxn; factor: 1 | -1 }>,
 ): void {
   // perCard[cardId][currency] = monto acumulado en esa divisa.
   const perCard: Record<string, Record<string, number>> = {};
