@@ -14,8 +14,8 @@ import { FIRESTORE_EMULATOR_HOST } from '../emulatorPorts';
 import { accountsCol, fixedMonthlyCol, loansCol, transactionsCol } from '../collections';
 import { createAccount } from '../accountRepository';
 import { archiveLoan, createLoan } from '../loanRepository';
-import { create, getById } from '../crud';
-import { autoPayFixed, payFixed } from '../fixedMonthlyRepository';
+import { create, getById, hardDelete } from '../crud';
+import { autoPayFixed, payFixed, revertFixedPayment } from '../fixedMonthlyRepository';
 import { createTransaction, deleteTransaction, editTransaction } from '../transactionService';
 import { nowTimestamp } from '../../lib/date';
 import type { CreateInput } from '../crud';
@@ -165,6 +165,27 @@ describe.skipIf(!ENABLED)('intereses y seguro de un crédito (integración con e
     expect((await serverLoan(loanId)).cachedBalance).toBe(8_830_000);
   });
 
+  it('deshacer el pago de la cuota devuelve la cuenta completa y al crédito solo el capital', async () => {
+    const { accId, loanId } = await seed('deshacer');
+    const cuota = await seedCuota(accId, loanId);
+    await payFixed(uid, cuota, {
+      amount: 1_400_000,
+      paymentMethod: cuota.paymentMethod,
+      debtTarget: { kind: 'loan', id: loanId },
+      financeCost: 230_000,
+    });
+    const paid = (await getById(fixedMonthlyCol(uid), cuota.id))!;
+
+    await revertFixedPayment(uid, paid);
+
+    const pending = (await getById(fixedMonthlyCol(uid), cuota.id))!;
+    expect(pending.status).toBe('pending');
+    expect(pending.transactionId).toBeNull();
+    // Todo vuelve a la semilla: si devolviera la cuota entera, el crédito quedaría en 10.230.000.
+    expect((await serverAccount(accId)).cachedBalance).toBe(5_000_000);
+    expect((await serverLoan(loanId)).cachedBalance).toBe(10_000_000);
+  });
+
   it('el auto-pago calcula los intereses con el saldo del crédito en el servidor', async () => {
     const { accId, loanId } = await seed('auto');
     const cuota = await seedCuota(accId, loanId, 1);
@@ -202,6 +223,26 @@ describe.skipIf(!ENABLED)('intereses y seguro de un crédito (integración con e
         accounts: [(await getById(accountsCol(uid), accId))!],
         cards: [],
         loans: [activeCopy], // el dispositivo aún lo ve activo
+      },
+    };
+
+    expect(await autoPayFixed(uid, cuota.id, options)).toBe('debt_target_unavailable');
+    expect((await getById(fixedMonthlyCol(uid), cuota.id))!.status).toBe('pending');
+    expect((await serverAccount(accId)).cachedBalance).toBe(5_000_000);
+  });
+
+  it('el auto-pago salta la cuota si el crédito ya no existe en el servidor', async () => {
+    const { accId, loanId } = await seed('borrado');
+    const cuota = await seedCuota(accId, loanId, 1);
+    const localCopy = (await getById(loansCol(uid), loanId))!;
+    await hardDelete(loansCol(uid), loanId);
+    const options = {
+      todayDay: 28,
+      daysInMonth: 31,
+      context: {
+        accounts: [(await getById(accountsCol(uid), accId))!],
+        cards: [],
+        loans: [localCopy], // el dispositivo aún lo tiene
       },
     };
 
