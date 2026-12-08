@@ -1,12 +1,13 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { uniqueEmail } from './helpers';
+import { AUTH_EMULATOR_URL, FIRESTORE_EMULATOR_URL } from './ports';
 
 // Aislamiento de datos (CLAUDE.md §3, §12.2): un usuario NO puede leer datos de otro. Lo
 // probamos ejerciendo directamente las reglas de seguridad cargadas en el emulador de
 // Firestore con dos usuarios distintos, sin pasar por la UI (que nunca pide datos ajenos).
 
-const AUTH = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key';
-const FIRESTORE = 'http://127.0.0.1:8080/v1/projects/demo-bills/databases/(default)/documents';
+const AUTH = `${AUTH_EMULATOR_URL}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key`;
+const FIRESTORE = `${FIRESTORE_EMULATOR_URL}/v1/projects/demo-bills/databases/(default)/documents`;
 
 /**
  * Crea un usuario en el Auth emulator. Por defecto lo APRUEBA en la allowlist (early access)

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { E2E_BASE_URL, FIRESTORE_EMULATOR_URL } from './e2e/ports';
 
 // E2E de flujos críticos (CLAUDE.md §12.2). Los tests viven en /e2e y corren contra el
 // Firebase Emulator Suite (Auth + Firestore), no contra el Firebase real: así son
@@ -24,9 +25,10 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: 'html',
   use: {
-    // Puerto dedicado (5174) para que el dev server de e2e (modo emulador) jamás se confunda
-    // con un `npm run dev` normal en 5173 que apunta al Firebase real.
-    baseURL: 'http://localhost:5174',
+    // Puerto dedicado (5174 por defecto) para que el dev server de e2e (modo emulador) jamás se
+    // confunda con un `npm run dev` normal en 5173 que apunta al Firebase real. Si está ocupado, se
+    // cambia con E2E_PORT (ver e2e/ports.ts).
+    baseURL: E2E_BASE_URL,
     trace: 'on-first-retry',
   },
   projects: [
@@ -41,13 +43,13 @@ export default defineConfig({
     {
       command: 'npm run emulators',
       // El emulador de Firestore responde en su raíz cuando está listo.
-      url: 'http://127.0.0.1:8080/',
+      url: `${FIRESTORE_EMULATOR_URL}/`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
     {
       command: 'npm run dev:e2e',
-      url: 'http://localhost:5174',
+      url: E2E_BASE_URL,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },
