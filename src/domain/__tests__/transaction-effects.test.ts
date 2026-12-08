@@ -175,6 +175,55 @@ describe('Efectos de transacciones sobre saldos', () => {
       });
       expect(loanProgress(after)).toBeCloseTo(0.1, 5);
     });
+
+    // Etapa 2, PR 9 (D1): la cuota se parte al pagar. Un solo abono: la cuenta baja la cuota completa y
+    // el crédito solo el capital (cuota − intereses − seguro).
+    it('a crédito con intereses y seguro → la cuenta baja la cuota completa y el crédito solo el capital', () => {
+      const delta = transactionDelta(
+        makeTxn({
+          type: 'debt_payment',
+          amount: 1_400_000,
+          source: accountRef('acc-1'),
+          destination: loanRef('loan-1'),
+          categoryId: null,
+          financeCost: 230_000,
+        }),
+      );
+      expect(delta.accounts['acc-1']).toBe(-1_400_000);
+      expect(delta.loans['loan-1']).toBe(-1_170_000);
+    });
+
+    it('a crédito con todo en intereses y seguro → el crédito no baja (capital 0)', () => {
+      const delta = transactionDelta(
+        makeTxn({
+          type: 'debt_payment',
+          amount: 200_000,
+          source: accountRef('acc-1'),
+          destination: loanRef('loan-1'),
+          categoryId: null,
+          financeCost: 200_000,
+        }),
+      );
+      expect(delta.accounts['acc-1']).toBe(-200_000);
+      expect(delta.loans['loan-1'] ?? 0).toBe(0);
+    });
+
+    // Los intereses solo parten la cuota de un CRÉDITO. Si un abono a tarjeta trajera el campo (dato
+    // que la validación rechaza), la tarjeta baja el abono completo.
+    it('a tarjeta, el costo financiero no aplica → la deuda baja el abono completo', () => {
+      const delta = transactionDelta(
+        makeTxn({
+          type: 'debt_payment',
+          amount: 350_000,
+          source: accountRef('acc-1'),
+          destination: cardRef('card-1'),
+          categoryId: null,
+          financeCost: 50_000,
+        }),
+      );
+      expect(delta.accounts['acc-1']).toBe(-350_000);
+      expect(delta.cards['card-1']).toBe(-350_000);
+    });
   });
 
   describe('Número-héroe: Disponible real', () => {

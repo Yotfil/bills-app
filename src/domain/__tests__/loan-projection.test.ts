@@ -41,4 +41,44 @@ describe('estimatePayoffMonths', () => {
     const loan = makeLoan({ cachedBalance: 10_000_000, monthlyPayment: 50_000, annualRate: 0.24 });
     expect(estimatePayoffMonths(loan)).toBeNull();
   });
+
+  // Etapa 2, PR 9 (D1): el seguro sale de la cuota pero no baja el saldo, así que no amortiza.
+  describe('con seguro mensual', () => {
+    it('sin tasa: solo la cuota sin el seguro amortiza', () => {
+      const loan = makeLoan({
+        cachedBalance: 10_000_000,
+        monthlyPayment: 500_000,
+        monthlyInsurance: 100_000,
+        annualRate: null,
+      });
+      expect(estimatePayoffMonths(loan)).toBe(25); // 10.000.000 / 400.000 (sin seguro serían 20)
+    });
+
+    it('con tasa: la amortización usa la cuota sin el seguro', () => {
+      const withInsurance = makeLoan({
+        cachedBalance: 10_000_000,
+        monthlyPayment: 500_000,
+        monthlyInsurance: 100_000,
+        annualRate: 0.24,
+      });
+      const sameNetPayment = makeLoan({
+        cachedBalance: 10_000_000,
+        monthlyPayment: 400_000,
+        annualRate: 0.24,
+      });
+      expect(estimatePayoffMonths(withInsurance)).toBe(estimatePayoffMonths(sameNetPayment));
+      expect(estimatePayoffMonths(withInsurance)!).toBeGreaterThan(
+        estimatePayoffMonths(makeLoan({ ...withInsurance, monthlyInsurance: 0 }))!,
+      );
+    });
+
+    it('un seguro que se come toda la cuota → null (no se salda)', () => {
+      const loan = makeLoan({
+        cachedBalance: 1_000_000,
+        monthlyPayment: 100_000,
+        monthlyInsurance: 100_000,
+      });
+      expect(estimatePayoffMonths(loan)).toBeNull();
+    });
+  });
 });

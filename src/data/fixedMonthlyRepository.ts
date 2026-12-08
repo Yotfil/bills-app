@@ -22,6 +22,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   fixedMonthlyCol,
   fixedTemplatesCol,
+  loansCol,
   transactionsCol,
 } from './collections';
 import { hardDelete, listAll } from './crud';
@@ -38,6 +39,7 @@ import {
 } from '../domain/autoPay';
 import { fixedPaymentAccountError, isPesoAccount } from '../domain/accountCurrency';
 import { fixedLinkError } from '../domain/fixedLinkCandidates';
+import { suggestedFinanceCost } from '../domain/loanCost';
 import type { PayFixedInput } from './PayFixedInput';
 import type { AutoPayFixedOptions } from './AutoPayFixedOptions';
 import type {
@@ -322,6 +324,7 @@ export async function payFixed(
     date: nowTimestamp(),
     paymentMethod: input.paymentMethod,
     debtTarget: input.debtTarget ?? null,
+    financeCost: input.financeCost ?? null, // intereses y seguro de la cuota de un crédito (D1)
   });
 
   const batch = writeBatch(fixedMonthlyCol(uid).firestore);
@@ -443,6 +446,9 @@ export async function linkFixedToTransaction(
  * - 'not_due' si ya no toca (pagado, auto-pagado, destinado, día de cobro aún no llega o ya no existe);
  * - el motivo para saltarlo (D9) si no se puede pagar solo, sin escribir nada. La cuenta del pago se
  *   relee también en la transacción: si ya no existe o es en divisa, se salta.
+ * La cuota de un CRÉDITO (Etapa 2, PR 9, D1) lleva sus intereses y seguro, calculados con el crédito
+ * releído en la transacción (su saldo de hoy en el servidor, no la copia del dispositivo): el crédito
+ * baja solo el capital. Si el crédito ya no existe o está archivado, se salta.
  * Necesita conexión: sin red falla, y el watcher reintenta al volver la señal.
  */
 export async function autoPayFixed(
@@ -464,6 +470,14 @@ export async function autoPayFixed(
       if (!accountSnap.exists()) return 'payment_method_unavailable';
       if (!isPesoAccount(accountSnap.data())) return 'payment_method_foreign';
     }
+    const debtTarget = autoPayDebtTarget(fixed, context);
+    let financeCost = 0;
+    if (debtTarget?.kind === 'loan') {
+      const loanSnap = await tx.get(doc(loansCol(uid), debtTarget.id));
+      const loan = loanSnap.exists() ? loanSnap.data() : null;
+      if (!loan || loan.archived) return 'debt_target_unavailable';
+      financeCost = suggestedFinanceCost(loan, fixed.budgetedAmount);
+    }
 
     // D9: el movimiento se fecha el día de cobro (no el día en que se abrió la app).
     const chargeDay = autoPayDateInput(fixed);
@@ -471,7 +485,8 @@ export async function autoPayFixed(
       amount: fixed.budgetedAmount,
       date: chargeDay ? fromDateInputValue(chargeDay) : nowTimestamp(),
       paymentMethod: fixed.paymentMethod,
-      debtTarget: autoPayDebtTarget(fixed, context),
+      debtTarget,
+      financeCost,
     });
     const transactionId = addTransactionToWriter(tx, uid, draft);
     tx.update(

@@ -15,6 +15,7 @@ import type {
   Account,
   Category,
   CreditCard,
+  Loan,
   Transaction,
   TransactionDraft,
 } from '../../domain/types';
@@ -101,9 +102,11 @@ vi.mock('../../data/cardRepository', () => ({
     return () => {};
   },
 }));
+// Créditos (vacío por defecto): los tests de intereses y seguro (Etapa 2, PR 9) ponen uno.
+const loansFeed = vi.hoisted(() => ({ items: [] as unknown[] }));
 vi.mock('../../data/loanRepository', () => ({
   subscribeLoans: (_uid: string, cb: (items: unknown[]) => void) => {
-    cb([]);
+    cb(loansFeed.items);
     return () => {};
   },
 }));
@@ -147,6 +150,7 @@ beforeEach(() => {
   accountsFeed.deliver = true;
   cardsFeed.deliver = true;
   budgetsFeed.items = [];
+  loansFeed.items = [];
 });
 
 // Pago de un fijo ya registrado (para los tests de edición).
@@ -1092,6 +1096,135 @@ describe('TransactionForm', () => {
         expect(editedDraft().destinationForeignCurrency).toBeUndefined();
         expect(editedDraft().destinationForeignAmount).toBeUndefined();
       });
+    });
+  });
+
+  // Etapa 2, PR 9 (D1): en un abono a un crédito se separan los intereses y el seguro. La cuenta baja
+  // el monto completo; el crédito, solo el capital. Editar el abono debe conservarlos: si no, el
+  // crédito bajaría la cuota entera sin aviso.
+  describe('abono a un crédito: intereses y seguro', () => {
+    const avVillas = { id: 'loan-av', name: 'AV Villas', archived: false } as unknown as Loan;
+    const costInput = () => screen.getByLabelText(/Intereses y seguro/);
+    const startLoanPayment = () => {
+      render(<TransactionForm onDone={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Abono' }));
+      fillAmount('1400000');
+      const [sourceSelect, destSelect] = screen.getAllByRole('combobox');
+      fireEvent.change(sourceSelect!, { target: { value: 'account:acc-1' } });
+      fireEvent.change(destSelect!, { target: { value: 'loan:loan-av' } });
+    };
+    const loanPayment = {
+      id: 'txn-cuota-av',
+      type: 'debt_payment',
+      amount: 1_400_000,
+      concept: 'Préstamos AV Villas',
+      categoryId: null,
+      source: { kind: 'account', id: 'acc-1' },
+      destination: { kind: 'loan', id: 'loan-av' },
+      adjustmentDirection: null,
+      tags: [],
+      note: null,
+      fixedMonthlyId: 'fx-av',
+      periodMonth: '2026-12',
+      financeCost: 230_000,
+      date: { toDate: () => new Date(2026, 11, 5, 12) },
+    } as unknown as Transaction;
+    const editedDraft = () => vi.mocked(queueTransactionEdit).mock.calls[0]![2];
+
+    beforeEach(() => {
+      loansFeed.items = [avVillas];
+    });
+
+    it('solo aparece en un abono a un crédito', () => {
+      render(<TransactionForm onDone={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Abono' }));
+      expect(screen.queryByLabelText(/Intereses y seguro/)).toBeNull();
+      fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'card:tc-1' } });
+      expect(screen.queryByLabelText(/Intereses y seguro/)).toBeNull();
+      fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'loan:loan-av' } });
+      expect(costInput()).toBeInTheDocument();
+    });
+
+    it('un abono nuevo guarda los intereses y el seguro escritos y muestra el capital', async () => {
+      startLoanPayment();
+      expect(costInput()).toHaveValue(''); // un abono suelto suele ir todo a capital
+      fireEvent.change(costInput(), { target: { value: '230000' } });
+      expect(screen.getByText(/Baja el crédito/).textContent).toContain(formatCop(1_170_000));
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      await vi.waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+      const draft = mockedCreate.mock.calls[0]![1] as TransactionDraft;
+      expect(draft).toMatchObject({
+        type: 'debt_payment',
+        amount: 1_400_000,
+        destination: { kind: 'loan', id: 'loan-av' },
+        financeCost: 230_000,
+      });
+    });
+
+    it('sin intereses, el abono no lleva el campo (todo es capital)', async () => {
+      startLoanPayment();
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      await vi.waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+      expect((mockedCreate.mock.calls[0]![1] as TransactionDraft).financeCost).toBeUndefined();
+    });
+
+    it('no guarda intereses mayores que el abono', async () => {
+      startLoanPayment();
+      fireEvent.change(costInput(), { target: { value: '1500000' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/no pueden superar el abono/);
+      expect(mockedCreate).not.toHaveBeenCalled();
+    });
+
+    it('pasarlo a una tarjeta o a otro tipo no lleva los intereses', async () => {
+      startLoanPayment();
+      fireEvent.change(costInput(), { target: { value: '230000' } });
+      fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'card:tc-1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      await vi.waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+      expect((mockedCreate.mock.calls[0]![1] as TransactionDraft).financeCost).toBeUndefined();
+    });
+
+    it('al editar, conserva los intereses anotados', async () => {
+      render(<TransactionForm existing={loanPayment} onDone={vi.fn()} />);
+      expect(costInput()).toHaveValue('230.000');
+      fireEvent.change(screen.getByPlaceholderText('Nota (opcional)'), {
+        target: { value: 'extracto dic' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+      await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+      expect(editedDraft()).toMatchObject({ amount: 1_400_000, financeCost: 230_000 });
+    });
+
+    it('al editar, corregirlos guarda el valor nuevo; borrarlos los quita', async () => {
+      const first = render(<TransactionForm existing={loanPayment} onDone={vi.fn()} />);
+      fireEvent.change(costInput(), { target: { value: '215000' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+      await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+      expect(editedDraft().financeCost).toBe(215_000);
+      first.unmount();
+
+      vi.mocked(queueTransactionEdit).mockClear();
+      render(<TransactionForm existing={loanPayment} onDone={vi.fn()} />);
+      fireEvent.change(costInput(), { target: { value: '' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+      await vi.waitFor(() => expect(queueTransactionEdit).toHaveBeenCalledTimes(1));
+      expect(editedDraft().financeCost).toBeUndefined();
+    });
+
+    it('al editar, pasarlo a otro crédito empieza sin intereses; volver los recupera', () => {
+      loansFeed.items = [
+        avVillas,
+        { id: 'loan-carro', name: 'Carro', archived: false } as unknown as Loan,
+      ];
+      render(<TransactionForm existing={loanPayment} onDone={vi.fn()} />);
+      const destSelect = () => screen.getAllByRole('combobox')[1]!;
+      fireEvent.change(destSelect(), { target: { value: 'loan:loan-carro' } });
+      expect(costInput()).toHaveValue('');
+      fireEvent.change(destSelect(), { target: { value: 'loan:loan-av' } });
+      expect(costInput()).toHaveValue('230.000');
     });
   });
 

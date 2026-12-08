@@ -113,6 +113,45 @@ describe('Obligaciones fijas: transiciones de estado', () => {
       expect(txn.categoryId).toBeNull();
       expect(txn.destination).toEqual(cardRef('card-1'));
     });
+
+    // Etapa 2, PR 9 (D1): la cuota de un crédito lleva sus intereses y seguro.
+    it('la cuota de un crédito lleva los intereses y el seguro', () => {
+      const fixed = makeFixed({ payKind: 'debt_payment', debtTargetId: 'loan-1' });
+      const txn = buildTransactionFromFixed(fixed, {
+        amount: 1_400_000,
+        date: STUB_TS,
+        paymentMethod: accountRef('acc-1'),
+        debtTarget: loanRef('loan-1'),
+        financeCost: 230_000,
+      });
+      expect(txn).toMatchObject({ amount: 1_400_000, financeCost: 230_000 });
+    });
+
+    it('sin intereses, o si la deuda es una tarjeta o el fijo es un gasto, no lleva el campo', () => {
+      const base = { amount: 350_000, date: STUB_TS, paymentMethod: accountRef('acc-1') };
+      const loanFixed = makeFixed({ payKind: 'debt_payment', debtTargetId: 'loan-1' });
+      expect(
+        buildTransactionFromFixed(loanFixed, {
+          ...base,
+          debtTarget: loanRef('loan-1'),
+          financeCost: 0,
+        }),
+      ).not.toHaveProperty('financeCost');
+      const cardFixed = makeFixed({ payKind: 'debt_payment', debtTargetId: 'card-1' });
+      expect(
+        buildTransactionFromFixed(cardFixed, {
+          ...base,
+          debtTarget: cardRef('card-1'),
+          financeCost: 50_000,
+        }),
+      ).not.toHaveProperty('financeCost');
+      expect(
+        buildTransactionFromFixed(makeFixed({ payKind: 'expense' }), {
+          ...base,
+          financeCost: 50_000,
+        }),
+      ).not.toHaveProperty('financeCost');
+    });
   });
 });
 

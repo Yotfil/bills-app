@@ -9,6 +9,7 @@
 //   - tarjeta.cachedDebt: sube al gastar con la tarjeta, baja al abonar (deuda, no saldo).
 //   - crédito.cachedBalance: el saldo que falta por pagar; baja al abonar.
 import { isForeignCardPayment } from './foreignCardLedger';
+import { loanPrincipal } from './loanCost';
 import type { TransactionDraft } from './types';
 import type { LedgerDelta } from './LedgerDelta';
 import type { BalanceSeeds } from './BalanceSeeds';
@@ -65,10 +66,12 @@ export function transactionDelta(txn: TransactionDraft): LedgerDelta {
       // deuda EN DIVISA de una tarjeta (D3) no mueve la deuda COP (`cachedDebt`): baja el pool en
       // divisa (vía foreignCardDelta), igual que un gasto en divisa lo sube. La cuenta sí baja por
       // `amount`: son los pesos que salieron.
+      // Un abono a un CRÉDITO (D1) baja el crédito solo por el capital: los intereses y el seguro de
+      // la cuota (`financeCost`) salen de la cuenta pero no amortizan. Sin costo, todo es capital.
       if (source?.kind === 'account') add(delta.accounts, source.id, -amount);
       if (destination?.kind === 'card' && !isForeignCardPayment(txn))
         add(delta.cards, destination.id, -amount);
-      else if (destination?.kind === 'loan') add(delta.loans, destination.id, -amount);
+      else if (destination?.kind === 'loan') add(delta.loans, destination.id, -loanPrincipal(txn));
       break;
 
     case 'adjustment': {

@@ -2,6 +2,7 @@
 // inválida NO se debe poder guardar. `validateTransaction` devuelve la lista de errores
 // (vacía = válida); `assertValidTransaction` lanza si hay alguno.
 import { isCardRefund } from './cardRefund';
+import { isLoanPayment } from './loanCost';
 import type { TransactionDraft } from './types';
 
 export type ValidationError =
@@ -32,7 +33,10 @@ export type ValidationError =
   | 'destination_amount_must_be_positive'
   | 'destination_foreign_amount_must_be_positive'
   | 'destination_foreign_requires_currency'
-  | 'foreign_debt_payment_requires_card';
+  | 'foreign_debt_payment_requires_card'
+  | 'finance_cost_must_be_non_negative_integer'
+  | 'finance_cost_exceeds_amount'
+  | 'finance_cost_only_on_loan_payment';
 
 /** El monto se guarda como entero de pesos, SIEMPRE positivo (CLAUDE.md §3, §11). */
 function isPositiveIntegerAmount(amount: number): boolean {
@@ -205,7 +209,34 @@ export function validateTransaction(txn: TransactionDraft): ValidationError[] {
     }
   }
 
+  // Intereses y seguro dentro de un abono a CRÉDITO (Etapa 2, PR 9, D1): entero de pesos, ≥ 0 y sin
+  // pasar del abono (si es todo el abono, el capital es 0; nunca negativo). Solo en abonos a crédito:
+  // una tarjeta no tiene cuota que partir. Un 0 o null no estorba en ningún tipo (es "sin costo").
+  const financeCost = txn.financeCost ?? null;
+  if (financeCost !== null) {
+    const amountError = financeCostAmountError(financeCost, txn.amount);
+    if (amountError) errors.push(amountError);
+    if (financeCost !== 0 && !isLoanPayment(txn)) {
+      errors.push('finance_cost_only_on_loan_payment');
+    }
+  }
+
   return errors;
+}
+
+/**
+ * Regla del MONTO de los intereses y el seguro de un abono a crédito (D1): entero de pesos ≥ 0 y sin
+ * pasar del abono. La usa `validateTransaction` y la pantalla que aún no arma el movimiento (pagar un
+ * fijo), para que las dos digan lo mismo. null = válido.
+ */
+export function financeCostAmountError(
+  financeCost: number,
+  amount: number,
+): 'finance_cost_must_be_non_negative_integer' | 'finance_cost_exceeds_amount' | null {
+  if (!(Number.isInteger(financeCost) && financeCost >= 0)) {
+    return 'finance_cost_must_be_non_negative_integer';
+  }
+  return financeCost > amount ? 'finance_cost_exceeds_amount' : null;
 }
 
 /**
@@ -231,6 +262,12 @@ export function validationErrorMessage(error: ValidationError): string {
     return 'El monto de destino solo aplica a transferencias.';
   if (error === 'foreign_debt_payment_requires_card')
     return 'Solo las tarjetas tienen deuda en otra moneda: a un crédito se abona en pesos.';
+  if (error === 'finance_cost_must_be_non_negative_integer')
+    return 'Los intereses y el seguro deben ser un monto en pesos de 0 o más.';
+  if (error === 'finance_cost_exceeds_amount')
+    return 'Los intereses y el seguro no pueden superar el abono.';
+  if (error === 'finance_cost_only_on_loan_payment')
+    return 'Los intereses y el seguro solo se separan en un abono a un crédito.';
   if (error === 'budget_boosts_forbidden_on_card_refund')
     return 'Una devolución a la tarjeta no sube presupuestos.';
   if (error.includes('source')) return 'Elige el medio de pago.';

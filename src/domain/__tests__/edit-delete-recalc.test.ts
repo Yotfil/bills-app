@@ -29,6 +29,35 @@ describe('Editar una transacción', () => {
   });
 });
 
+describe('Editar o eliminar un abono a crédito con intereses y seguro (D1)', () => {
+  const payment = makeTxn({
+    type: 'debt_payment',
+    amount: 1_400_000,
+    source: accountRef('acc-1'),
+    destination: loanRef('loan-1'),
+    categoryId: null,
+    financeCost: 230_000,
+  });
+
+  it('eliminarlo devuelve la cuota a la cuenta y el capital al crédito', () => {
+    const delta = revertTransaction(payment);
+    expect(delta.accounts['acc-1']).toBe(1_400_000);
+    expect(delta.loans['loan-1']).toBe(1_170_000);
+  });
+
+  it('cambiar solo los intereses mueve el crédito por la diferencia, no la cuenta', () => {
+    const delta = editTransactionDelta(payment, { ...payment, financeCost: 200_000 });
+    expect(delta.accounts['acc-1'] ?? 0).toBe(0);
+    // Antes bajaba 1.170.000; ahora 1.200.000 → 30.000 más.
+    expect(delta.loans['loan-1']).toBe(-30_000);
+  });
+
+  it('quitarle los intereses (null) lo vuelve todo capital', () => {
+    const delta = editTransactionDelta(payment, { ...payment, financeCost: null });
+    expect(delta.loans['loan-1']).toBe(-230_000);
+  });
+});
+
 describe('Eliminar una transacción', () => {
   it('revierte por completo su efecto', () => {
     const txn = makeTxn({ type: 'expense', amount: 50_000, source: accountRef('acc-1') });

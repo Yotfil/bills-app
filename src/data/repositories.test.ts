@@ -95,4 +95,17 @@ describe('buildLoanCreateInput', () => {
     expect(input.annualRate).toBeNull();
     expect(input.archived).toBe(false);
   });
+
+  it('guarda el seguro mensual (D1); sin él, queda en 0', () => {
+    const base = {
+      name: 'AV Villas',
+      originalAmount: 30_000_000,
+      currentBalance: 20_000_000,
+      monthlyPayment: 1_400_000,
+    };
+    expect(buildLoanCreateInput({ ...base, monthlyInsurance: 30_000 }).monthlyInsurance).toBe(
+      30_000,
+    );
+    expect(buildLoanCreateInput(base).monthlyInsurance).toBe(0);
+  });
 });

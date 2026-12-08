@@ -99,10 +99,12 @@ describe('LoansScreen — cuota ligada', () => {
       fireEvent.click(button);
     });
     expect(data.payLinkedCuota).toHaveBeenCalledTimes(1);
+    // Con el crédito: la cuota se paga con sus intereses y seguro (Etapa 2, PR 9, D1).
     expect(data.payLinkedCuota).toHaveBeenCalledWith(
       'u1',
       { kind: 'loan', id: 'loan-carro' },
       MONTH,
+      loan,
     );
   });
 

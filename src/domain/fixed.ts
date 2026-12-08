@@ -117,6 +117,10 @@ export function buildTransactionFromFixed(
   };
 
   if (fixed.payKind === 'debt_payment') {
+    // La cuota de un CRÉDITO lleva sus intereses y seguro (D1): el crédito baja solo el capital. Sin
+    // ellos (o si la deuda es una tarjeta) el campo no va y todo el abono es capital.
+    const financeCost =
+      options.debtTarget?.kind === 'loan' && options.financeCost ? options.financeCost : null;
     return {
       ...base,
       type: 'debt_payment',
@@ -124,6 +128,7 @@ export function buildTransactionFromFixed(
       source: options.paymentMethod,
       destination: options.debtTarget ?? null,
       adjustmentDirection: null,
+      ...(financeCost ? { financeCost } : {}),
     };
   }
 

@@ -11,6 +11,9 @@ export interface Loan extends BaseDoc, Archivable {
   cachedBalance: number; // saldo actual (caché derivada de los abonos)
   monthlyPayment: number; // cuota mensual
   annualRate: number | null; // tasa opcional; sin ella, la fecha estimada es aproximada
+  // Seguro que el banco cobra dentro de cada cuota (COP por mes). Con los intereses, es la parte de la
+  // cuota que NO baja el saldo (D1, Etapa 2, PR 9; ver domain/loanCost). Ausente o 0 = sin seguro.
+  monthlyInsurance?: number;
   startDate: Timestamp | null;
   // RECÁLCULO TOTAL (§9.3): cachedBalance = seedBalance + Σ(deltas de movimientos). `seedBalance`
   // es el saldo al momento de sembrar el crédito (puede venir ya parcialmente pagado), distinto
