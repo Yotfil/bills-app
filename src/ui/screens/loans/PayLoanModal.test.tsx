@@ -118,6 +118,23 @@ describe('PayLoanModal', () => {
       expect(data.createTransaction.mock.calls[0]![1]).toMatchObject({ financeCost: 215_000 });
     });
 
+    it('el prellenado sigue al monto: si el abono baja, los intereses no pasan de él', () => {
+      renderWithRate();
+      const amountInput = screen.getByDisplayValue('1.400.000');
+      fireEvent.change(amountInput, { target: { value: '100000' } });
+      expect(costInput()).toHaveValue('100.000'); // tope: el abono
+      fireEvent.change(amountInput, { target: { value: '2000000' } });
+      expect(costInput()).toHaveValue('230.000'); // vuelve al cálculo completo
+    });
+
+    it('después de tocar los intereses, cambiar el monto ya no los pisa', () => {
+      renderWithRate();
+      const amountInput = screen.getByDisplayValue('1.400.000');
+      fireEvent.change(costInput(), { target: { value: '215000' } });
+      fireEvent.change(amountInput, { target: { value: '2000000' } });
+      expect(costInput()).toHaveValue('215.000');
+    });
+
     it('un crédito sin tasa ni seguro abona todo a capital, como antes', async () => {
       data.createTransaction.mockResolvedValue('txn-1');
       renderWithRate(loan);

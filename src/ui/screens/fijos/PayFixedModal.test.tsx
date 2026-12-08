@@ -76,6 +76,23 @@ describe('PayFixedModal — cuota de un crédito (D1)', () => {
     expect(onConfirm.mock.calls[0]![0]).toMatchObject({ financeCost: null });
   });
 
+  it('el prellenado sigue al monto: si el pago baja, los intereses no pasan de él', () => {
+    renderModal(cuota('loan-av'));
+    const amountInput = screen.getByDisplayValue('1.400.000');
+    fireEvent.change(amountInput, { target: { value: '100000' } });
+    expect(costInput()).toHaveValue('100.000'); // tope: el pago
+    fireEvent.change(amountInput, { target: { value: '2000000' } });
+    expect(costInput()).toHaveValue('230.000'); // vuelve al cálculo completo
+  });
+
+  it('después de tocar los intereses, cambiar el monto ya no los pisa', () => {
+    renderModal(cuota('loan-av'));
+    const amountInput = screen.getByDisplayValue('1.400.000');
+    fireEvent.change(costInput(), { target: { value: '215000' } });
+    fireEvent.change(amountInput, { target: { value: '2000000' } });
+    expect(costInput()).toHaveValue('215.000');
+  });
+
   it('no deja pagar con intereses mayores que el monto', async () => {
     const { onConfirm, submit } = renderModal(cuota('loan-av'));
     fireEvent.change(costInput(), { target: { value: '2000000' } });
