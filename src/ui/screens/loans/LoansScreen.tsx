@@ -71,7 +71,10 @@ export function LoansScreen() {
     if (!uid) return;
     const notApplicable = isCuotaNotApplicable(loan.id, monthlyFixeds);
     if (notApplicable && !confirm(NOT_APPLICABLE_CUOTA_PAY_CONFIRM)) return;
-    void cuotaAction.run(loan.id, () => payLinkedCuota(uid, { kind: 'loan', id: loan.id }, month));
+    // Con el crédito: la cuota lleva sus intereses y seguro, como en el modal (D1).
+    void cuotaAction.run(loan.id, () =>
+      payLinkedCuota(uid, { kind: 'loan', id: loan.id }, month, loan),
+    );
   }
 
   function handleUndoCuota(loan: Loan) {

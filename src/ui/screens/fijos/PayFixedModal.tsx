@@ -2,14 +2,19 @@ import { useState, type FormEvent } from 'react';
 import { Modal } from '../../components/Modal';
 import { SelectField } from '../../components/SelectField';
 import { MoneyInput } from '../../components/MoneyInput';
+import { LoanCostField } from '../../components/LoanCostField';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { formatCop } from '../../../lib/currency';
 import { refToValue, valueToRef } from '../../../lib/entityRef';
+import { suggestedFinanceCost } from '../../../domain/loanCost';
+import { validationErrorMessage } from '../../../domain/validation';
 import type { PayFixedModalProps } from './PayFixedModalProps';
 import { track } from '../../../data/usageTracker';
 
 // Confirmación de pago de un fijo (CLAUDE.md §5.3): monto prellenado pero EDITABLE (se guarda
 // el real), medio de pago cambiable. Si es abono a deuda, va a la tarjeta destino del fijo.
+// Si es la cuota de un crédito (Etapa 2, PR 9, D1), se prellenan sus intereses y seguro, editables:
+// salen de la cuenta pero no bajan el saldo del crédito.
 export function PayFixedModal({
   open,
   fixed,
@@ -75,15 +80,27 @@ function PayFixedForm({ fixed, accounts, cards, loans, onConfirm, onClose }: Pay
       : null;
   const debtTargetMissing = isDebtPayment && !debtTarget;
 
+  // Intereses y seguro de la cuota de un crédito (D1): siguen al cálculo (saldo × tasa / 12 + seguro,
+  // sin pasar del monto) hasta que el dueño los toca; desde ahí manda lo que escribió (el extracto).
+  const [typedCost, setTypedCost] = useState<string | null>(null);
+  const paymentAmount = Math.round(Number(amount) || 0);
+  const suggestedCost = targetLoan ? suggestedFinanceCost(targetLoan, paymentAmount) : 0;
+  const costText = typedCost ?? (suggestedCost > 0 ? String(suggestedCost) : '');
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const paymentMethod = valueToRef(source);
     if (!paymentMethod || debtTargetMissing) return;
     const ok = await run(async () => {
+      const financeCost = targetLoan ? Math.round(Number(costText) || 0) : 0;
+      if (financeCost > paymentAmount) {
+        throw new Error(validationErrorMessage('finance_cost_exceeds_amount'));
+      }
       await onConfirm({
-        amount: Math.round(Number(amount) || 0),
+        amount: paymentAmount,
         paymentMethod,
         debtTarget,
+        financeCost: financeCost > 0 ? financeCost : null,
       });
     });
     if (!ok) return;
@@ -120,6 +137,9 @@ function PayFixedForm({ fixed, accounts, cards, loans, onConfirm, onClose }: Pay
 
       {isDebtPayment && targetName && (
         <p className="text-xs text-slate-400">Abona a: {targetName}</p>
+      )}
+      {targetLoan && (
+        <LoanCostField value={costText} onChange={setTypedCost} amount={paymentAmount} />
       )}
       {debtTargetMissing && (
         <p className="text-sm text-red-600">

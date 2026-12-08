@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Modal } from '../../components/Modal';
 import { SelectField } from '../../components/SelectField';
 import { MoneyInput } from '../../components/MoneyInput';
+import { LoanCostField } from '../../components/LoanCostField';
 import { useSessionStore } from '../../../store/sessionStore';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { formatCop } from '../../../lib/currency';
@@ -9,11 +10,14 @@ import { refToValue, valueToRef } from '../../../lib/entityRef';
 import { nowTimestamp } from '../../../lib/date';
 import { buildManualTransactionDraft } from '../../../domain/transactionDraft';
 import { pesoAccounts } from '../../../domain/accountCurrency';
+import { suggestedFinanceCost } from '../../../domain/loanCost';
+import { validateTransaction, validationErrorMessage } from '../../../domain/validation';
 import { createTransaction } from '../../../data/transactionService';
 import type { PayLoanModalProps } from './PayLoanModalProps';
 
 // Pagar una cuota / abonar a un crédito (CLAUDE.md §5.6): es un debt_payment que baja la
-// cuenta origen y baja el saldo del crédito (no cuenta como gasto, §5.4).
+// cuenta origen y baja el saldo del crédito (no cuenta como gasto, §5.4). Los intereses y el seguro
+// de la cuota (Etapa 2, PR 9, D1) salen de la cuenta pero no bajan el saldo: el crédito baja el capital.
 export function PayLoanModal({ open, loan, accounts, onClose }: PayLoanModalProps) {
   if (!loan) return null;
   return (
@@ -35,6 +39,12 @@ function PayLoanForm({
   const uid = useSessionStore((s) => s.user?.uid);
   const [amount, setAmount] = useState(String(loan.monthlyPayment));
   const [source, setSource] = useState('');
+  // Intereses y seguro (D1): siguen al cálculo (saldo × tasa / 12 + seguro, sin pasar del abono)
+  // hasta que el dueño los toca; desde ahí manda lo que escribió (el extracto).
+  const [typedCost, setTypedCost] = useState<string | null>(null);
+  const paymentAmount = Math.round(Number(amount) || 0);
+  const suggestedCost = suggestedFinanceCost(loan, paymentAmount);
+  const costText = typedCost ?? (suggestedCost > 0 ? String(suggestedCost) : '');
   // Guarda contra el doble toque y error visible (antes un fallo se perdía en silencio).
   const { busy, error, run } = useAsyncAction();
 
@@ -52,15 +62,20 @@ function PayLoanForm({
     const sourceRef = valueToRef(source);
     if (!uid || !sourceRef) return;
     const ok = await run(async () => {
-      const draft = buildManualTransactionDraft({
+      const built = buildManualTransactionDraft({
         type: 'debt_payment',
-        amount: Math.round(Number(amount) || 0),
+        amount: paymentAmount,
         date: nowTimestamp(),
         concept: `Abono ${loan.name}`,
         categoryId: null,
         source: sourceRef,
         destination: { kind: 'loan', id: loan.id },
       });
+      const financeCost = Math.round(Number(costText) || 0);
+      const draft = financeCost > 0 ? { ...built, financeCost } : built;
+      // Mensaje claro (p.ej. intereses mayores que el abono) antes de que el servicio lo rechace.
+      const [firstError] = validateTransaction(draft);
+      if (firstError) throw new Error(validationErrorMessage(firstError));
       await createTransaction(uid, draft);
     });
     if (ok) onClose();
@@ -78,6 +93,7 @@ function PayLoanForm({
         />
         <span className="text-xs text-slate-400">Cuota: {formatCop(loan.monthlyPayment)}</span>
       </label>
+      <LoanCostField value={costText} onChange={setTypedCost} amount={paymentAmount} />
       <SelectField
         label="Abonar desde"
         value={source}

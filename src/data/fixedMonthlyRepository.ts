@@ -322,6 +322,7 @@ export async function payFixed(
     date: nowTimestamp(),
     paymentMethod: input.paymentMethod,
     debtTarget: input.debtTarget ?? null,
+    financeCost: input.financeCost ?? null, // intereses y seguro de la cuota de un crédito (D1)
   });
 
   const batch = writeBatch(fixedMonthlyCol(uid).firestore);
