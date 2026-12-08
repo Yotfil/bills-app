@@ -280,6 +280,9 @@ export async function queueTransactionEdit(
     destinationAmount: newDraft.destinationAmount ?? null,
     destinationForeignCurrency: newDraft.destinationForeignCurrency ?? null,
     destinationForeignAmount: newDraft.destinationForeignAmount ?? null,
+    // Igual con los intereses y el seguro de un abono a crédito (D1): si el nuevo draft no los lleva,
+    // se limpian; si quedaran, borrar o recalcular después usaría un capital distinto al aplicado.
+    financeCost: newDraft.financeCost ?? null,
     // El enlace al fijo lo decide este servicio, no el formulario: se conserva mientras el movimiento
     // siga pagando el fijo y se suelta (con su mes contable) cuando deja de hacerlo.
     ...(fixed && paysFixed ? { fixedMonthlyId: fixed.id } : {}),

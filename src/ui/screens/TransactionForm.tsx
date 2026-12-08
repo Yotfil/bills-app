@@ -3,6 +3,7 @@ import { SelectField } from '../components/SelectField';
 import { MoneyInput } from '../components/MoneyInput';
 import { DecimalInput } from '../components/DecimalInput';
 import { CardDebtPaymentFields } from './CardDebtPaymentFields';
+import { LoanCostField } from '../components/LoanCostField';
 import type { TransactionFormProps } from './TransactionFormProps';
 import { useUserCollection } from '../hooks/useUserCollection';
 import { useAsyncAction } from '../hooks/useAsyncAction';
@@ -176,6 +177,22 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       ? String(existing.destinationForeignAmount)
       : '',
   );
+  // Intereses y seguro de un abono a un crédito (Etapa 2, PR 9, D1): salen de la cuenta pero no bajan el
+  // saldo. Al editar se parte de lo anotado en ESE crédito: sin esto, guardar bajaría el crédito por el
+  // abono entero sin aviso. Un abono nuevo desde aquí parte sin intereses: suele ser un abono suelto a
+  // capital (la cuota se paga desde Créditos o Fijos, que sí los prellenan).
+  function recordedFinanceCost(target: EntityRef | null): string {
+    return existing?.type === 'debt_payment' &&
+      existing.destination?.kind === 'loan' &&
+      target?.kind === 'loan' &&
+      target.id === existing.destination.id &&
+      existing.financeCost
+      ? String(existing.financeCost)
+      : '';
+  }
+  const [financeCostText, setFinanceCostText] = useState(() =>
+    recordedFinanceCost(existing?.destination ?? null),
+  );
   const { busy, error, setError, run } = useAsyncAction();
   // Registro de uso: mide cuánto tarda anotar y qué campos se tocan (no guarda concepto ni monto).
   // Abierto desde "Más opciones" de Anotar (llega con lo ya escrito): se mide aparte de la línea base.
@@ -283,6 +300,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       ? (existing.destinationForeignCurrency ?? null)
       : null;
   const paymentCurrencies = cardPaymentCurrencies(paymentCard, recordedPaymentCurrency);
+  const paysLoan = type === 'debt_payment' && destination?.kind === 'loan';
   const foreignPaymentCurrency = paymentCurrencies.includes(paymentCurrency)
     ? paymentCurrency
     : null;
@@ -344,6 +362,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
     const target = valueToRef(value);
     setDestination(target);
     resetDebtCurrency(target);
+    setFinanceCostText(recordedFinanceCost(target)); // los intereses son de ESE crédito
   }
 
   // Cambiar de tipo en un movimiento NUEVO prellena lo recordado de ese tipo (p.ej. la cuenta a la
@@ -355,6 +374,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
     setType(next);
     // Al editar, el destino se conserva: la deuda vuelve a lo que el abono tenía anotado.
     resetDebtCurrency(isEdit ? destination : null);
+    setFinanceCostText(recordedFinanceCost(isEdit ? destination : null));
     if (isEdit) return;
     const remembered = refsByType[next];
     if (remembered) setSource(remembered.source);
@@ -583,6 +603,10 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
         draft.destinationForeignCurrency = foreignPaymentCurrency;
         draft.destinationForeignAmount = paid;
       }
+      // Intereses y seguro: solo en un abono a un crédito y si hay. Sin ellos el campo no va (al editar,
+      // el servicio lo limpia) y todo el abono es capital.
+      const financeCost = Math.round(Number(financeCostText) || 0);
+      if (paysLoan && financeCost > 0) draft.financeCost = financeCost;
     }
 
     // Para la métrica: ¿se guardó con la cuenta que se ofreció por defecto para este tipo? En un
@@ -961,6 +985,13 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
           foreignText={paymentForeignText}
           onForeignTextChange={setPaymentForeignText}
           pesosAmount={Math.round(Number(amount) || 0)}
+        />
+      )}
+      {paysLoan && (
+        <LoanCostField
+          value={financeCostText}
+          onChange={setFinanceCostText}
+          amount={Math.round(Number(amount) || 0)}
         />
       )}
 
