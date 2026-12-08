@@ -54,6 +54,11 @@ export interface Transaction extends BaseDoc {
   destinationAmount?: number | null; // COP que ENTRA al destino (entero, positivo)
   destinationForeignCurrency?: string | null;
   destinationForeignAmount?: number | null; // en la divisa del destino (decimales permitidos)
+  // Intereses y seguro dentro de un abono a CRÉDITO (D1, Etapa 2, PR 9): la parte de la cuota que se
+  // va en costos del banco y NO baja el saldo. La cuenta baja `amount` completo; el crédito baja solo
+  // el capital (`amount − financeCost`, domain/loanCost.loanPrincipal). Entero COP, 0 ≤ costo ≤ amount,
+  // solo en `debt_payment` a un crédito. Ausente o null = todo el abono es capital (como antes).
+  financeCost?: number | null;
 }
 
 /**
