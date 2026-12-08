@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { monthlyInsights, topCategories } from '../insights';
 import { HORMIGA_TAG } from '../types';
-import { accountRef, makeTxn } from './fixtures';
+import { accountRef, cardRef, makeTxn } from './fixtures';
 
 // CLAUDE.md §15 — Reportes/insights: tendencias mes a mes, top categorías, hormiga histórico.
 // El mes de cada movimiento llega como `monthOf`; en los tests lo guardamos en `note`.
@@ -20,6 +20,14 @@ describe('monthlyInsights (tendencia mes a mes)', () => {
         categoryId: null,
         source: null,
         destination: accountRef('acc-1'),
+      }),
+      // Una devolución a la tarjeta (D14) no es ingreso del mes.
+      inMonth('2026-06', {
+        type: 'income',
+        amount: 40_000,
+        categoryId: null,
+        source: null,
+        destination: cardRef('tc-1'),
       }),
     ];
     const result = monthlyInsights(txns, ['2026-05', '2026-06'], monthOf);

@@ -77,6 +77,26 @@ describe('TransactionRow', () => {
     expect(screen.getByText(`−${formatForeignAmount(120.5)} USD`)).toBeInTheDocument();
   });
 
+  // Etapa 2, PR 8 (D4): un ingreso que llega a una tarjeta es una devolución o un cashback.
+  it('un ingreso a una tarjeta se rotula "Devolución"', () => {
+    const txn = makeTransaction({
+      id: 't5',
+      concept: 'Cashback',
+      type: 'income',
+      categoryId: null,
+      source: null,
+      destination: { kind: 'card', id: 'tc' },
+      amount: 35_000,
+    });
+    render(
+      <ul>
+        <TransactionRow txn={txn} category={undefined} methodName="Visa" onSelect={vi.fn()} />
+      </ul>,
+    );
+    expect(screen.getByText(/Devolución · Visa/)).toBeInTheDocument();
+    expect(screen.getByText(`+${formatCop(35_000).replace(/\s/g, ' ')}`)).toBeInTheDocument();
+  });
+
   // El "−" es solo del abono: en una transferencia entre monedas los dólares del destino entran.
   it('una transferencia de pesos a dólares sigue mostrando los dólares que entran con "+"', () => {
     const txn = makeTransaction({

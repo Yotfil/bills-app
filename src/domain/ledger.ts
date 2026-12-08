@@ -45,8 +45,10 @@ export function transactionDelta(txn: TransactionDraft): LedgerDelta {
       break;
 
     case 'income':
-      // Ingreso: sube la cuenta destino.
+      // Ingreso: sube la cuenta destino. Si llega a una TARJETA es una devolución o un cashback (D4):
+      // baja su deuda en pesos (libera cupo) y no toca ninguna cuenta.
       if (destination?.kind === 'account') add(delta.accounts, destination.id, +amount);
+      else if (destination?.kind === 'card') add(delta.cards, destination.id, -amount);
       break;
 
     case 'transfer':

@@ -23,6 +23,7 @@ import {
 } from '../../domain/transactionDraft';
 import { validateTransaction, validationErrorMessage } from '../../domain/validation';
 import { cardPaymentCurrencies } from '../../domain/cardDebtPayment';
+import { CARD_REFUND_CONCEPT, isCardRefund } from '../../domain/cardRefund';
 import {
   accountCurrencyErrorMessage,
   accountSideCurrency,
@@ -182,11 +183,21 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   const metrics = useCaptureMetrics(existing ? 'edit' : 'new', { surface });
   // Error de una comprobación previa del formulario. Al registro va un código fijo, NUNCA el
   // mensaje: algunos mensajes incluyen el nombre de la cuenta.
+  // Devolución o cashback (D4 y D14): un ingreso que llega a una TARJETA baja su deuda.
+  const isRefund = isCardRefund({ type, destination });
+  // Concepto que se guarda si el dueño no escribe uno.
+  const fallbackConcept = (categoryName?: string) =>
+    isRefund ? CARD_REFUND_CONCEPT : defaultConcept(type, categoryName);
   // ¿El concepto lo escribió el dueño? Si queda vacío se guarda el nombre de la categoría (o el del
   // tipo), y al editar ese texto vuelve prellenado: no cuenta como concepto escrito.
   const isTypedConcept = (text: string) => {
     const value = text.trim();
-    if (value === '' || value === defaultConcept(type)) return false;
+    if (value === '' || value === fallbackConcept()) return false;
+    // Al editar un ingreso y cambiarle el destino (cuenta ↔ tarjeta), el texto prellenado es el
+    // concepto por defecto del OTRO caso: tampoco lo escribió el dueño.
+    if (type === 'income' && (value === defaultConcept(type) || value === CARD_REFUND_CONCEPT)) {
+      return false;
+    }
     return !spendCategories.some((category) => category.name === value);
   };
   const failCheck = (message: string) => {
@@ -239,7 +250,10 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   // El total asignado a presupuestos no puede exceder el monto del ingreso (§5.9).
   const boostsTotal = boosts.reduce((sum, r) => sum + (Math.round(Number(r.amount)) || 0), 0);
   const incomeAmount = entryCurrency ? (foreignCop ?? 0) : Math.round(Number(amount)) || 0;
-  const boostsExceedIncome = type === 'income' && boostsTotal > incomeAmount;
+  // Una devolución no es plata nueva: no ofrece subir presupuestos (y los que se hubieran agregado
+  // antes no viajan ni bloquean).
+  const offersBoosts = type === 'income' && !isRefund;
+  const boostsExceedIncome = offersBoosts && boostsTotal > incomeAmount;
 
   const accountOf = (ref: EntityRef | null): Account | null =>
     ref?.kind === 'account' ? accountById(ref.id) : null;
@@ -387,8 +401,24 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
         .filter((a) => !a.foreignCurrency)
         .map((a) => ({ value: refToValue({ kind: 'account', id: a.id }), label: a.name }));
     }
-    return accountOpts; // income/transfer salen/entran a cuentas
+    return accountOpts; // una transferencia sale de una cuenta (un ingreso no tiene origen)
   })();
+
+  // Un ingreso entra a una cuenta; a una tarjeta, solo como devolución o cashback (D4). Al editar una
+  // devolución de una tarjeta ya archivada, esa tarjeta se sigue ofreciendo: si no, el selector se
+  // vería vacío y se guardaría ahí sin que se note.
+  const incomeDestinationOptions = [
+    ...activeAccounts.map((a) => ({
+      value: refToValue({ kind: 'account', id: a.id }),
+      label: a.name,
+    })),
+    ...cards
+      .filter((c) => !c.archived || (destination?.kind === 'card' && destination.id === c.id))
+      .map((c) => ({
+        value: refToValue({ kind: 'card', id: c.id }),
+        label: `${c.name} (TC · devolución)`,
+      })),
+  ];
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -500,10 +530,11 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
         type,
         amount: entryCurrency ? (foreignCop ?? 0) : Math.round(Number(amount) || 0),
         date: fromDateInputValue(dateValue),
+        // En un ingreso, un concepto que no escribió el dueño sigue al destino: "Ingreso" si entra a
+        // una cuenta, "Devolución" si llega a una tarjeta.
         concept:
-          concept ||
-          defaultConcept(
-            type,
+          (type === 'income' && !isTypedConcept(concept) ? '' : concept) ||
+          fallbackConcept(
             categoryId ? spendCategories.find((c) => c.id === categoryId)?.name : undefined,
           ),
         categoryId: type === 'expense' ? categoryId : null,
@@ -523,15 +554,18 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
             fixedMonthlyId: existing.fixedMonthlyId ?? null,
           }
         : built;
-      // Aumentos de presupuesto: solo en ingresos (array vacío limpia al editar a 0).
+      // Aumentos de presupuesto: solo en ingresos (array vacío limpia al editar a 0). Una devolución
+      // a la tarjeta no los lleva: va vacío, y así también se revierten los de un ingreso editado.
       if (type === 'income') {
-        draft.budgetBoosts = boosts
-          .filter((r) => r.budgetId && r.month && Number(r.amount) > 0)
-          .map((r) => ({
-            budgetId: r.budgetId,
-            month: r.month,
-            amount: Math.round(Number(r.amount)),
-          }));
+        draft.budgetBoosts = offersBoosts
+          ? boosts
+              .filter((r) => r.budgetId && r.month && Number(r.amount) > 0)
+              .map((r) => ({
+                budgetId: r.budgetId,
+                month: r.month,
+                amount: Math.round(Number(r.amount)),
+              }))
+          : [];
       }
       // Movimiento en divisa: guarda el monto original; el servicio aplica el delta sobre la
       // fuente de verdad de la cuenta (Account.foreignAmount). `null` limpia el campo al editar.
@@ -603,7 +637,9 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       const touchesForeign =
         !!draft.foreignCurrency ||
         (!!draft.destinationForeignCurrency && draft.type !== 'debt_payment');
-      if (!isEdit && !touchesForeign) {
+      // Una devolución tampoco: la tarjeta no es a donde suelen llegar los ingresos, y Anotar (que
+      // solo ofrece cuentas) quedaría sin destino elegido.
+      if (!isEdit && !touchesForeign && !isRefund) {
         rememberPrefs(type, { source: draft.source, destination: draft.destination });
       }
       onDone();
@@ -748,22 +784,25 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
         />
       )}
 
-      {/* Destino: income (cuenta), transfer (cuenta), debt_payment (tarjeta). */}
+      {/* Destino: income (cuenta, o tarjeta si es una devolución), transfer (cuenta), debt_payment
+          (tarjeta o crédito). */}
       {type === 'income' && (
         <SelectField
           label="Entra a"
           value={refToValue(destination)}
           onChange={(v) => setDestination(valueToRef(v))}
-          options={activeAccounts.map((a) => ({
-            value: refToValue({ kind: 'account', id: a.id }),
-            label: a.name,
-          }))}
+          options={incomeDestinationOptions}
           placeholder="Selecciona cuenta…"
         />
       )}
+      {isRefund && (
+        <p className="-mt-2 text-xs text-slate-400">
+          Devolución o cashback: baja la deuda de la tarjeta. No cuenta en los ingresos del mes.
+        </p>
+      )}
       {/* Aumentar presupuestos con parte del ingreso (§5.9): ligado al ingreso (se revierte al
           borrarlo). Cada fila sube el tope del presupuesto en el mes elegido. */}
-      {type === 'income' && activeBudgets.length > 0 && (
+      {offersBoosts && activeBudgets.length > 0 && (
         <div className="flex flex-col gap-2 rounded-xl bg-slate-50 p-3">
           <span className="text-xs font-medium text-slate-600">Aumentar presupuestos (opcional)</span>
           {boosts.map((row, i) => (

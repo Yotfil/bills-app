@@ -3,7 +3,7 @@
 // (capa de arriba) las alimenta y dibuja. Reutilizan la regla de oro de reportes (§5.4): el
 // gasto cuenta SOLO `expense`. Para no acoplar el dominio a `Timestamp`, el mes de cada
 // movimiento llega como una función `monthOf` (la UI pasa `(t) => monthKey(t.date)`).
-import { spendByCategory, totalHormiga, totalSpend } from './reports';
+import { spendByCategory, totalHormiga, totalIncome, totalSpend } from './reports';
 import type { TransactionDraft } from './types';
 import type { MonthlyInsight } from './MonthlyInsight';
 import type { CategoryTotal } from './CategoryTotal';
@@ -29,8 +29,12 @@ export function monthlyInsights(
   }
   return months.map((month) => {
     const txns = byMonth.get(month)!;
-    const income = txns.filter((t) => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
-    return { month, income, expense: totalSpend(txns), hormiga: totalHormiga(txns) };
+    return {
+      month,
+      income: totalIncome(txns),
+      expense: totalSpend(txns),
+      hormiga: totalHormiga(txns),
+    };
   });
 }
 

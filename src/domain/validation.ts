@@ -1,6 +1,7 @@
 // Validación de transacciones (CLAUDE.md §11). Reglas puras y testeables: una transacción
 // inválida NO se debe poder guardar. `validateTransaction` devuelve la lista de errores
 // (vacía = válida); `assertValidTransaction` lanza si hay alguno.
+import { isCardRefund } from './cardRefund';
 import type { TransactionDraft } from './types';
 
 export type ValidationError =
@@ -9,6 +10,8 @@ export type ValidationError =
   | 'expense_requires_category'
   | 'expense_forbids_destination'
   | 'expense_forbids_adjustment_direction'
+  // El nombre es anterior a las devoluciones (hoy también vale una tarjeta). Se conserva porque el
+  // código viaja al registro de uso y debe poder compararse con la línea base (§5.12).
   | 'income_requires_account_destination'
   | 'income_forbids_source'
   | 'transfer_requires_account_source'
@@ -19,6 +22,7 @@ export type ValidationError =
   | 'adjustment_requires_category'
   | 'adjustment_requires_direction'
   | 'budget_boosts_only_on_income'
+  | 'budget_boosts_forbidden_on_card_refund'
   | 'budget_boost_invalid'
   | 'foreign_amount_must_be_positive'
   | 'foreign_requires_currency'
@@ -60,7 +64,8 @@ export function validateTransaction(txn: TransactionDraft): ValidationError[] {
       break;
     }
     case 'income': {
-      if (txn.destination?.kind !== 'account') {
+      // Llega a una cuenta, o a una tarjeta si es una devolución o un cashback (D4): baja su deuda.
+      if (txn.destination?.kind !== 'account' && txn.destination?.kind !== 'card') {
         errors.push('income_requires_account_destination');
       }
       if (txn.source !== null) {
@@ -113,6 +118,10 @@ export function validateTransaction(txn: TransactionDraft): ValidationError[] {
   if (txn.budgetBoosts && txn.budgetBoosts.length > 0) {
     if (txn.type !== 'income') {
       errors.push('budget_boosts_only_on_income');
+    }
+    // Una devolución a la tarjeta no es plata nueva (D14): no sube presupuestos.
+    if (isCardRefund(txn)) {
+      errors.push('budget_boosts_forbidden_on_card_refund');
     }
     const allValid = txn.budgetBoosts.every(
       (b) => !!b.budgetId && !!b.month && isPositiveIntegerAmount(b.amount),
@@ -222,6 +231,8 @@ export function validationErrorMessage(error: ValidationError): string {
     return 'El monto de destino solo aplica a transferencias.';
   if (error === 'foreign_debt_payment_requires_card')
     return 'Solo las tarjetas tienen deuda en otra moneda: a un crédito se abona en pesos.';
+  if (error === 'budget_boosts_forbidden_on_card_refund')
+    return 'Una devolución a la tarjeta no sube presupuestos.';
   if (error.includes('source')) return 'Elige el medio de pago.';
   if (error.includes('destination')) return 'Elige el destino.';
   return 'Revisa los datos del movimiento.';

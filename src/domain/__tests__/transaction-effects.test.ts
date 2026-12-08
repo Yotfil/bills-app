@@ -56,6 +56,36 @@ describe('Efectos de transacciones sobre saldos', () => {
       );
       expect(delta.accounts['acc-2']).toBe(200_000);
     });
+
+    // Etapa 2, PR 8 (D4): una devolución o un cashback llega a la TARJETA: baja su deuda en pesos
+    // (libera cupo) y no toca ninguna cuenta, porque no entró plata a ninguna.
+    it('a una tarjeta (devolución o cashback) → baja cachedDebt y no toca cuentas', () => {
+      const delta = transactionDelta(
+        makeTxn({
+          type: 'income',
+          amount: 35_000,
+          source: null,
+          destination: cardRef('card-1'),
+          categoryId: null,
+        }),
+      );
+      expect(delta.cards['card-1']).toBe(-35_000);
+      expect(Object.keys(delta.accounts)).toHaveLength(0);
+      expect(Object.keys(delta.loans)).toHaveLength(0);
+    });
+
+    it('a un crédito no mueve nada (inválido; la validación lo rechaza)', () => {
+      const delta = transactionDelta(
+        makeTxn({
+          type: 'income',
+          amount: 35_000,
+          source: null,
+          destination: loanRef('loan-1'),
+          categoryId: null,
+        }),
+      );
+      expect(delta).toEqual({ accounts: {}, cards: {}, loans: {} });
+    });
   });
 
   describe('transfer (transferencia entre cuentas propias)', () => {
