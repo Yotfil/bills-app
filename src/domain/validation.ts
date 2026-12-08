@@ -214,17 +214,29 @@ export function validateTransaction(txn: TransactionDraft): ValidationError[] {
   // una tarjeta no tiene cuota que partir. Un 0 o null no estorba en ningún tipo (es "sin costo").
   const financeCost = txn.financeCost ?? null;
   if (financeCost !== null) {
-    if (!(Number.isInteger(financeCost) && financeCost >= 0)) {
-      errors.push('finance_cost_must_be_non_negative_integer');
-    } else if (financeCost > txn.amount) {
-      errors.push('finance_cost_exceeds_amount');
-    }
+    const amountError = financeCostAmountError(financeCost, txn.amount);
+    if (amountError) errors.push(amountError);
     if (financeCost !== 0 && !isLoanPayment(txn)) {
       errors.push('finance_cost_only_on_loan_payment');
     }
   }
 
   return errors;
+}
+
+/**
+ * Regla del MONTO de los intereses y el seguro de un abono a crédito (D1): entero de pesos ≥ 0 y sin
+ * pasar del abono. La usa `validateTransaction` y la pantalla que aún no arma el movimiento (pagar un
+ * fijo), para que las dos digan lo mismo. null = válido.
+ */
+export function financeCostAmountError(
+  financeCost: number,
+  amount: number,
+): 'finance_cost_must_be_non_negative_integer' | 'finance_cost_exceeds_amount' | null {
+  if (!(Number.isInteger(financeCost) && financeCost >= 0)) {
+    return 'finance_cost_must_be_non_negative_integer';
+  }
+  return financeCost > amount ? 'finance_cost_exceeds_amount' : null;
 }
 
 /**

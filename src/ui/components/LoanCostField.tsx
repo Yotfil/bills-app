@@ -1,13 +1,13 @@
 import { MoneyInput } from './MoneyInput';
 import { formatCop } from '../../lib/currency';
+import { loanPrincipal } from '../../domain/loanCost';
 import type { LoanCostFieldProps } from './LoanCostFieldProps';
 
 // Intereses y seguro de un abono a un crédito (Etapa 2, PR 9, D1): la parte de la cuota que sale de la
 // cuenta pero no baja el saldo del crédito. Quien lo muestra lo prellena (o no) y el dueño lo corrige
 // con el extracto. Debajo, cuánto baja el crédito con lo escrito (el capital, nunca negativo).
 export function LoanCostField({ value, onChange, amount }: LoanCostFieldProps) {
-  const cost = Math.round(Number(value) || 0);
-  const principal = Math.max(0, amount - cost);
+  const principal = loanPrincipal({ amount, financeCost: Math.round(Number(value) || 0) });
   return (
     <label data-field="finance_cost" className="flex flex-col gap-1">
       <span className="text-xs text-slate-400">Intereses y seguro (COP)</span>

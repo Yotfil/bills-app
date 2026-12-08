@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateTransaction, validationErrorMessage } from '../validation';
+import { financeCostAmountError, validateTransaction, validationErrorMessage } from '../validation';
 import type { TransactionDraft } from '../types';
 import { accountRef, cardRef, loanRef, makeTxn } from './fixtures';
 
@@ -611,5 +611,15 @@ describe('validationErrorMessage', () => {
     );
     expect(validationErrorMessage('finance_cost_exceeds_amount')).toMatch(/abono/i);
     expect(validationErrorMessage('finance_cost_only_on_loan_payment')).toMatch(/crédito/i);
+  });
+});
+
+describe('financeCostAmountError (la misma regla para el formulario y la validación, D1)', () => {
+  it('acepta de 0 al abono y rechaza lo demás', () => {
+    expect(financeCostAmountError(0, 1_000)).toBeNull();
+    expect(financeCostAmountError(1_000, 1_000)).toBeNull();
+    expect(financeCostAmountError(1_001, 1_000)).toBe('finance_cost_exceeds_amount');
+    expect(financeCostAmountError(-1, 1_000)).toBe('finance_cost_must_be_non_negative_integer');
+    expect(financeCostAmountError(10.5, 1_000)).toBe('finance_cost_must_be_non_negative_integer');
   });
 });

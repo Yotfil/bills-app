@@ -4,10 +4,10 @@ import { SelectField } from '../../components/SelectField';
 import { MoneyInput } from '../../components/MoneyInput';
 import { LoanCostField } from '../../components/LoanCostField';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
+import { useLoanCostPrefill } from '../../hooks/useLoanCostPrefill';
 import { formatCop } from '../../../lib/currency';
 import { refToValue, valueToRef } from '../../../lib/entityRef';
-import { suggestedFinanceCost } from '../../../domain/loanCost';
-import { validationErrorMessage } from '../../../domain/validation';
+import { financeCostAmountError, validationErrorMessage } from '../../../domain/validation';
 import type { PayFixedModalProps } from './PayFixedModalProps';
 import { track } from '../../../data/usageTracker';
 
@@ -80,22 +80,17 @@ function PayFixedForm({ fixed, accounts, cards, loans, onConfirm, onClose }: Pay
       : null;
   const debtTargetMissing = isDebtPayment && !debtTarget;
 
-  // Intereses y seguro de la cuota de un crédito (D1): siguen al cálculo (saldo × tasa / 12 + seguro,
-  // sin pasar del monto) hasta que el dueño los toca; desde ahí manda lo que escribió (el extracto).
-  const [typedCost, setTypedCost] = useState<string | null>(null);
   const paymentAmount = Math.round(Number(amount) || 0);
-  const suggestedCost = targetLoan ? suggestedFinanceCost(targetLoan, paymentAmount) : 0;
-  const costText = typedCost ?? (suggestedCost > 0 ? String(suggestedCost) : '');
+  const cost = useLoanCostPrefill(targetLoan, paymentAmount); // intereses y seguro de un crédito (D1)
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const paymentMethod = valueToRef(source);
     if (!paymentMethod || debtTargetMissing) return;
     const ok = await run(async () => {
-      const financeCost = targetLoan ? Math.round(Number(costText) || 0) : 0;
-      if (financeCost > paymentAmount) {
-        throw new Error(validationErrorMessage('finance_cost_exceeds_amount'));
-      }
+      const { financeCost } = cost;
+      const costError = financeCostAmountError(financeCost, paymentAmount);
+      if (costError) throw new Error(validationErrorMessage(costError));
       await onConfirm({
         amount: paymentAmount,
         paymentMethod,
@@ -139,7 +134,7 @@ function PayFixedForm({ fixed, accounts, cards, loans, onConfirm, onClose }: Pay
         <p className="text-xs text-slate-400">Abona a: {targetName}</p>
       )}
       {targetLoan && (
-        <LoanCostField value={costText} onChange={setTypedCost} amount={paymentAmount} />
+        <LoanCostField value={cost.text} onChange={cost.setText} amount={paymentAmount} />
       )}
       {debtTargetMissing && (
         <p className="text-sm text-red-600">

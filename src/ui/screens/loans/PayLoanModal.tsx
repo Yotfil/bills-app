@@ -5,12 +5,12 @@ import { MoneyInput } from '../../components/MoneyInput';
 import { LoanCostField } from '../../components/LoanCostField';
 import { useSessionStore } from '../../../store/sessionStore';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
+import { useLoanCostPrefill } from '../../hooks/useLoanCostPrefill';
 import { formatCop } from '../../../lib/currency';
 import { refToValue, valueToRef } from '../../../lib/entityRef';
 import { nowTimestamp } from '../../../lib/date';
 import { buildManualTransactionDraft } from '../../../domain/transactionDraft';
 import { pesoAccounts } from '../../../domain/accountCurrency';
-import { suggestedFinanceCost } from '../../../domain/loanCost';
 import { validateTransaction, validationErrorMessage } from '../../../domain/validation';
 import { createTransaction } from '../../../data/transactionService';
 import type { PayLoanModalProps } from './PayLoanModalProps';
@@ -39,12 +39,8 @@ function PayLoanForm({
   const uid = useSessionStore((s) => s.user?.uid);
   const [amount, setAmount] = useState(String(loan.monthlyPayment));
   const [source, setSource] = useState('');
-  // Intereses y seguro (D1): siguen al cálculo (saldo × tasa / 12 + seguro, sin pasar del abono)
-  // hasta que el dueño los toca; desde ahí manda lo que escribió (el extracto).
-  const [typedCost, setTypedCost] = useState<string | null>(null);
   const paymentAmount = Math.round(Number(amount) || 0);
-  const suggestedCost = suggestedFinanceCost(loan, paymentAmount);
-  const costText = typedCost ?? (suggestedCost > 0 ? String(suggestedCost) : '');
+  const cost = useLoanCostPrefill(loan, paymentAmount); // intereses y seguro (D1)
   // Guarda contra el doble toque y error visible (antes un fallo se perdía en silencio).
   const { busy, error, run } = useAsyncAction();
 
@@ -71,8 +67,7 @@ function PayLoanForm({
         source: sourceRef,
         destination: { kind: 'loan', id: loan.id },
       });
-      const financeCost = Math.round(Number(costText) || 0);
-      const draft = financeCost > 0 ? { ...built, financeCost } : built;
+      const draft = cost.financeCost > 0 ? { ...built, financeCost: cost.financeCost } : built;
       // Mensaje claro (p.ej. intereses mayores que el abono) antes de que el servicio lo rechace.
       const [firstError] = validateTransaction(draft);
       if (firstError) throw new Error(validationErrorMessage(firstError));
@@ -93,7 +88,7 @@ function PayLoanForm({
         />
         <span className="text-xs text-slate-400">Cuota: {formatCop(loan.monthlyPayment)}</span>
       </label>
-      <LoanCostField value={costText} onChange={setTypedCost} amount={paymentAmount} />
+      <LoanCostField value={cost.text} onChange={cost.setText} amount={paymentAmount} />
       <SelectField
         label="Abonar desde"
         value={source}
