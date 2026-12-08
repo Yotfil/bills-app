@@ -5,4 +5,5 @@ export interface NewLoan {
   currentBalance: number; // saldo actual (semilla del onboarding)
   monthlyPayment: number; // cuota mensual
   annualRate?: number | null; // tasa anual opcional (ej. 0.24 = 24%)
+  monthlyInsurance?: number; // seguro mensual dentro de la cuota (D1); ausente = 0
 }

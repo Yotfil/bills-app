@@ -25,6 +25,7 @@ export function buildLoanCreateInput(input: NewLoan): CreateInput<Loan> {
     cachedBalance: input.currentBalance, // el saldo arranca igual a la semilla
     monthlyPayment: input.monthlyPayment,
     annualRate: input.annualRate ?? null,
+    monthlyInsurance: input.monthlyInsurance ?? 0, // parte de la cuota que no baja el saldo (D1)
     startDate: null,
     archived: false,
     archivedAt: null,
@@ -40,7 +41,7 @@ export const createLoan = (uid: string, input: NewLoan) =>
 // El saldo no se edita a mano: baja con abonos. Aquí solo metadatos y parámetros del crédito.
 export type EditableLoanFields = Pick<
   UpdateInput<Loan>,
-  'name' | 'originalAmount' | 'monthlyPayment' | 'annualRate'
+  'name' | 'originalAmount' | 'monthlyPayment' | 'annualRate' | 'monthlyInsurance'
 >;
 
 export const updateLoan = (uid: string, id: string, data: EditableLoanFields) =>
