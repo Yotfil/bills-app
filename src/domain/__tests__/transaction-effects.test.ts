@@ -207,6 +207,23 @@ describe('Efectos de transacciones sobre saldos', () => {
       expect(delta.accounts['acc-1']).toBe(-200_000);
       expect(delta.loans['loan-1'] ?? 0).toBe(0);
     });
+
+    // Los intereses solo parten la cuota de un CRÉDITO. Si un abono a tarjeta trajera el campo (dato
+    // que la validación rechaza), la tarjeta baja el abono completo.
+    it('a tarjeta, el costo financiero no aplica → la deuda baja el abono completo', () => {
+      const delta = transactionDelta(
+        makeTxn({
+          type: 'debt_payment',
+          amount: 350_000,
+          source: accountRef('acc-1'),
+          destination: cardRef('card-1'),
+          categoryId: null,
+          financeCost: 50_000,
+        }),
+      );
+      expect(delta.accounts['acc-1']).toBe(-350_000);
+      expect(delta.cards['card-1']).toBe(-350_000);
+    });
   });
 
   describe('Número-héroe: Disponible real', () => {
