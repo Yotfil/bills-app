@@ -152,6 +152,28 @@ describe('planRecalculation — pesos', () => {
     ]);
     expect(plan.seedBackfills).toBe(1);
   });
+
+  it('un abono con intereses y seguro (D1) baja el crédito solo por el capital', () => {
+    const plan = planRecalculation({
+      ...empty,
+      accounts: [makeAccount({ id: 'acc-x', initialBalance: 2_000_000, cachedBalance: 600_000 })],
+      loans: [makeLoan({ id: 'loan-1', seedBalance: 10_000_000, cachedBalance: 8_600_000 })],
+      transactions: [
+        makeTxn({
+          type: 'debt_payment',
+          amount: 1_400_000,
+          categoryId: null,
+          source: accountRef('acc-x'),
+          destination: loanRef('loan-1'),
+          financeCost: 230_000,
+        }),
+      ],
+    });
+    // La cuenta ya estaba bien (bajó la cuota completa); el crédito tenía la cuota entera descontada.
+    expect(plan.patches.map((p) => [p.entity.id, p.fields])).toEqual([
+      ['loan-1', { cachedBalance: 8_830_000 }],
+    ]);
+  });
 });
 
 describe('planRecalculation — divisa', () => {

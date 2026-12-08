@@ -294,6 +294,63 @@ describe('Validación de transacciones (§11)', () => {
       });
     });
 
+    // Etapa 2, PR 9 (D1): intereses y seguro dentro de un abono a crédito.
+    describe('intereses y seguro de un crédito (financeCost, D1)', () => {
+      const loanPayment = (partial: Partial<TransactionDraft> = {}) =>
+        makeTxn({
+          type: 'debt_payment',
+          amount: 1_400_000,
+          source: accountRef('a'),
+          destination: loanRef('l'),
+          categoryId: null,
+          financeCost: 230_000,
+          ...partial,
+        });
+
+      it('acepta un costo entre 0 y el abono (incluido el abono entero: capital 0)', () => {
+        expect(validateTransaction(loanPayment())).toEqual([]);
+        expect(validateTransaction(loanPayment({ financeCost: 0 }))).toEqual([]);
+        expect(validateTransaction(loanPayment({ financeCost: 1_400_000 }))).toEqual([]);
+        expect(validateTransaction(loanPayment({ financeCost: null }))).toEqual([]);
+      });
+
+      it('rechaza un costo negativo, con decimales o no numérico', () => {
+        for (const financeCost of [-1, 100.5, Number.NaN]) {
+          expect(validateTransaction(loanPayment({ financeCost }))).toContain(
+            'finance_cost_must_be_non_negative_integer',
+          );
+        }
+      });
+
+      it('rechaza un costo mayor que el abono', () => {
+        expect(validateTransaction(loanPayment({ financeCost: 1_400_001 }))).toContain(
+          'finance_cost_exceeds_amount',
+        );
+      });
+
+      it('solo vale en abonos a un crédito (no a una tarjeta ni en otros tipos)', () => {
+        expect(validateTransaction(loanPayment({ destination: cardRef('c') }))).toContain(
+          'finance_cost_only_on_loan_payment',
+        );
+        expect(
+          validateTransaction(
+            makeTxn({ type: 'expense', source: accountRef('a'), financeCost: 10 }),
+          ),
+        ).toContain('finance_cost_only_on_loan_payment');
+      });
+
+      it('un costo en 0 o null no estorba en otros tipos', () => {
+        expect(
+          validateTransaction(makeTxn({ type: 'expense', source: accountRef('a'), financeCost: 0 })),
+        ).toEqual([]);
+        expect(
+          validateTransaction(
+            makeTxn({ type: 'expense', source: accountRef('a'), financeCost: null }),
+          ),
+        ).toEqual([]);
+      });
+    });
+
     it('rechaza un gasto con monto en divisa de destino', () => {
       expect(
         validateTransaction(
@@ -547,5 +604,12 @@ describe('validationErrorMessage', () => {
   });
   it('explica que solo las tarjetas tienen deuda en divisa (D3)', () => {
     expect(validationErrorMessage('foreign_debt_payment_requires_card')).toMatch(/tarjeta/i);
+  });
+  it('explica los errores de intereses y seguro de un crédito (D1)', () => {
+    expect(validationErrorMessage('finance_cost_must_be_non_negative_integer')).toMatch(
+      /intereses/i,
+    );
+    expect(validationErrorMessage('finance_cost_exceeds_amount')).toMatch(/abono/i);
+    expect(validationErrorMessage('finance_cost_only_on_loan_payment')).toMatch(/crédito/i);
   });
 });
