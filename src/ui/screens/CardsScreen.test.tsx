@@ -104,6 +104,21 @@ describe('CardsScreen — cuota ligada', () => {
     );
   });
 
+  // D12: una cuota marcada "Este mes no aplica" no se muestra pendiente, y pagarla pide confirmación.
+  it('una cuota que no aplica este mes lo dice y pide confirmación antes de pagarla', () => {
+    monthly = [{ ...cuota('pending'), notApplicable: true }];
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderScreen();
+    expect(screen.getByText('No aplica')).toBeInTheDocument();
+    expect(screen.queryByText('Pendiente')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pagar cuota' }));
+
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/no aplica/));
+    expect(data.payLinkedCuota).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
   it('dos toques en "Deshacer" deshacen una sola vez', () => {
     monthly = [cuota('paid')];
     data.revertFixedPayment.mockReturnValue(new Promise(() => {}));
@@ -115,6 +130,20 @@ describe('CardsScreen — cuota ligada', () => {
       fireEvent.click(button);
     });
     expect(data.revertFixedPayment).toHaveBeenCalledTimes(1);
+  });
+
+  // Etapa 2, PR 5: una cuota enlazada con "Ya lo anoté" conserva el abono del dueño al deshacer (la
+  // deuda no vuelve a subir). Se confirma, para no volver a pagarla creyendo que la plata volvió.
+  it('deshacer una cuota enlazada pide confirmación y, si se cancela, no hace nada', () => {
+    monthly = [{ ...cuota('paid'), paidByLink: true }];
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderScreen();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Deshacer pago de la cuota' }));
+
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/se conserva/));
+    expect(data.revertFixedPayment).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
   });
 
   it('si deshacer falla, el error se muestra en esa tarjeta', async () => {

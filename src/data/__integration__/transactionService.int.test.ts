@@ -12,15 +12,31 @@
 import 'fake-indexeddb/auto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { disableNetwork, doc, enableNetwork, getDoc } from 'firebase/firestore';
+import {
+  collection,
+  disableNetwork,
+  doc,
+  enableNetwork,
+  getDoc,
+  getDocFromServer,
+  increment,
+  serverTimestamp,
+  writeBatch,
+} from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { accountsCol } from '../collections';
+import { FIRESTORE_EMULATOR_HOST } from '../emulatorPorts';
+import { accountsCol, transactionsCol } from '../collections';
 import { createAccount } from '../accountRepository';
-import { createTransaction, deleteTransaction, editTransaction } from '../transactionService';
+import {
+  createTransaction,
+  deleteTransaction,
+  editTransaction,
+  queueTransactionDelete,
+} from '../transactionService';
 import { nowTimestamp } from '../../lib/date';
 import type { TransactionDraft } from '../../domain/types';
 
-const FIRESTORE_HOST = '127.0.0.1:8080';
+const FIRESTORE_HOST = FIRESTORE_EMULATOR_HOST;
 const PROJECT = 'demo-bills';
 
 async function emulatorReachable(): Promise<boolean> {
@@ -111,6 +127,66 @@ describe.skipIf(!ENABLED)('transactionService (integración con emulador)', () =
     const txnId = await createTransaction(uid, expense(accId, 30_000)); // 470.000
     await deleteTransaction(uid, txnId);
     expect(await balanceOf(accId)).toBe(500_000);
+  });
+
+  // Etapa 2, PR 4 (causa 8): borrar es leer y luego escribir. Dos borrados del mismo movimiento a la vez
+  // (Deshacer + Registro, o doble toque) leen los dos el movimiento y revertían su efecto DOS veces.
+  const serverBalanceOf = async (accId: string): Promise<number> =>
+    (await getDocFromServer(doc(accountsCol(uid), accId))).data()?.cachedBalance ?? NaN;
+
+  it('dos borrados del mismo movimiento a la vez lo revierten una sola vez', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Doble borrado',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const txnId = await createTransaction(uid, expense(accId, 100_000)); // 900.000
+
+    const results = await Promise.allSettled([
+      deleteTransaction(uid, txnId),
+      deleteTransaction(uid, txnId),
+    ]);
+
+    // El segundo no es un error para el dueño: el movimiento ya estaba borrado.
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+    expect(await serverBalanceOf(accId)).toBe(1_000_000);
+    expect((await getDocFromServer(doc(transactionsCol(uid), txnId))).exists()).toBe(false);
+  });
+
+  // "Deshacer" antes de que el servidor rechace el alta: el movimiento existe en la caché local (alta
+  // pendiente) pero el servidor nunca lo aplicó. Revertirlo devolvía plata que nunca había salido.
+  it('Deshacer un alta que el servidor rechaza no devuelve plata que nunca salió', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Alta rechazada',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    // Alta que las reglas rechazan (concepto que no es texto), escrita como la escribe el servicio:
+    // el movimiento y su efecto en el saldo en un mismo lote. La validación del cliente no la deja
+    // pasar, así que se arma a mano para simular un rechazo del servidor.
+    const db0 = accountsCol(uid).firestore;
+    const txnRef = doc(collection(db0, transactionsCol(uid).path));
+    const createBatch = writeBatch(db0);
+    createBatch.set(txnRef, {
+      ...expense(accId, 100_000),
+      concept: 123,
+      schemaVersion: 1,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    createBatch.update(doc(db0, accountsCol(uid).path, accId), {
+      cachedBalance: increment(-100_000),
+      updatedAt: serverTimestamp(),
+    });
+    const created = createBatch.commit();
+
+    const { synced } = await queueTransactionDelete(uid, txnRef.id); // "Deshacer" enseguida
+    const [createResult, undoResult] = await Promise.allSettled([created, synced]);
+
+    expect(createResult.status).toBe('rejected'); // el alta sí avisa su error
+    expect(undoResult.status).toBe('fulfilled'); // el Deshacer no: no había nada que deshacer
+
+    expect(await serverBalanceOf(accId)).toBe(1_000_000);
   });
 
   // Caso OFFLINE (valida el write path sin runTransaction): offline, registrar un gasto NO debe ERRAR

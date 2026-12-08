@@ -34,3 +34,15 @@ export function cuotaMonthlyFor(
 export function isCuotaPaid(targetId: string, monthlies: FixedObligationMonthly[]): boolean {
   return cuotaMonthlyFor(targetId, monthlies)?.status === 'paid';
 }
+
+/**
+ * `true` si la cuota del mes está marcada "Este mes no aplica" (D12) y sigue sin pagar. La deuda la
+ * muestra así en vez de "Pendiente", y pagarla pide confirmación.
+ */
+export function isCuotaNotApplicable(
+  targetId: string,
+  monthlies: FixedObligationMonthly[],
+): boolean {
+  const cuota = cuotaMonthlyFor(targetId, monthlies);
+  return !!cuota?.notApplicable && cuota.status !== 'paid';
+}

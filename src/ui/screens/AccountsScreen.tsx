@@ -79,8 +79,9 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
     setDeleting(null);
   }
 
-  // Si la cuenta vive en otra moneda y hay tasa del día, se reconcilia EN LA DIVISA (el COP
-  // es el reflejo de la conversión). Sin tasa (offline sin caché), degrada al modo COP.
+  // Una cuenta en otra moneda se reconcilia SIEMPRE EN LA DIVISA (el COP es el reflejo de la
+  // conversión). Sin la tasa del día (cargando o sin conexión) el modal avisa y no deja reconciliar:
+  // antes caía a pesos y el ajuste quedaba en pesos sobre la cuenta en dólares.
   const { table } = useUsdRateTable();
   const foreignRate =
     reconciling?.foreignCurrency && table ? copPerUnit(table, reconciling.foreignCurrency) : null;
@@ -93,19 +94,19 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
           // El registrado debe coincidir con el saldo que la pantalla muestra (COP en vivo).
           registeredValue: accountBalanceCop(reconciling, table),
           registeredLabel: 'Saldo registrado',
-          inputLabel:
-            foreignRate !== null
-              ? `Saldo real de la cuenta (${reconciling.foreignCurrency})`
-              : 'Saldo real de la cuenta (COP)',
+          inputLabel: `Saldo real de la cuenta (${reconciling.foreignCurrency || 'COP'})`,
           goodDirection: 'increase', // más saldo = verde
           reconcile: (real, note) => reconcileAccount(uid, reconciling, real, note),
-          ...(foreignRate !== null && table
+          ...(reconciling.foreignCurrency
             ? {
                 foreignCurrency: reconciling.foreignCurrency,
                 foreignAmount: reconciling.foreignAmount,
                 copPerUnit: foreignRate,
+                // El modal no deja confirmar sin tasa; la guarda evita escribir sin ella.
                 reconcileForeign: (realForeign: number, note: string) =>
-                  reconcileAccountForeign(uid, reconciling, realForeign, table, note),
+                  table
+                    ? reconcileAccountForeign(uid, reconciling, realForeign, table, note)
+                    : Promise.reject(new Error('Sin la tasa del día no se puede reconciliar.')),
               }
             : {}),
         }

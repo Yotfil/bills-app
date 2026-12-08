@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { Timestamp } from 'firebase/firestore';
 import { TransactionRow } from './TransactionRow';
 import { makeTransaction } from '../testing/makeTransaction';
-import { formatCop } from '../../lib/currency';
+import { formatCop, formatForeignAmount } from '../../lib/currency';
 
 // Fila de un movimiento (§8.2), compartida por el Registro, los movimientos de una cuenta y Anotar.
 function renderRow(showDay?: boolean, onSelect = vi.fn()) {
@@ -55,5 +55,66 @@ describe('TransactionRow', () => {
       </ul>,
     );
     expect(screen.getByText(/enero/i)).toBeInTheDocument();
+  });
+
+  // Etapa 2, PR 7 (D3): los dólares de un abono a la deuda en divisa salen (no entran).
+  it('un abono a la deuda en dólares muestra los dólares abonados en negativo', () => {
+    const txn = makeTransaction({
+      id: 't3',
+      concept: 'Abono TC',
+      type: 'debt_payment',
+      categoryId: null,
+      destination: { kind: 'card', id: 'tc' },
+      amount: 480_000,
+      destinationForeignCurrency: 'USD',
+      destinationForeignAmount: 120.5,
+    });
+    render(
+      <ul>
+        <TransactionRow txn={txn} category={undefined} methodName="Ahorros" onSelect={vi.fn()} />
+      </ul>,
+    );
+    expect(screen.getByText(`−${formatForeignAmount(120.5)} USD`)).toBeInTheDocument();
+  });
+
+  // Etapa 2, PR 8 (D4): un ingreso que llega a una tarjeta es una devolución o un cashback.
+  it('un ingreso a una tarjeta se rotula "Devolución"', () => {
+    const txn = makeTransaction({
+      id: 't5',
+      concept: 'Cashback',
+      type: 'income',
+      categoryId: null,
+      source: null,
+      destination: { kind: 'card', id: 'tc' },
+      amount: 35_000,
+    });
+    render(
+      <ul>
+        <TransactionRow txn={txn} category={undefined} methodName="Visa" onSelect={vi.fn()} />
+      </ul>,
+    );
+    expect(screen.getByText(/Devolución · Visa/)).toBeInTheDocument();
+    expect(screen.getByText(`+${formatCop(35_000).replace(/\s/g, ' ')}`)).toBeInTheDocument();
+  });
+
+  // El "−" es solo del abono: en una transferencia entre monedas los dólares del destino entran.
+  it('una transferencia de pesos a dólares sigue mostrando los dólares que entran con "+"', () => {
+    const txn = makeTransaction({
+      id: 't4',
+      concept: 'Compra de dólares',
+      type: 'transfer',
+      categoryId: null,
+      destination: { kind: 'account', id: 'acc-usd' },
+      amount: 480_000,
+      destinationAmount: 480_000,
+      destinationForeignCurrency: 'USD',
+      destinationForeignAmount: 120.5,
+    });
+    render(
+      <ul>
+        <TransactionRow txn={txn} category={undefined} methodName="Ahorros" onSelect={vi.fn()} />
+      </ul>,
+    );
+    expect(screen.getByText(`+${formatForeignAmount(120.5)} USD`)).toBeInTheDocument();
   });
 });

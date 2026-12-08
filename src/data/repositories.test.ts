@@ -20,6 +20,23 @@ describe('buildAccountCreateInput', () => {
     expect(input.archived).toBe(false);
     expect(input.archivedAt).toBeNull();
   });
+
+  it('una cuenta en divisa guarda su monto inicial como semilla en divisa (Recalcular, §9.3)', () => {
+    const input = buildAccountCreateInput({
+      name: 'Global66',
+      type: 'savings',
+      initialBalance: 400_000,
+      foreignCurrency: 'USD',
+      foreignAmount: 100.5,
+    });
+    expect(input.foreignAmount).toBe(100.5);
+    expect(input.initialForeignAmount).toBe(100.5);
+  });
+
+  it('una cuenta en pesos no lleva semilla en divisa', () => {
+    const input = buildAccountCreateInput({ name: 'Efectivo', type: 'cash', initialBalance: 0 });
+    expect(input.initialForeignAmount).toBeNull();
+  });
 });
 
 describe('buildCardCreateInput', () => {
@@ -32,6 +49,7 @@ describe('buildCardCreateInput', () => {
     expect(input.creditLimit).toBe(2_000_000);
     expect(input.cachedDebt).toBe(350_000);
     expect(input.initialDebt).toBe(350_000); // semilla persistida para el recálculo (§9.3)
+    expect(input.initialForeignDebts).toEqual({}); // nace sin deudas en divisa
     expect(input.archived).toBe(false);
   });
 });
@@ -76,5 +94,18 @@ describe('buildLoanCreateInput', () => {
     expect(input.originalAmount).toBe(50_000_000);
     expect(input.annualRate).toBeNull();
     expect(input.archived).toBe(false);
+  });
+
+  it('guarda el seguro mensual (D1); sin él, queda en 0', () => {
+    const base = {
+      name: 'AV Villas',
+      originalAmount: 30_000_000,
+      currentBalance: 20_000_000,
+      monthlyPayment: 1_400_000,
+    };
+    expect(buildLoanCreateInput({ ...base, monthlyInsurance: 30_000 }).monthlyInsurance).toBe(
+      30_000,
+    );
+    expect(buildLoanCreateInput(base).monthlyInsurance).toBe(0);
   });
 });

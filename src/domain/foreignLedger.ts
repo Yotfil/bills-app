@@ -10,7 +10,9 @@
 //                  Cross-moneda (destinationAmount presente): el destino usa su propia divisa
 //                  (destinationForeignAmount), independiente de la del origen.
 //   adjustment   → ±foreignAmount a la cuenta origen según adjustmentDirection (reconciliación)
-//   debt_payment → nunca (las deudas son COP; se paga solo desde cuentas COP)
+//   debt_payment → nunca: sale de una cuenta en pesos (§5.1). Un abono a la deuda en divisa de una
+//                  tarjeta (D3) lleva divisa solo en la pata de destino, que es la tarjeta
+//                  (foreignCardLedger), no una cuenta.
 import { formatCopPlain } from '../lib/currency';
 import type { TransactionDraft } from './types';
 
@@ -73,9 +75,37 @@ export function foreignDelta(txn: ForeignTxn): ForeignDeltaEntry[] {
       }
       break;
     case 'debt_payment':
-      break; // prohibido por validación (§11): las deudas son COP
+      break; // la cuenta origen es en pesos; la divisa del destino es de la tarjeta (D3)
   }
   return entries;
+}
+
+/**
+ * Redondea un monto en divisa a centavos. Las divisas admiten dos decimales y sumar flotantes deja
+ * ruido (0.1 + 0.2 = 0.30000000000000004): el recálculo compara y escribe montos ya redondeados.
+ */
+export function roundForeign(amount: number): number {
+  return Math.round(amount * 100) / 100;
+}
+
+/**
+ * Recálculo total EN DIVISA de las cuentas (CLAUDE.md §9.3, Etapa 2 PR 6): semilla + Σ de los deltas en
+ * divisa de todos los movimientos, por cuenta. Es el espejo de `recomputeBalances` (que hace lo mismo en
+ * pesos). Devuelve también las cuentas que solo aparecen en los movimientos (semilla 0): quien llama
+ * decide cuáles son de verdad cuentas en divisa.
+ */
+export function recomputeForeignAccounts(
+  seeds: Record<string, number>,
+  transactions: ForeignTxn[],
+): Record<string, number> {
+  const result: Record<string, number> = { ...seeds };
+  for (const txn of transactions) {
+    for (const delta of foreignDelta(txn)) {
+      result[delta.accountId] = (result[delta.accountId] ?? 0) + delta.amount;
+    }
+  }
+  for (const [id, amount] of Object.entries(result)) result[id] = roundForeign(amount);
+  return result;
 }
 
 /** Nota por defecto al reconciliar en divisa, p.ej. "Reconciliación en USD (tasa 3.950)". */

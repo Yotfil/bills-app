@@ -1,6 +1,6 @@
 // Una acción masiva del BulkSelectBar (un botón). Reutilizable en cualquier lista con selección.
 export interface BulkAction {
-  /** Texto del botón (ej. "Eliminar", "Marcar pagados"). */
+  /** Texto del botón (ej. "Eliminar"). */
   label: string;
   /** Qué hace al pulsarlo (normalmente abre una confirmación). */
   onClick: () => void;

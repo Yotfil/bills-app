@@ -23,13 +23,15 @@ export function fixedTotals(
   statusOf: (fixed: FixedObligationMonthly) => FixedStatus = (f) => f.status,
   amountOf: (fixed: FixedObligationMonthly) => number = (f) => f.paidAmount ?? f.budgetedAmount,
 ): FixedTotals {
+  // "Este mes no aplica" (D12): fuera de las cuentas, ni pendiente ni pagado ni en el total.
+  const applicable = monthlyFixeds.filter((f) => !f.notApplicable);
   const totals: FixedTotals = {
     pendingAmount: 0,
     allocatedAmount: 0,
     paidAmount: 0,
-    counts: { pending: 0, allocated: 0, paid: 0, total: monthlyFixeds.length },
+    counts: { pending: 0, allocated: 0, paid: 0, total: applicable.length },
   };
-  for (const fixed of monthlyFixeds) {
+  for (const fixed of applicable) {
     const status = statusOf(fixed);
     const amount = amountOf(fixed);
     if (status === 'pending') {
@@ -60,7 +62,8 @@ export function mutedPendingTotal(
   amountOf: (fixed: FixedObligationMonthly) => number = (f) => f.paidAmount ?? f.budgetedAmount,
 ): number {
   return monthlyFixeds.reduce(
-    (sum, f) => (isMuted(f.id) && statusOf(f) === 'pending' ? sum + amountOf(f) : sum),
+    (sum, f) =>
+      isMuted(f.id) && !f.notApplicable && statusOf(f) === 'pending' ? sum + amountOf(f) : sum,
     0,
   );
 }
@@ -114,6 +117,10 @@ export function buildTransactionFromFixed(
   };
 
   if (fixed.payKind === 'debt_payment') {
+    // La cuota de un CRÉDITO lleva sus intereses y seguro (D1): el crédito baja solo el capital. Sin
+    // ellos (o si la deuda es una tarjeta) el campo no va y todo el abono es capital.
+    const financeCost =
+      options.debtTarget?.kind === 'loan' && options.financeCost ? options.financeCost : null;
     return {
       ...base,
       type: 'debt_payment',
@@ -121,6 +128,7 @@ export function buildTransactionFromFixed(
       source: options.paymentMethod,
       destination: options.debtTarget ?? null,
       adjustmentDirection: null,
+      ...(financeCost ? { financeCost } : {}),
     };
   }
 
@@ -132,4 +140,19 @@ export function buildTransactionFromFixed(
     destination: null,
     adjustmentDirection: null,
   };
+}
+
+/**
+ * ¿Un movimiento editado sigue siendo el pago de este fijo? Lo es mientras conserve el tipo que el fijo
+ * genera (gasto, o abono a LA deuda del fijo). Si el dueño lo convierte en otra cosa (una transferencia,
+ * un ingreso, un abono a otra deuda), ya no lo paga: quien guarda la edición devuelve el fijo a
+ * pendiente y suelta el enlace, en vez de dejarlo "pagado" con un movimiento que ya no es su pago.
+ */
+export function stillPaysFixed(
+  fixed: Pick<FixedObligationMonthly, 'payKind' | 'debtTargetId'>,
+  txn: Pick<TransactionDraft, 'type' | 'destination'>,
+): boolean {
+  if (fixed.payKind !== 'debt_payment') return txn.type === 'expense';
+  if (txn.type !== 'debt_payment') return false;
+  return !fixed.debtTargetId || txn.destination?.id === fixed.debtTargetId;
 }

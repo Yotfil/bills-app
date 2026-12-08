@@ -18,6 +18,11 @@ export interface Account extends BaseDoc, Archivable {
   // COP interno y fallback offline. null = cuenta en COP normal.
   foreignCurrency: string | null;
   foreignAmount: number | null;
+  // Semilla EN DIVISA (Etapa 2, PR 6): el monto en divisa con que se creó la cuenta, que NO cambia
+  // después. Recalcular reconstruye `foreignAmount` = semilla + Σ movimientos en divisa, igual que
+  // `cachedBalance` desde `initialBalance`. Las cuentas creadas antes no la traen (ausente): el primer
+  // recálculo la deduce del monto actual y la guarda. null = cuenta en pesos.
+  initialForeignAmount?: number | null;
   color: string;
   icon: string;
   sortOrder: number;

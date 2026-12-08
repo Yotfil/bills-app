@@ -1,8 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { buildTransactionFromFixed, canTransition, splitForCleanup } from '../fixed';
+import {
+  buildTransactionFromFixed,
+  canTransition,
+  splitForCleanup,
+  stillPaysFixed,
+} from '../fixed';
 import { accountReserved, disponibleReal } from '../derived';
 import { transactionDelta } from '../ledger';
-import { accountRef, cardRef, makeAccount, makeFixed, STUB_TS } from './fixtures';
+import { accountRef, cardRef, loanRef, makeAccount, makeFixed, STUB_TS } from './fixtures';
 
 // CLAUDE.md §12.1 — Obligaciones fijas: los TRES estados (§5.2) y conexión fijo→registro (§5.3).
 
@@ -108,6 +113,45 @@ describe('Obligaciones fijas: transiciones de estado', () => {
       expect(txn.categoryId).toBeNull();
       expect(txn.destination).toEqual(cardRef('card-1'));
     });
+
+    // Etapa 2, PR 9 (D1): la cuota de un crédito lleva sus intereses y seguro.
+    it('la cuota de un crédito lleva los intereses y el seguro', () => {
+      const fixed = makeFixed({ payKind: 'debt_payment', debtTargetId: 'loan-1' });
+      const txn = buildTransactionFromFixed(fixed, {
+        amount: 1_400_000,
+        date: STUB_TS,
+        paymentMethod: accountRef('acc-1'),
+        debtTarget: loanRef('loan-1'),
+        financeCost: 230_000,
+      });
+      expect(txn).toMatchObject({ amount: 1_400_000, financeCost: 230_000 });
+    });
+
+    it('sin intereses, o si la deuda es una tarjeta o el fijo es un gasto, no lleva el campo', () => {
+      const base = { amount: 350_000, date: STUB_TS, paymentMethod: accountRef('acc-1') };
+      const loanFixed = makeFixed({ payKind: 'debt_payment', debtTargetId: 'loan-1' });
+      expect(
+        buildTransactionFromFixed(loanFixed, {
+          ...base,
+          debtTarget: loanRef('loan-1'),
+          financeCost: 0,
+        }),
+      ).not.toHaveProperty('financeCost');
+      const cardFixed = makeFixed({ payKind: 'debt_payment', debtTargetId: 'card-1' });
+      expect(
+        buildTransactionFromFixed(cardFixed, {
+          ...base,
+          debtTarget: cardRef('card-1'),
+          financeCost: 50_000,
+        }),
+      ).not.toHaveProperty('financeCost');
+      expect(
+        buildTransactionFromFixed(makeFixed({ payKind: 'expense' }), {
+          ...base,
+          financeCost: 50_000,
+        }),
+      ).not.toHaveProperty('financeCost');
+    });
   });
 });
 
@@ -128,5 +172,26 @@ describe('Limpiezas de fijos: los pagados se conservan', () => {
 
   it('sin fijos no hay nada que quitar ni conservar', () => {
     expect(splitForCleanup([])).toEqual({ removable: [], keptPaid: [] });
+  });
+});
+
+describe('Editar el movimiento que paga un fijo', () => {
+  const luz = makeFixed({ id: 'luz', payKind: 'expense' });
+  const cuotaCarro = makeFixed({ id: 'carro', payKind: 'debt_payment', debtTargetId: 'loan-carro' });
+
+  it('un fijo de gasto sigue pagado mientras el movimiento sea un gasto', () => {
+    expect(stillPaysFixed(luz, { type: 'expense', destination: null })).toBe(true);
+    expect(stillPaysFixed(luz, { type: 'transfer', destination: accountRef('acc-2') })).toBe(false);
+    expect(stillPaysFixed(luz, { type: 'income', destination: accountRef('acc-1') })).toBe(false);
+  });
+
+  it('una cuota sigue pagada mientras el movimiento sea un abono a SU deuda', () => {
+    const abono = (destination: ReturnType<typeof loanRef>) => ({
+      type: 'debt_payment' as const,
+      destination,
+    });
+    expect(stillPaysFixed(cuotaCarro, abono(loanRef('loan-carro')))).toBe(true);
+    expect(stillPaysFixed(cuotaCarro, abono(cardRef('tc-davivienda')))).toBe(false);
+    expect(stillPaysFixed(cuotaCarro, { type: 'expense', destination: null })).toBe(false);
   });
 });

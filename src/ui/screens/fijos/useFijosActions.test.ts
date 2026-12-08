@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+import { FirebaseError } from 'firebase/app';
 import { useFijosActions } from './useFijosActions';
-import { makeFixed } from '../../../domain/__tests__/fixtures';
+import { makeFixed, makeTemplate } from '../../../domain/__tests__/fixtures';
 import { useToastStore } from '../../../store/toastStore';
 import { useFixedSyncStore } from '../../../store/fixedSyncStore';
 import type { FixedObligationMonthly } from '../../../domain/types';
@@ -12,17 +13,19 @@ import type { FixedObligationMonthly } from '../../../domain/types';
 const repo = vi.hoisted(() => ({
   deleteFixedMonthly: vi.fn(async () => {}),
   clearFixedMonthly: vi.fn(async () => 0),
+  generateFixedMonthly: vi.fn(),
+  addFixedMonthlyFromTemplates: vi.fn(),
+  updateMonthlyFromTemplate: vi.fn(),
 }));
 vi.mock('../../../data/fixedMonthlyRepository', () => ({
-  addFixedMonthlyFromTemplates: vi.fn(),
+  addFixedMonthlyFromTemplates: repo.addFixedMonthlyFromTemplates,
   clearFixedMonthly: repo.clearFixedMonthly,
   deleteFixedMonthly: repo.deleteFixedMonthly,
-  generateFixedMonthly: vi.fn(),
+  generateFixedMonthly: repo.generateFixedMonthly,
   markFixedAllocated: vi.fn(),
-  markFixedPaidWithoutTransaction: vi.fn(),
   payFixed: vi.fn(),
   revertFixedPayment: vi.fn(),
-  updateMonthlyFromTemplate: vi.fn(),
+  updateMonthlyFromTemplate: repo.updateMonthlyFromTemplate,
 }));
 vi.mock('../../../data/budgetRepository', () => ({
   setBudgetManualPaid: vi.fn(),
@@ -38,7 +41,11 @@ const pagado2 = makeFixed({ id: 'pagado-2', status: 'paid', transactionId: null,
 function renderActions(
   fijos: FixedObligationMonthly[],
   selected: FixedObligationMonthly[],
-  state: { loading?: boolean; syncReady?: boolean } = {},
+  state: {
+    loading?: boolean;
+    syncReady?: boolean;
+    syncDiff?: Parameters<typeof useFijosActions>[0]['syncDiff'];
+  } = {},
 ) {
   const clearSelection = vi.fn();
   const { result } = renderHook(() =>
@@ -48,8 +55,7 @@ function renderActions(
       loading: state.loading ?? false,
       syncReady: state.syncReady ?? true,
       fijos,
-      unpaid: fijos.filter((f) => f.status !== 'paid'),
-      syncDiff: { toAdd: [], toUpdate: [], toRemove: [] },
+      syncDiff: state.syncDiff ?? { toAdd: [], toUpdate: [], toRemove: [] },
       hasSyncChanges: false,
       selectedFijos: selected,
       clearSelection,
@@ -141,6 +147,60 @@ describe('Vaciar mes', () => {
   });
 });
 
+// Etapa 2, PR 7: las reglas de Firestore no dejan borrar un fijo pagado. Solo pasa si OTRO dispositivo
+// lo pagó y este todavía lo ve pendiente: el servidor rechaza el borrado y la pantalla lo explica.
+describe('El servidor rechaza borrar un fijo que ya se pagó en otro dispositivo', () => {
+  const denied = () =>
+    new FirebaseError('permission-denied', 'Missing or insufficient permissions.');
+  const paidElsewhere = /Lo más probable es que ya se pagó en otro dispositivo/;
+
+  it('"Eliminar" lo avisa, quita los demás y suelta la selección', async () => {
+    const otro = makeFixed({ id: 'otro', status: 'pending', month: MONTH });
+    repo.deleteFixedMonthly.mockRejectedValueOnce(denied());
+    const { result, clearSelection } = renderActions([pendiente, otro], [pendiente, otro]);
+
+    await act(() => result.current.handleBulkDelete());
+
+    expect(repo.deleteFixedMonthly).toHaveBeenCalledTimes(2);
+    expect(useToastStore.getState().error?.text).toMatch(paidElsewhere);
+    expect(clearSelection).toHaveBeenCalled();
+  });
+
+  it('"Vaciar mes" lo avisa', async () => {
+    repo.clearFixedMonthly.mockRejectedValueOnce(denied());
+    const { result } = renderActions([pendiente], []);
+
+    await act(() => result.current.handleClearMonth());
+
+    expect(useToastStore.getState().error?.text).toMatch(paidElsewhere);
+  });
+
+  it('otro error al eliminar se avisa con su propio mensaje', async () => {
+    repo.deleteFixedMonthly.mockRejectedValueOnce(new FirebaseError('unavailable', 'x'));
+    const { result } = renderActions([pendiente], [pendiente]);
+
+    await act(() => result.current.handleBulkDelete());
+
+    expect(useToastStore.getState().error?.text).toMatch(/Sin conexión/);
+  });
+
+  it('al sincronizar, el modal recibe ese aviso y no el genérico de permisos', async () => {
+    repo.deleteFixedMonthly.mockRejectedValueOnce(denied());
+    const { result } = renderActions([pendiente], [], {
+      syncDiff: { toAdd: [], toUpdate: [], toRemove: [pendiente] },
+    });
+    const selection = {
+      add: new Set<string>(),
+      update: new Set<string>(),
+      remove: new Set(['pendiente']),
+    };
+
+    await expect(act(() => result.current.handleApplySync(selection))).rejects.toThrow(
+      paidElsewhere,
+    );
+  });
+});
+
 describe('Banner de sincronizar', () => {
   it('mientras cargan los datos no olvida que el dueño lo cerró', () => {
     useFixedSyncStore.setState({ dismissedMonths: { [MONTH]: true } });
@@ -153,5 +213,39 @@ describe('Banner de sincronizar', () => {
     useFixedSyncStore.setState({ dismissedMonths: { [MONTH]: true } });
     renderActions([pendiente], []);
     expect(useFixedSyncStore.getState().dismissedMonths[MONTH]).toBeUndefined();
+  });
+});
+
+// Etapa 2, PR 3: generar el mes y agregar plantillas necesitan conexión (leen el mes del servidor y
+// crean en una transacción). Sin señal, el dueño debe enterarse y nada debe quedar aplicado a medias.
+describe('Sin conexión', () => {
+  it('"Generar" sin señal avisa que no se pudo', async () => {
+    repo.generateFixedMonthly.mockRejectedValueOnce(new Error('Sin conexión'));
+    const { result } = renderActions([], []);
+
+    await act(() => result.current.handleGenerate());
+
+    expect(useToastStore.getState().error?.text).toMatch(/No se pudo generar el mes/);
+  });
+
+  it('al aplicar la sincronización, si agregar falla no se aplica lo demás', async () => {
+    repo.addFixedMonthlyFromTemplates.mockRejectedValueOnce(new Error('Sin conexión'));
+    const template = makeTemplate({ id: 'tpl-agua', name: 'Agua' });
+    const { result } = renderActions([pendiente], [], {
+      syncDiff: {
+        toAdd: [template],
+        toUpdate: [{ fixed: pendiente, template, changes: [] }],
+        toRemove: [],
+      } as unknown as Parameters<typeof useFijosActions>[0]['syncDiff'],
+    });
+    const selection = {
+      add: new Set(['tpl-agua']),
+      update: new Set(['pendiente']),
+      remove: new Set<string>(),
+    };
+
+    await expect(act(() => result.current.handleApplySync(selection))).rejects.toThrow();
+
+    expect(repo.updateMonthlyFromTemplate).not.toHaveBeenCalled();
   });
 });

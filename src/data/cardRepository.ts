@@ -26,6 +26,7 @@ export function buildCardCreateInput(input: NewCard): CreateInput<CreditCard> {
     // Tarjeta multimoneda (2026-07-07): las deudas en divisa NO se configuran al crear; nacen al
     // registrar un gasto en esa moneda (o al reconciliarla). La tarjeta arranca sin deudas en divisa.
     foreignDebts: {},
+    initialForeignDebts: {}, // semilla de los pools en divisa para Recalcular (§9.3)
     color: input.color ?? '#64748b',
     icon: input.icon ?? 'credit-card',
     sortOrder: input.sortOrder ?? 0,

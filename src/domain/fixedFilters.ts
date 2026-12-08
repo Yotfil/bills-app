@@ -29,6 +29,8 @@ export function isFixedFilterActive(filter: FixedFilter): boolean {
 /** `true` si el fijo pasa todas las dimensiones del filtro. */
 export function matchesFixedFilter(fixed: FixedObligationMonthly, filter: FixedFilter): boolean {
   if (filter.status !== 'all' && fixed.status !== filter.status) return false;
+  // "Este mes no aplica" (D12) guarda el estado en 'pending', pero ya no está pendiente.
+  if (filter.status === 'pending' && fixed.notApplicable) return false;
   if (filter.categoryId !== 'all' && fixed.categoryId !== filter.categoryId) return false;
   if (filter.methodKey !== 'all' && refKey(fixed.paymentMethod) !== filter.methodKey) return false;
   if (filter.autoOnly && fixed.autoPayDay == null) return false;

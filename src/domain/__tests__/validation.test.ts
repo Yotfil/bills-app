@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { validateTransaction, validationErrorMessage } from '../validation';
+import { financeCostAmountError, validateTransaction, validationErrorMessage } from '../validation';
+import type { TransactionDraft } from '../types';
 import { accountRef, cardRef, loanRef, makeTxn } from './fixtures';
 
 // CLAUDE.md §12.1 + §11 — Validación por tipo de transacción.
@@ -56,6 +57,40 @@ describe('Validación de transacciones (§11)', () => {
           makeTxn({ type: 'income', source: null, destination: accountRef('a'), categoryId: null }),
         ),
       ).toEqual([]);
+    });
+
+    // Etapa 2, PR 8 (D4): devolución o cashback que llega a una tarjeta.
+    it('acepta destination = tarjeta (devolución o cashback)', () => {
+      expect(
+        validateTransaction(
+          makeTxn({ type: 'income', source: null, destination: cardRef('tc'), categoryId: null }),
+        ),
+      ).toEqual([]);
+    });
+
+    it('rechaza income sin destino o hacia un crédito', () => {
+      for (const destination of [null, loanRef('l')]) {
+        expect(
+          validateTransaction(
+            makeTxn({ type: 'income', source: null, destination, categoryId: null }),
+          ),
+        ).toContain('income_requires_account_destination');
+      }
+    });
+
+    it('rechaza una devolución a tarjeta en divisa (por ahora solo en pesos)', () => {
+      expect(
+        validateTransaction(
+          makeTxn({
+            type: 'income',
+            source: null,
+            destination: cardRef('tc'),
+            categoryId: null,
+            foreignCurrency: 'USD',
+            foreignAmount: 10,
+          }),
+        ),
+      ).toContain('foreign_requires_account_side');
     });
 
     it('rechaza income con source', () => {
@@ -211,6 +246,123 @@ describe('Validación de transacciones (§11)', () => {
         ),
       ).toContain('debt_payment_requires_card_or_loan_destination');
     });
+
+    // Etapa 2, PR 7 (D3): abonar a la deuda en dólares de una tarjeta. Los pesos que salen van en
+    // `amount`; lo abonado en la divisa (del extracto) va en la pata de DESTINO.
+    describe('a la deuda en divisa de una tarjeta (D3)', () => {
+      const usdCardPayment = (partial: Partial<TransactionDraft> = {}) =>
+        makeTxn({
+          type: 'debt_payment',
+          amount: 480_000,
+          source: accountRef('cop'),
+          destination: cardRef('tc'),
+          categoryId: null,
+          destinationForeignCurrency: 'USD',
+          destinationForeignAmount: 120.5,
+          ...partial,
+        });
+
+      it('acepta el abono en dólares a una tarjeta', () => {
+        expect(validateTransaction(usdCardPayment())).toEqual([]);
+      });
+
+      it('rechaza el abono en dólares a un crédito (los créditos son en pesos)', () => {
+        expect(validateTransaction(usdCardPayment({ destination: loanRef('l') }))).toContain(
+          'foreign_debt_payment_requires_card',
+        );
+      });
+
+      it('rechaza el monto en divisa <= 0 y el monto sin su moneda', () => {
+        expect(validateTransaction(usdCardPayment({ destinationForeignAmount: 0 }))).toContain(
+          'destination_foreign_amount_must_be_positive',
+        );
+        expect(
+          validateTransaction(usdCardPayment({ destinationForeignCurrency: null })),
+        ).toContain('destination_foreign_requires_currency');
+      });
+
+      it('sigue prohibiendo la divisa en la pata de origen (sale de una cuenta en pesos)', () => {
+        expect(
+          validateTransaction(usdCardPayment({ foreignCurrency: 'USD', foreignAmount: 120.5 })),
+        ).toContain('foreign_forbidden_on_debt_payment');
+      });
+
+      it('rechaza el COP de destino (es solo de transferencias)', () => {
+        expect(validateTransaction(usdCardPayment({ destinationAmount: 480_000 }))).toContain(
+          'destination_amount_only_on_transfer',
+        );
+      });
+    });
+
+    // Etapa 2, PR 9 (D1): intereses y seguro dentro de un abono a crédito.
+    describe('intereses y seguro de un crédito (financeCost, D1)', () => {
+      const loanPayment = (partial: Partial<TransactionDraft> = {}) =>
+        makeTxn({
+          type: 'debt_payment',
+          amount: 1_400_000,
+          source: accountRef('a'),
+          destination: loanRef('l'),
+          categoryId: null,
+          financeCost: 230_000,
+          ...partial,
+        });
+
+      it('acepta un costo entre 0 y el abono (incluido el abono entero: capital 0)', () => {
+        expect(validateTransaction(loanPayment())).toEqual([]);
+        expect(validateTransaction(loanPayment({ financeCost: 0 }))).toEqual([]);
+        expect(validateTransaction(loanPayment({ financeCost: 1_400_000 }))).toEqual([]);
+        expect(validateTransaction(loanPayment({ financeCost: null }))).toEqual([]);
+      });
+
+      it('rechaza un costo negativo, con decimales o no numérico', () => {
+        for (const financeCost of [-1, 100.5, Number.NaN]) {
+          expect(validateTransaction(loanPayment({ financeCost }))).toContain(
+            'finance_cost_must_be_non_negative_integer',
+          );
+        }
+      });
+
+      it('rechaza un costo mayor que el abono', () => {
+        expect(validateTransaction(loanPayment({ financeCost: 1_400_001 }))).toContain(
+          'finance_cost_exceeds_amount',
+        );
+      });
+
+      it('solo vale en abonos a un crédito (no a una tarjeta ni en otros tipos)', () => {
+        expect(validateTransaction(loanPayment({ destination: cardRef('c') }))).toContain(
+          'finance_cost_only_on_loan_payment',
+        );
+        expect(
+          validateTransaction(
+            makeTxn({ type: 'expense', source: accountRef('a'), financeCost: 10 }),
+          ),
+        ).toContain('finance_cost_only_on_loan_payment');
+      });
+
+      it('un costo en 0 o null no estorba en otros tipos', () => {
+        expect(
+          validateTransaction(makeTxn({ type: 'expense', source: accountRef('a'), financeCost: 0 })),
+        ).toEqual([]);
+        expect(
+          validateTransaction(
+            makeTxn({ type: 'expense', source: accountRef('a'), financeCost: null }),
+          ),
+        ).toEqual([]);
+      });
+    });
+
+    it('rechaza un gasto con monto en divisa de destino', () => {
+      expect(
+        validateTransaction(
+          makeTxn({
+            type: 'expense',
+            source: accountRef('a'),
+            destinationForeignCurrency: 'USD',
+            destinationForeignAmount: 10,
+          }),
+        ),
+      ).toContain('foreign_requires_account_side');
+    });
   });
 
   describe('adjustment', () => {
@@ -274,6 +426,21 @@ describe('Validación de transacciones (§11)', () => {
           income({ budgetBoosts: [{ budgetId: 'b1', month: '2026-07', amount: 200_000 }] }),
         ),
       ).toEqual([]);
+    });
+
+    // D14: una devolución a la tarjeta no es plata nueva: no sube presupuestos.
+    it('rechaza boosts en un ingreso que llega a una tarjeta', () => {
+      expect(
+        validateTransaction(
+          makeTxn({
+            type: 'income',
+            source: null,
+            destination: cardRef('tc'),
+            categoryId: null,
+            budgetBoosts: [{ budgetId: 'b1', month: '2026-07', amount: 100 }],
+          }),
+        ),
+      ).toContain('budget_boosts_forbidden_on_card_refund');
     });
 
     it('rechaza boosts en un tipo que no es ingreso', () => {
@@ -434,5 +601,25 @@ describe('validationErrorMessage', () => {
     expect(validationErrorMessage('expense_requires_account_or_card_source')).toMatch(/medio de pago/i);
     expect(validationErrorMessage('transfer_requires_distinct_account_destination')).toMatch(/destino/i);
     expect(validationErrorMessage('budget_boost_invalid')).toMatch(/revisa/i);
+  });
+  it('explica que solo las tarjetas tienen deuda en divisa (D3)', () => {
+    expect(validationErrorMessage('foreign_debt_payment_requires_card')).toMatch(/tarjeta/i);
+  });
+  it('explica los errores de intereses y seguro de un crédito (D1)', () => {
+    expect(validationErrorMessage('finance_cost_must_be_non_negative_integer')).toMatch(
+      /intereses/i,
+    );
+    expect(validationErrorMessage('finance_cost_exceeds_amount')).toMatch(/abono/i);
+    expect(validationErrorMessage('finance_cost_only_on_loan_payment')).toMatch(/crédito/i);
+  });
+});
+
+describe('financeCostAmountError (la misma regla para el formulario y la validación, D1)', () => {
+  it('acepta de 0 al abono y rechaza lo demás', () => {
+    expect(financeCostAmountError(0, 1_000)).toBeNull();
+    expect(financeCostAmountError(1_000, 1_000)).toBeNull();
+    expect(financeCostAmountError(1_001, 1_000)).toBe('finance_cost_exceeds_amount');
+    expect(financeCostAmountError(-1, 1_000)).toBe('finance_cost_must_be_non_negative_integer');
+    expect(financeCostAmountError(10.5, 1_000)).toBe('finance_cost_must_be_non_negative_integer');
   });
 });

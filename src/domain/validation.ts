@@ -1,6 +1,8 @@
 // Validación de transacciones (CLAUDE.md §11). Reglas puras y testeables: una transacción
 // inválida NO se debe poder guardar. `validateTransaction` devuelve la lista de errores
 // (vacía = válida); `assertValidTransaction` lanza si hay alguno.
+import { isCardRefund } from './cardRefund';
+import { isLoanPayment } from './loanCost';
 import type { TransactionDraft } from './types';
 
 export type ValidationError =
@@ -9,6 +11,8 @@ export type ValidationError =
   | 'expense_requires_category'
   | 'expense_forbids_destination'
   | 'expense_forbids_adjustment_direction'
+  // El nombre es anterior a las devoluciones (hoy también vale una tarjeta). Se conserva porque el
+  // código viaja al registro de uso y debe poder compararse con la línea base (§5.12).
   | 'income_requires_account_destination'
   | 'income_forbids_source'
   | 'transfer_requires_account_source'
@@ -19,6 +23,7 @@ export type ValidationError =
   | 'adjustment_requires_category'
   | 'adjustment_requires_direction'
   | 'budget_boosts_only_on_income'
+  | 'budget_boosts_forbidden_on_card_refund'
   | 'budget_boost_invalid'
   | 'foreign_amount_must_be_positive'
   | 'foreign_requires_currency'
@@ -27,7 +32,11 @@ export type ValidationError =
   | 'destination_amount_only_on_transfer'
   | 'destination_amount_must_be_positive'
   | 'destination_foreign_amount_must_be_positive'
-  | 'destination_foreign_requires_currency';
+  | 'destination_foreign_requires_currency'
+  | 'foreign_debt_payment_requires_card'
+  | 'finance_cost_must_be_non_negative_integer'
+  | 'finance_cost_exceeds_amount'
+  | 'finance_cost_only_on_loan_payment';
 
 /** El monto se guarda como entero de pesos, SIEMPRE positivo (CLAUDE.md §3, §11). */
 function isPositiveIntegerAmount(amount: number): boolean {
@@ -59,7 +68,8 @@ export function validateTransaction(txn: TransactionDraft): ValidationError[] {
       break;
     }
     case 'income': {
-      if (txn.destination?.kind !== 'account') {
+      // Llega a una cuenta, o a una tarjeta si es una devolución o un cashback (D4): baja su deuda.
+      if (txn.destination?.kind !== 'account' && txn.destination?.kind !== 'card') {
         errors.push('income_requires_account_destination');
       }
       if (txn.source !== null) {
@@ -113,6 +123,10 @@ export function validateTransaction(txn: TransactionDraft): ValidationError[] {
     if (txn.type !== 'income') {
       errors.push('budget_boosts_only_on_income');
     }
+    // Una devolución a la tarjeta no es plata nueva (D14): no sube presupuestos.
+    if (isCardRefund(txn)) {
+      errors.push('budget_boosts_forbidden_on_card_refund');
+    }
     const allValid = txn.budgetBoosts.every(
       (b) => !!b.budgetId && !!b.month && isPositiveIntegerAmount(b.amount),
     );
@@ -121,8 +135,9 @@ export function validateTransaction(txn: TransactionDraft): ValidationError[] {
 
   // Movimiento EN DIVISA (decisión 2026-07-09): las cuentas en moneda extranjera son
   // monomoneda. El monto en divisa admite decimales (la regla "entero" es solo COP), va
-  // acompañado de su moneda, nunca en abonos a deuda (las deudas son COP) y su lado debe
-  // ser una CUENTA según el tipo (el signo lo deriva foreignLedger.foreignDelta).
+  // acompañado de su moneda, nunca en la pata de ORIGEN de un abono a deuda (se abona desde
+  // cuentas en pesos, §5.1; el abono en divisa a una tarjeta va en la pata de destino, más abajo)
+  // y su lado debe ser una CUENTA según el tipo (el signo lo deriva foreignLedger.foreignDelta).
   const foreignAmount = txn.foreignAmount ?? null;
   const hasForeignAmount = foreignAmount !== null;
   const hasForeignCurrency = !!txn.foreignCurrency;
@@ -160,9 +175,11 @@ export function validateTransaction(txn: TransactionDraft): ValidationError[] {
     }
   }
 
-  // Transferencia CROSS-MONEDA (montos manuales por lado): la pata de destino lleva su propio COP
-  // (`destinationAmount`) y, si la cuenta destino es en divisa, su monto en esa moneda. Solo aplica
-  // a transferencias; los montos deben ser válidos y la divisa acompañar a su monto.
+  // Pata de DESTINO con montos propios. En una transferencia CROSS-MONEDA (montos manuales por lado)
+  // lleva su propio COP (`destinationAmount`) y, si la cuenta destino es en divisa, su monto en esa
+  // moneda. En un abono a la deuda en divisa de una TARJETA (Etapa 2, PR 7, D3) lleva lo abonado en
+  // esa moneda; los pesos que salieron de la cuenta son `amount`. Los montos deben ser válidos y la
+  // divisa acompañar a su monto.
   const destinationAmount = txn.destinationAmount ?? null;
   if (destinationAmount !== null) {
     if (txn.type !== 'transfer') {
@@ -182,13 +199,44 @@ export function validateTransaction(txn: TransactionDraft): ValidationError[] {
     if (hasDestForeignAmount !== hasDestForeignCurrency) {
       errors.push('destination_foreign_requires_currency');
     }
-    // El monto en divisa del destino solo tiene sentido en una transferencia hacia una cuenta.
-    if (txn.type !== 'transfer' || txn.destination?.kind !== 'account') {
+    // El monto en divisa del destino: lo que entra a una cuenta en una transferencia, o lo que baja
+    // de la deuda en esa moneda en un abono. Solo las tarjetas tienen deuda en divisa: los créditos
+    // son en pesos.
+    if (txn.type === 'debt_payment') {
+      if (txn.destination?.kind !== 'card') errors.push('foreign_debt_payment_requires_card');
+    } else if (txn.type !== 'transfer' || txn.destination?.kind !== 'account') {
       errors.push('foreign_requires_account_side');
     }
   }
 
+  // Intereses y seguro dentro de un abono a CRÉDITO (Etapa 2, PR 9, D1): entero de pesos, ≥ 0 y sin
+  // pasar del abono (si es todo el abono, el capital es 0; nunca negativo). Solo en abonos a crédito:
+  // una tarjeta no tiene cuota que partir. Un 0 o null no estorba en ningún tipo (es "sin costo").
+  const financeCost = txn.financeCost ?? null;
+  if (financeCost !== null) {
+    const amountError = financeCostAmountError(financeCost, txn.amount);
+    if (amountError) errors.push(amountError);
+    if (financeCost !== 0 && !isLoanPayment(txn)) {
+      errors.push('finance_cost_only_on_loan_payment');
+    }
+  }
+
   return errors;
+}
+
+/**
+ * Regla del MONTO de los intereses y el seguro de un abono a crédito (D1): entero de pesos ≥ 0 y sin
+ * pasar del abono. La usa `validateTransaction` y la pantalla que aún no arma el movimiento (pagar un
+ * fijo), para que las dos digan lo mismo. null = válido.
+ */
+export function financeCostAmountError(
+  financeCost: number,
+  amount: number,
+): 'finance_cost_must_be_non_negative_integer' | 'finance_cost_exceeds_amount' | null {
+  if (!(Number.isInteger(financeCost) && financeCost >= 0)) {
+    return 'finance_cost_must_be_non_negative_integer';
+  }
+  return financeCost > amount ? 'finance_cost_exceeds_amount' : null;
 }
 
 /**
@@ -212,6 +260,16 @@ export function validationErrorMessage(error: ValidationError): string {
     return 'Falta la moneda del monto que entra al destino.';
   if (error === 'destination_amount_only_on_transfer')
     return 'El monto de destino solo aplica a transferencias.';
+  if (error === 'foreign_debt_payment_requires_card')
+    return 'Solo las tarjetas tienen deuda en otra moneda: a un crédito se abona en pesos.';
+  if (error === 'finance_cost_must_be_non_negative_integer')
+    return 'Los intereses y el seguro deben ser un monto en pesos de 0 o más.';
+  if (error === 'finance_cost_exceeds_amount')
+    return 'Los intereses y el seguro no pueden superar el abono.';
+  if (error === 'finance_cost_only_on_loan_payment')
+    return 'Los intereses y el seguro solo se separan en un abono a un crédito.';
+  if (error === 'budget_boosts_forbidden_on_card_refund')
+    return 'Una devolución a la tarjeta no sube presupuestos.';
   if (error.includes('source')) return 'Elige el medio de pago.';
   if (error.includes('destination')) return 'Elige el destino.';
   return 'Revisa los datos del movimiento.';

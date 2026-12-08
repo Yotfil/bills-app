@@ -5,7 +5,7 @@ import type { EntityRef } from './EntityRef';
 
 export type TransactionType =
   | 'expense' // gasto real (cuenta -, o sube deuda de tarjeta)
-  | 'income' // entra a una cuenta
+  | 'income' // entra a una cuenta (o a una tarjeta: devolución o cashback, baja su deuda)
   | 'transfer' // entre cuentas propias
   | 'debt_payment' // abono a tarjeta/crédito
   | 'adjustment'; // reconciliación
@@ -19,11 +19,16 @@ export interface Transaction extends BaseDoc {
   amount: number; // entero COP, SIEMPRE positivo
   categoryId: string | null; // requerido en 'expense'; sistema/null en otros
   source: EntityRef | null; // origen: expense/transfer/debt_payment/adjustment
-  destination: EntityRef | null; // destino: transfer (account) / debt_payment (card|loan)
+  // destino: income (account, o card si es devolución) / transfer (account) / debt_payment (card|loan)
+  destination: EntityRef | null;
   adjustmentDirection: AdjustmentDirection | null; // solo en 'adjustment'
   tags: string[]; // p.ej. ['hormiga']
   note: string | null;
   fixedMonthlyId: string | null; // enlace al fijo que lo generó (si aplica)
+  // El movimiento lo anotó el DUEÑO y después se enlazó a un fijo con "Ya lo anoté" (D2): no lo creó la
+  // app al pagar. Sigue contando como anotado a mano para el aviso "Ayer no anotaste nada". Ausente o
+  // false = sin enlace, o pago creado por la app.
+  fixedLinkedByOwner?: boolean;
   // Mes contable 'YYYY-MM' al que pertenece el movimiento para PRESUPUESTOS (no para la caja). Si es
   // null, se usa el mes de `date`. Lo setea el pago de un fijo con el mes del fijo: así pagar HOY un
   // fijo de otro mes (p.ej. Julio por adelantado) consume el presupuesto de Julio, aunque el
@@ -49,6 +54,11 @@ export interface Transaction extends BaseDoc {
   destinationAmount?: number | null; // COP que ENTRA al destino (entero, positivo)
   destinationForeignCurrency?: string | null;
   destinationForeignAmount?: number | null; // en la divisa del destino (decimales permitidos)
+  // Intereses y seguro dentro de un abono a CRÉDITO (D1, Etapa 2, PR 9): la parte de la cuota que se
+  // va en costos del banco y NO baja el saldo. La cuenta baja `amount` completo; el crédito baja solo
+  // el capital (`amount − financeCost`, domain/loanCost.loanPrincipal). Entero COP, 0 ≤ costo ≤ amount,
+  // solo en `debt_payment` a un crédito. Ausente o null = todo el abono es capital (como antes).
+  financeCost?: number | null;
 }
 
 /**

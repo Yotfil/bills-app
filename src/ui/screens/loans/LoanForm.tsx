@@ -11,6 +11,8 @@ import type { LoanFormProps } from './LoanFormProps';
 // baja con abonos (debt_payment). La tasa anual es opcional (mejora la fecha estimada). El
 // vínculo con la cuota es implícito (un fijo "abono a deuda" que apunte a este crédito): aquí
 // solo, si cambia la cuota, su valor se propaga a ese fijo (§5.6).
+// Tasa y seguro mensual (Etapa 2, PR 9, D1): con ellos, al pagar la cuota se prellenan los intereses
+// (saldo × tasa / 12) y el seguro, la parte de la cuota que no baja el saldo (domain/loanCost).
 export function LoanForm({ open, loan, onClose }: LoanFormProps) {
   const uid = useSessionStore((s) => s.user?.uid);
   const isEdit = !!loan;
@@ -22,6 +24,10 @@ export function LoanForm({ open, loan, onClose }: LoanFormProps) {
   const [ratePct, setRatePct] = useState(
     loan?.annualRate != null ? String(loan.annualRate * 100) : '',
   );
+  // Seguro que el banco cobra dentro de la cuota (D1). Vacío o 0 = sin seguro.
+  const [insurance, setInsurance] = useState(
+    loan?.monthlyInsurance ? String(loan.monthlyInsurance) : '',
+  );
   const [busy, setBusy] = useState(false);
   const formKey = loan?.id ?? 'new';
 
@@ -30,6 +36,7 @@ export function LoanForm({ open, loan, onClose }: LoanFormProps) {
     if (!uid || !name.trim()) return;
     const annualRate = ratePct.trim() === '' ? null : Number(ratePct) / 100;
     const payment = Math.round(Number(monthlyPayment) || 0);
+    const monthlyInsurance = Math.round(Number(insurance) || 0);
     setBusy(true);
     try {
       if (isEdit && loan) {
@@ -38,6 +45,7 @@ export function LoanForm({ open, loan, onClose }: LoanFormProps) {
           originalAmount: Math.round(Number(originalAmount) || 0),
           monthlyPayment: payment,
           annualRate,
+          monthlyInsurance,
         });
         // Sync bidireccional (§5.6): si cambió la cuota, su valor se propaga al fijo ligado.
         if (payment !== loan.monthlyPayment) {
@@ -50,6 +58,7 @@ export function LoanForm({ open, loan, onClose }: LoanFormProps) {
           currentBalance: Math.round(Number(currentBalance) || 0),
           monthlyPayment: payment,
           annualRate,
+          monthlyInsurance,
         });
       }
       onClose();
@@ -96,6 +105,16 @@ export function LoanForm({ open, loan, onClose }: LoanFormProps) {
           onChange={(e) => setRatePct(e.target.value)}
           className="rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-slate-500"
         />
+        <MoneyInput
+          placeholder="Seguro mensual (COP, opcional)"
+          value={insurance}
+          onChange={setInsurance}
+          className="rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-slate-500"
+        />
+        <p className="-mt-1 text-xs text-slate-400">
+          Con la tasa y el seguro, al pagar la cuota se separan los intereses y el seguro: salen de
+          tu cuenta pero no bajan el saldo del crédito.
+        </p>
         {isEdit && (
           <p className="text-xs text-slate-400">
             El saldo no se edita aquí: baja con cada abono a la cuota (§5.6). Para ligar la cuota a

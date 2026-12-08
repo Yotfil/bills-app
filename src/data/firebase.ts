@@ -3,6 +3,7 @@
 // Auth (Google + correo/contraseña) y Firestore con persistencia offline se conectan aquí.
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, type Auth } from 'firebase/auth';
+import { AUTH_EMULATOR_PORT, FIRESTORE_EMULATOR_PORT } from './emulatorPorts';
 import {
   connectFirestoreEmulator,
   initializeFirestore,
@@ -49,6 +50,6 @@ export const db: Firestore | null = app
 
 // En modo emulador, reapuntamos Auth y Firestore a los puertos locales del Emulator Suite.
 if (useEmulator && auth && db) {
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectAuthEmulator(auth, `http://127.0.0.1:${AUTH_EMULATOR_PORT}`, { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', FIRESTORE_EMULATOR_PORT);
 }

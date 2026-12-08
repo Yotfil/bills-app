@@ -6,6 +6,8 @@ export interface LoanCardProps {
   linked: boolean;
   /** `true` si la cuota del mes ya está pagada (derivado del fijo ligado). */
   cuotaPaid: boolean;
+  /** `true` si la cuota del mes está marcada "Este mes no aplica" (D12) y sigue sin pagar. */
+  cuotaNotApplicable?: boolean;
   /** `true` mientras se paga o se deshace la cuota: los botones se deshabilitan (doble toque). */
   cuotaBusy?: boolean;
   /** Error al pagar o deshacer la cuota de ESTE crédito, si lo hubo. */

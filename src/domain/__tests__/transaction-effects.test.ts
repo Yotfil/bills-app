@@ -56,6 +56,36 @@ describe('Efectos de transacciones sobre saldos', () => {
       );
       expect(delta.accounts['acc-2']).toBe(200_000);
     });
+
+    // Etapa 2, PR 8 (D4): una devolución o un cashback llega a la TARJETA: baja su deuda en pesos
+    // (libera cupo) y no toca ninguna cuenta, porque no entró plata a ninguna.
+    it('a una tarjeta (devolución o cashback) → baja cachedDebt y no toca cuentas', () => {
+      const delta = transactionDelta(
+        makeTxn({
+          type: 'income',
+          amount: 35_000,
+          source: null,
+          destination: cardRef('card-1'),
+          categoryId: null,
+        }),
+      );
+      expect(delta.cards['card-1']).toBe(-35_000);
+      expect(Object.keys(delta.accounts)).toHaveLength(0);
+      expect(Object.keys(delta.loans)).toHaveLength(0);
+    });
+
+    it('a un crédito no mueve nada (inválido; la validación lo rechaza)', () => {
+      const delta = transactionDelta(
+        makeTxn({
+          type: 'income',
+          amount: 35_000,
+          source: null,
+          destination: loanRef('loan-1'),
+          categoryId: null,
+        }),
+      );
+      expect(delta).toEqual({ accounts: {}, cards: {}, loans: {} });
+    });
   });
 
   describe('transfer (transferencia entre cuentas propias)', () => {
@@ -108,6 +138,24 @@ describe('Efectos de transacciones sobre saldos', () => {
       expect(delta.cards['card-1']).toBe(-300_000);
     });
 
+    // Etapa 2, PR 7 (D3): el abono a la deuda en dólares de una tarjeta baja la cuenta en pesos (los
+    // pesos que salieron) y baja el pool en dólares (foreignCardDelta), NO la deuda en pesos.
+    it('a la deuda en dólares de una tarjeta → baja la cuenta y no toca la deuda en pesos', () => {
+      const delta = transactionDelta(
+        makeTxn({
+          type: 'debt_payment',
+          amount: 480_000,
+          source: accountRef('acc-1'),
+          destination: cardRef('card-1'),
+          categoryId: null,
+          destinationForeignCurrency: 'USD',
+          destinationForeignAmount: 120.5,
+        }),
+      );
+      expect(delta.accounts['acc-1']).toBe(-480_000);
+      expect(delta.cards['card-1']).toBeUndefined();
+    });
+
     it('a crédito → baja la cuenta origen y baja el cachedBalance del crédito; recalcula progreso', () => {
       const loan = makeLoan({ originalAmount: 10_000_000, cachedBalance: 10_000_000 });
       const delta = transactionDelta(
@@ -126,6 +174,55 @@ describe('Efectos de transacciones sobre saldos', () => {
         cachedBalance: loan.cachedBalance + delta.loans['loan-1']!,
       });
       expect(loanProgress(after)).toBeCloseTo(0.1, 5);
+    });
+
+    // Etapa 2, PR 9 (D1): la cuota se parte al pagar. Un solo abono: la cuenta baja la cuota completa y
+    // el crédito solo el capital (cuota − intereses − seguro).
+    it('a crédito con intereses y seguro → la cuenta baja la cuota completa y el crédito solo el capital', () => {
+      const delta = transactionDelta(
+        makeTxn({
+          type: 'debt_payment',
+          amount: 1_400_000,
+          source: accountRef('acc-1'),
+          destination: loanRef('loan-1'),
+          categoryId: null,
+          financeCost: 230_000,
+        }),
+      );
+      expect(delta.accounts['acc-1']).toBe(-1_400_000);
+      expect(delta.loans['loan-1']).toBe(-1_170_000);
+    });
+
+    it('a crédito con todo en intereses y seguro → el crédito no baja (capital 0)', () => {
+      const delta = transactionDelta(
+        makeTxn({
+          type: 'debt_payment',
+          amount: 200_000,
+          source: accountRef('acc-1'),
+          destination: loanRef('loan-1'),
+          categoryId: null,
+          financeCost: 200_000,
+        }),
+      );
+      expect(delta.accounts['acc-1']).toBe(-200_000);
+      expect(delta.loans['loan-1'] ?? 0).toBe(0);
+    });
+
+    // Los intereses solo parten la cuota de un CRÉDITO. Si un abono a tarjeta trajera el campo (dato
+    // que la validación rechaza), la tarjeta baja el abono completo.
+    it('a tarjeta, el costo financiero no aplica → la deuda baja el abono completo', () => {
+      const delta = transactionDelta(
+        makeTxn({
+          type: 'debt_payment',
+          amount: 350_000,
+          source: accountRef('acc-1'),
+          destination: cardRef('card-1'),
+          categoryId: null,
+          financeCost: 50_000,
+        }),
+      );
+      expect(delta.accounts['acc-1']).toBe(-350_000);
+      expect(delta.cards['card-1']).toBe(-350_000);
     });
   });
 

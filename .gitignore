@@ -22,6 +22,7 @@ CLAUDE.md
 MEMORY.md
 
 # Tests
+firebase.emulators.local.json
 coverage
 playwright-report
 test-results

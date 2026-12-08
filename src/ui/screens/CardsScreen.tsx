@@ -14,7 +14,13 @@ import { formatCop, formatForeignAmount } from '../../lib/currency';
 import { cardAvailableCredit } from '../../domain/derived';
 import { cardForeignDebtEntries } from '../../domain/foreignBalance';
 import { entityHasMovements } from '../../domain/entityUsage';
-import { cuotaMonthlyFor, hasLinkedCuota, isCuotaPaid } from '../../domain/debtCuota';
+import {
+  cuotaMonthlyFor,
+  hasLinkedCuota,
+  isCuotaNotApplicable,
+  isCuotaPaid,
+} from '../../domain/debtCuota';
+import { LINKED_CUOTA_UNDO_CONFIRM, NOT_APPLICABLE_CUOTA_PAY_CONFIRM } from './cuotaConfirmations';
 import { archiveCard, deleteCard, subscribeCards } from '../../data/cardRepository';
 import { subscribeTransactions } from '../../data/transactionRepository';
 import { subscribeFixedTemplates } from '../../data/fixedTemplateRepository';
@@ -49,12 +55,16 @@ export function CardsScreen() {
   // esa tarjeta; las demás siguen disponibles (sin conexión, un pago espera hasta que vuelve la red).
   function handlePayCuota(card: CreditCard) {
     if (!uid) return;
+    const notApplicable = isCuotaNotApplicable(card.id, monthlyFixeds);
+    if (notApplicable && !confirm(NOT_APPLICABLE_CUOTA_PAY_CONFIRM)) return;
     void cuotaAction.run(card.id, () => payLinkedCuota(uid, { kind: 'card', id: card.id }, month));
   }
 
   function handleUndoCuota(card: CreditCard) {
     const cuota = cuotaMonthlyFor(card.id, monthlyFixeds);
-    if (uid && cuota) void cuotaAction.run(card.id, () => revertFixedPayment(uid, cuota));
+    if (!uid || !cuota) return;
+    if (cuota.paidByLink && !confirm(LINKED_CUOTA_UNDO_CONFIRM)) return;
+    void cuotaAction.run(card.id, () => revertFixedPayment(uid, cuota));
   }
 
   async function handleArchive(card: CreditCard) {
@@ -102,6 +112,7 @@ export function CardsScreen() {
         {cards.map((card) => {
           const linked = hasLinkedCuota(card.id, templates);
           const cuotaPaid = isCuotaPaid(card.id, monthlyFixeds);
+          const cuotaNotApplicable = isCuotaNotApplicable(card.id, monthlyFixeds);
           const foreignDebts = cardForeignDebtEntries(card); // deudas en divisa (una por moneda)
           const hasForeignDebt = foreignDebts.length > 0;
           return (
@@ -179,6 +190,10 @@ export function CardsScreen() {
                     {cuotaPaid ? (
                       <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
                         Pagada
+                      </span>
+                    ) : cuotaNotApplicable ? (
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-400">
+                        No aplica
                       </span>
                     ) : (
                       <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-700">

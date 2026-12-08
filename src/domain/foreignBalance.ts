@@ -4,6 +4,7 @@
 // leer. Ya no hay ajustes automáticos de revaluación: el ledger COP interno (`cachedBalance`)
 // solo queda como fallback cuando no hay tasa disponible (offline sin caché).
 import { copPerUnit, foreignToCop } from './currencyConversion';
+import { roundForeign } from './foreignLedger';
 import type { Account, CreditCard } from './types';
 import type { ExchangeRateTable } from './ExchangeRateTable';
 
@@ -51,11 +52,17 @@ export interface CardForeignDebtEntry {
 /**
  * Deudas en divisa de una tarjeta como lista ordenada, solo las de monto ≠ 0 (tarjeta multimoneda,
  * 2026-07-07). Sirve para el listado "una deuda por moneda" en la pantalla de Tarjetas.
+ *
+ * El pool se mueve sumando flotantes, así que una deuda pagada completa puede quedar en −3,55e-15 en
+ * vez de 0. Se redondea a centavos ANTES de comparar: si no, seguiría listada como "-0 USD" y ni
+ * reconciliar ni Recalcular la corregirían (ambos comparan ya redondeado).
  */
-export function cardForeignDebtEntries(card: Pick<CreditCard, 'foreignDebts'>): CardForeignDebtEntry[] {
+export function cardForeignDebtEntries(
+  card: Pick<CreditCard, 'foreignDebts'>,
+): CardForeignDebtEntry[] {
   return Object.entries(card.foreignDebts ?? {})
-    .filter(([, amount]) => amount !== 0)
-    .map(([currency, amount]) => ({ currency, amount }))
+    .map(([currency, amount]) => ({ currency, amount: roundForeign(amount) }))
+    .filter((entry) => entry.amount !== 0)
     .sort((a, b) => a.currency.localeCompare(b.currency));
 }
 

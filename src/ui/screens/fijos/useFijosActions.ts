@@ -6,8 +6,8 @@ import {
   clearFixedMonthly,
   deleteFixedMonthly,
   generateFixedMonthly,
+  linkFixedToTransaction,
   markFixedAllocated,
-  markFixedPaidWithoutTransaction,
   payFixed,
   revertFixedPayment,
   updateMonthlyFromTemplate,
@@ -16,9 +16,11 @@ import type { PayFixedInput } from '../../../data/PayFixedInput';
 import type { FixedSyncSelection } from './FixedSyncModalProps';
 import type { useFijosData } from './useFijosData';
 import type { useFijosFilters } from './useFijosFilters';
-import type { Budget, EntityRef, FixedObligationMonthly } from '../../../domain/types';
+import type { Budget, EntityRef, FixedObligationMonthly, Transaction } from '../../../domain/types';
 import { splitForCleanup } from '../../../domain/fixed';
 import { useToastStore } from '../../../store/toastStore';
+import { describeError } from '../../../lib/firebaseError';
+import { describeFixedDeleteError } from './fixedDeleteError';
 import { track } from '../../../data/usageTracker';
 
 /**
@@ -34,7 +36,7 @@ function keptPaidNote(count: number): string {
 // Lo que este hook necesita de las otras capas (Pick para no re-declarar tipos, DRY).
 type FijosActionsDeps = Pick<
   ReturnType<typeof useFijosData>,
-  'loading' | 'fijos' | 'unpaid' | 'syncDiff' | 'syncReady' | 'hasSyncChanges'
+  'loading' | 'fijos' | 'syncDiff' | 'syncReady' | 'hasSyncChanges'
 > &
   Pick<ReturnType<typeof useFijosFilters>, 'selectedFijos' | 'clearSelection'> & {
     uid: string | undefined;
@@ -52,7 +54,6 @@ export function useFijosActions(deps: FijosActionsDeps) {
     month,
     loading,
     fijos,
-    unpaid,
     syncDiff,
     syncReady,
     hasSyncChanges,
@@ -62,6 +63,8 @@ export function useFijosActions(deps: FijosActionsDeps) {
 
   const [paying, setPaying] = useState<FixedObligationMonthly | null>(null);
   const [allocating, setAllocating] = useState<FixedObligationMonthly | null>(null);
+  // "Ya lo anoté" (D2): fijo que se está enlazando con un movimiento ya anotado.
+  const [linking, setLinking] = useState<FixedObligationMonthly | null>(null);
   // Presupuesto cuyo tope de ESTE mes se está editando (override por mes). El tope vive en el `Budget`.
   const [editingBudgetCap, setEditingBudgetCap] = useState<Budget | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -80,25 +83,6 @@ export function useFijosActions(deps: FijosActionsDeps) {
   useEffect(() => {
     if (syncReady && !hasSyncChanges && dismissed) undismissSync(month);
   }, [syncReady, hasSyncChanges, dismissed, month, undismissSync]);
-
-  async function handleBulkMarkPaid() {
-    if (!uid) return;
-    const targets = selectedFijos.filter((f) => f.status !== 'paid');
-    if (targets.length === 0) {
-      clearSelection();
-      return;
-    }
-    if (
-      !confirm(
-        `¿Marcar ${targets.length} fijo(s) como pagados, sin crear movimientos ni tocar saldos?`,
-      )
-    ) {
-      return;
-    }
-    await Promise.all(targets.map((f) => markFixedPaidWithoutTransaction(uid, f.id)));
-    track('fijo_paid_no_txn', { count: targets.length });
-    clearSelection();
-  }
 
   // Eliminar por selección: solo los NO pagados; los pagados se conservan (D11).
   async function handleBulkDelete() {
@@ -120,19 +104,15 @@ export function useFijosActions(deps: FijosActionsDeps) {
     if (!confirm(`${question} No se puede deshacer.${keptPaidNote(keptPaid.length)}`)) {
       return;
     }
-    await Promise.all(removable.map((f) => deleteFixedMonthly(uid, f)));
+    // Cada borrado va por su cuenta: si el servidor rechaza uno, los demás se quitan igual.
+    const results = await Promise.allSettled(removable.map((f) => deleteFixedMonthly(uid, f)));
     clearSelection();
-  }
-
-  async function handleMarkAllPaid() {
-    if (!uid || unpaid.length === 0) return;
-    if (
-      !confirm(`¿Marcar ${unpaid.length} fijos como pagados, sin crear movimientos ni tocar saldos?`)
-    ) {
-      return;
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed) {
+      showToast(`No se pudo eliminar todo: ${describeFixedDeleteError(failed.reason)}`, {
+        tone: 'error',
+      });
     }
-    await Promise.all(unpaid.map((f) => markFixedPaidWithoutTransaction(uid, f.id)));
-    track('fijo_paid_no_txn', { count: unpaid.length });
   }
 
   // Vaciar el mes: borra los fijos NO pagados del mes; los pagados se conservan (D11). No toca
@@ -156,14 +136,23 @@ export function useFijosActions(deps: FijosActionsDeps) {
     ) {
       return;
     }
-    await clearFixedMonthly(uid, month);
+    try {
+      await clearFixedMonthly(uid, month);
+    } catch (err) {
+      showToast(`No se pudo vaciar todo el mes: ${describeFixedDeleteError(err)}`, {
+        tone: 'error',
+      });
+    }
   }
 
+  // Generar el mes necesita conexión (Etapa 2, PR 3): sin señal se avisa en vez de fallar en silencio.
   async function handleGenerate() {
     if (!uid) return;
     setGenerating(true);
     try {
       await generateFixedMonthly(uid, month);
+    } catch (err) {
+      showToast(`No se pudo generar el mes: ${describeError(err)}`, { tone: 'error' });
     } finally {
       setGenerating(false);
     }
@@ -172,6 +161,13 @@ export function useFijosActions(deps: FijosActionsDeps) {
   async function handlePay(input: PayFixedInput) {
     if (!uid || !paying) return;
     await payFixed(uid, paying, input);
+  }
+
+  // "Ya lo anoté" (D2): el fijo queda pagado con el movimiento que el dueño ya anotó, sin crear otro.
+  async function handleLink(txn: Transaction) {
+    if (!uid || !linking) return;
+    await linkFixedToTransaction(uid, linking, txn);
+    track('fijo_link');
   }
 
   // Destinar eligiendo la cuenta de la que se reserva (§5.2): fija el medio y marca 'allocated'.
@@ -195,26 +191,36 @@ export function useFijosActions(deps: FijosActionsDeps) {
     await setBudgetManualPaid(uid, budget.id, month, false);
   }
 
-  // Aplica solo lo que el usuario marcó en el modal de sincronización (§5.10).
+  // Aplica solo lo que el usuario marcó en el modal de sincronización (§5.10). Agregar va primero y
+  // solo: necesita conexión (Etapa 2, PR 3). Si falla sin señal, no se aplica nada a medias y el modal
+  // muestra el error.
   async function handleApplySync(sel: FixedSyncSelection) {
     if (!uid) return;
     const addTemplates = syncDiff.toAdd.filter((t) => sel.add.has(t.id));
+    if (addTemplates.length) await addFixedMonthlyFromTemplates(uid, month, addTemplates);
     await Promise.all([
-      ...(addTemplates.length ? [addFixedMonthlyFromTemplates(uid, month, addTemplates)] : []),
       ...syncDiff.toUpdate
         .filter((c) => sel.update.has(c.fixed.id))
         .map((c) => updateMonthlyFromTemplate(uid, c.fixed.id, c.template)),
       ...syncDiff.toRemove
         .filter((f) => sel.remove.has(f.id))
-        .map((f) => deleteFixedMonthly(uid, f)),
+        .map((f) =>
+          // El modal muestra el mensaje del error: que diga qué pasó, no el genérico de permisos.
+          deleteFixedMonthly(uid, f).catch((err: unknown) => {
+            throw new Error(describeFixedDeleteError(err));
+          }),
+        ),
     ]);
   }
 
   async function handleRevert(fixed: FixedObligationMonthly) {
     if (!uid) return;
-    const msg = fixed.transactionId
-      ? '¿Deshacer el pago? Se eliminará el movimiento y el dinero volverá a la cuenta de origen.'
-      : '¿Deshacer? Volverá a pendiente (no hubo movimiento, no se devuelve dinero).';
+    // Un fijo enlazado con "Ya lo anoté" conserva el movimiento: es del dueño (D2).
+    const msg = fixed.paidByLink
+      ? '¿Deshacer? El fijo vuelve a pendiente y el movimiento que anotaste se conserva (solo deja de estar enlazado).'
+      : fixed.transactionId
+        ? '¿Deshacer el pago? Se eliminará el movimiento y el dinero volverá a la cuenta de origen.'
+        : '¿Deshacer? Volverá a pendiente (no hubo movimiento, no se devuelve dinero).';
     if (!confirm(msg)) return;
     await revertFixedPayment(uid, fixed);
   }
@@ -223,6 +229,9 @@ export function useFijosActions(deps: FijosActionsDeps) {
     paying,
     setPaying,
     handlePay,
+    linking,
+    setLinking,
+    handleLink,
     allocating,
     setAllocating,
     handleAllocate,
@@ -234,8 +243,6 @@ export function useFijosActions(deps: FijosActionsDeps) {
     generating,
     handleGenerate,
     handleClearMonth,
-    handleMarkAllPaid,
-    handleBulkMarkPaid,
     handleBulkDelete,
     syncOpen,
     setSyncOpen,

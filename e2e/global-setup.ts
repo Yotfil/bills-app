@@ -4,9 +4,11 @@
 // flaky en la primera corrida. Aquí hacemos poll a AMBOS puertos hasta que respondan, eliminando esa
 // carrera de arranque en frío.
 
+import { AUTH_EMULATOR_URL, FIRESTORE_EMULATOR_URL } from './ports';
+
 const ENDPOINTS = [
-  'http://127.0.0.1:8080/', // Firestore emulator (raíz responde "Ok")
-  'http://127.0.0.1:9099/', // Auth emulator (raíz responde JSON con authEmulator.ready)
+  `${FIRESTORE_EMULATOR_URL}/`, // Firestore emulator (raíz responde "Ok")
+  `${AUTH_EMULATOR_URL}/`, // Auth emulator (raíz responde JSON con authEmulator.ready)
 ];
 
 async function waitForEmulator(url: string, timeoutMs = 120_000): Promise<void> {

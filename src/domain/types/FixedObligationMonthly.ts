@@ -32,4 +32,13 @@ export interface FixedObligationMonthly extends BaseDoc {
   // auto-registro NO vuelva a dispararse (el usuario re-registra a mano si el valor cambió). El próximo
   // mes nace sin esta marca.
   autoPaidAt?: Timestamp | null;
+  // Pagado con "Ya lo anoté" (D2, Etapa 2, PR 5): enlazado a un movimiento que el DUEÑO anotó a mano,
+  // no a uno que creó la app al pagar. Por eso "Deshacer pago" lo DESENLAZA en vez de borrarlo (borrarlo
+  // devolvería plata que sí salió). Se apaga al volver a pendiente o al pagarlo desde la app.
+  paidByLink?: boolean;
+  // "Este mes no aplica" (D12, Etapa 2, PR 5): el fijo no se cobra este mes (o lo pagó otra persona).
+  // Sale de pendientes sin tocar saldos ni contar como pagado, y el auto-pago no lo toca. Es un campo
+  // aparte y no un estado nuevo: `firestore.rules` solo admite pending | allocated | paid. El estado
+  // queda en 'pending'; pagarlo después apaga la marca (al final sí aplicó).
+  notApplicable?: boolean;
 }

@@ -2,26 +2,56 @@
 // movimientos (al pagar) pasa SIEMPRE por transactionService (efectos atómicos en saldos).
 import {
   doc,
+  getDoc,
+  getDocFromCache,
   getDocs,
+  getDocsFromServer,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   updateDoc,
   where,
   writeBatch,
   type DocumentReference,
+  type WithFieldValue,
   type WriteBatch,
 } from 'firebase/firestore';
-import { fixedMonthlyCol, fixedTemplatesCol } from './collections';
-import { createMany, hardDelete, listAll } from './crud';
-import { addTransactionToBatch, deleteTransaction } from './transactionService';
-import { generateMonthlyFixeds } from '../domain/rollover';
+import {
+  accountsCol,
+  CURRENT_SCHEMA_VERSION,
+  fixedMonthlyCol,
+  fixedTemplatesCol,
+  loansCol,
+  transactionsCol,
+} from './collections';
+import { hardDelete, listAll } from './crud';
+import { addTransactionToWriter, deleteTransaction } from './transactionService';
+import { fixedMonthlyDocId, generateMonthlyFixeds } from '../domain/rollover';
 import { buildTransactionFromFixed, splitForCleanup } from '../domain/fixed';
-import { nowTimestamp } from '../lib/date';
+import { fromDateInputValue, nowTimestamp } from '../lib/date';
+import {
+  autoPayDateInput,
+  autoPayDebtTarget,
+  autoPaySkipReason,
+  isAutoPayDue,
+  type AutoPayOutcome,
+} from '../domain/autoPay';
+import { fixedPaymentAccountError, isPesoAccount } from '../domain/accountCurrency';
+import { fixedLinkError } from '../domain/fixedLinkCandidates';
+import { suggestedFinanceCost } from '../domain/loanCost';
 import type { PayFixedInput } from './PayFixedInput';
-import type { EntityRef, FixedObligationMonthly, FixedObligationTemplate } from '../domain/types';
+import type { AutoPayFixedOptions } from './AutoPayFixedOptions';
+import type {
+  Account,
+  EntityRef,
+  FixedObligationMonthly,
+  FixedObligationTemplate,
+  Transaction,
+} from '../domain/types';
 
 export type { PayFixedInput } from './PayFixedInput';
+export type { AutoPayFixedOptions } from './AutoPayFixedOptions';
 
 /** Ref sin converter para actualizar campos sueltos con FieldValue. */
 function rawDoc(uid: string, id: string): DocumentReference {
@@ -89,32 +119,64 @@ export async function syncMonthlyAmount(
 }
 
 /**
- * Genera los fijos del mes desde la plantilla, sin duplicar los ya existentes (§5.10).
- * Devuelve cuántos creó.
+ * Crea en el mes los fijos de las plantillas que aún no lo tienen, SIN duplicar nunca (Etapa 2, PR 3,
+ * causa 3). Devuelve cuántos creó.
+ * - Lee el mes del SERVIDOR (no de la caché) para ver lo que otro dispositivo ya generó, también lo
+ *   generado con ids aleatorios por la versión anterior de la app: por eso se compara por plantilla.
+ * - Cada fijo nuevo usa el id determinista `{mes}_{plantilla}` y se crea dentro de una transacción
+ *   que comprueba que no exista. Si dos dispositivos generan a la vez, la transacción del segundo se
+ *   reintenta, ve el fijo del primero y no lo crea. Nunca se escribe sobre un id que ya existe:
+ *   pisaría un fijo pagado con uno pendiente (y las reglas lo permitirían).
+ * - Necesita conexión (lectura al servidor y transacción): sin red lanza, y quien llama reintenta al
+ *   volver la señal. Pagar a mano sigue funcionando sin red.
  */
-export async function generateFixedMonthly(uid: string, month: string): Promise<number> {
-  const existingSnap = await getDocs(query(fixedMonthlyCol(uid), where('month', '==', month)));
-  const existingTemplateIds = existingSnap.docs.map((d) => d.data().templateId);
-  const templates = await listAll(fixedTemplatesCol(uid));
-
+async function createMissingMonthlyFixeds(
+  uid: string,
+  month: string,
+  templates: FixedObligationTemplate[],
+): Promise<number> {
+  const col = fixedMonthlyCol(uid);
+  const existing = await getDocsFromServer(query(col, where('month', '==', month)));
+  const existingTemplateIds = existing.docs.map((d) => d.data().templateId);
   const drafts = generateMonthlyFixeds(templates, month, existingTemplateIds);
-  await createMany(fixedMonthlyCol(uid), drafts); // atómico: el mes se genera completo o no se genera
-  return drafts.length;
+  if (drafts.length === 0) return 0;
+
+  return runTransaction(col.firestore, async (tx) => {
+    const refs = drafts.map((draft) => doc(col, fixedMonthlyDocId(month, draft.templateId)));
+    const snaps = await Promise.all(refs.map((ref) => tx.get(ref))); // lecturas antes de escribir
+    let created = 0;
+    drafts.forEach((draft, i) => {
+      if (snaps[i]!.exists()) return;
+      const payload = {
+        ...draft,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      } as unknown as WithFieldValue<FixedObligationMonthly>;
+      tx.set(refs[i]!, payload);
+      created += 1;
+    });
+    return created;
+  });
+}
+
+/** Genera los fijos del mes desde la plantilla, sin duplicar los ya existentes (§5.10). */
+export async function generateFixedMonthly(uid: string, month: string): Promise<number> {
+  const templates = await listAll(fixedTemplatesCol(uid));
+  return createMissingMonthlyFixeds(uid, month, templates);
 }
 
 /**
  * Agrega al mes los fijos de las plantillas dadas (sincronización plantilla→mes, §5.10). Se usa
- * cuando se crearon plantillas DESPUÉS de generar el mes y el usuario decide sumarlas. Reusa la
- * función pura `generateMonthlyFixeds` (que ya filtra activas/no archivadas). Devuelve cuántos creó.
+ * cuando se crearon plantillas DESPUÉS de generar el mes y el usuario decide sumarlas. Las que ya
+ * tienen su fijo en el mes no se repiten. Devuelve cuántos creó.
  */
 export async function addFixedMonthlyFromTemplates(
   uid: string,
   month: string,
   templates: FixedObligationTemplate[],
 ): Promise<number> {
-  const drafts = generateMonthlyFixeds(templates, month, []);
-  await createMany(fixedMonthlyCol(uid), drafts);
-  return drafts.length;
+  return createMissingMonthlyFixeds(uid, month, templates);
 }
 
 /**
@@ -159,6 +221,32 @@ export async function markFixedAllocated(
   });
 }
 
+/**
+ * "Este mes no aplica" (D12, Etapa 2, PR 5): el fijo no se cobra este mes (o lo pagó otra persona). Sale
+ * de pendientes sin tocar saldos ni contar como pagado, y el auto-pago no lo toca. El estado queda en
+ * 'pending' (las reglas solo admiten tres estados): si estaba destinado, vuelve a pendiente y libera su
+ * reserva (el reservado cuenta los destinados). Solo para fijos sin pagar: sobre uno ya pagado no hace
+ * nada.
+ */
+export async function markFixedNotApplicable(uid: string, id: string): Promise<void> {
+  // Se relee antes de escribir (sin red: de la caché): la pantalla pudo quedarse con una copia vieja y
+  // el auto-pago u otro dispositivo ya lo pagó. Volverlo a 'pending' a ciegas dejaría su movimiento
+  // suelto, y pagarlo después crearía otro.
+  const snap = await getDoc(doc(fixedMonthlyCol(uid), id));
+  if (!snap.exists() || snap.data().status === 'paid') return;
+  await updateDoc(rawDoc(uid, id), {
+    notApplicable: true,
+    status: 'pending',
+    allocatedAt: null,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/** Deshace "Este mes no aplica": el fijo vuelve a estar pendiente. */
+export async function markFixedApplicable(uid: string, id: string): Promise<void> {
+  await updateDoc(rawDoc(uid, id), { notApplicable: false, updatedAt: serverTimestamp() });
+}
+
 /** Deshacer un destinado (Destinado → Pendiente) antes de pagar: libera el reservado. */
 export async function markFixedPending(uid: string, id: string): Promise<void> {
   await updateDoc(rawDoc(uid, id), {
@@ -168,22 +256,8 @@ export async function markFixedPending(uid: string, id: string): Promise<void> {
   });
 }
 
-/**
- * Marca un fijo como pagado SIN crear movimiento ni tocar saldos. Útil para "ya estaba pagado"
- * (p.ej. al empezar a usar la app a mitad de mes, cuando los saldos ya están al día). No tiene
- * transactionId porque no hay movimiento asociado.
- */
-export async function markFixedPaidWithoutTransaction(uid: string, id: string): Promise<void> {
-  await updateDoc(rawDoc(uid, id), {
-    status: 'paid',
-    paidAmount: null, // sin monto real: se muestra/suma el presupuestado (§5.3)
-    transactionId: null,
-    paidAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-}
-
-// Campos que se copian de la plantilla al snapshot mensual.
+// Campos que se copian de la plantilla al snapshot mensual. El medio de pago es opcional: el del mes
+// lo puede haber cambiado el dueño al destinar (§5.2) y solo se pisa si se manda a propósito.
 type MonthlySnapshot = Pick<
   FixedObligationMonthly,
   | 'name'
@@ -193,8 +267,8 @@ type MonthlySnapshot = Pick<
   | 'debtTargetId'
   | 'consumesBudget'
   | 'autoPayDay'
-  | 'paymentMethod'
->;
+> &
+  Partial<Pick<FixedObligationMonthly, 'paymentMethod'>>;
 
 /**
  * Propaga un cambio de la plantilla a los fijos de ESE mes que aún NO están pagados (§5.2):
@@ -227,13 +301,21 @@ export async function syncMonthlyToTemplate(
  * Movimiento + marca de pagado van en UN batch atómico: entran juntos o no entra nada. Antes
  * eran dos escrituras separadas y un fallo entre ambas dejaba un movimiento huérfano sin enlace
  * en el fijo (el fijo seguía "pendiente" con el gasto ya descontado del saldo).
+ *
+ * Etapa 2, PR 3: si sale de una cuenta, la cuenta debe existir y ser en pesos (los fijos y las deudas
+ * son en pesos). Cubre "Pagar el fijo" y "Pagar cuota". La cuenta se lee primero de la caché local
+ * (`readPaymentAccount`): pagar a mano no espera al servidor y sigue funcionando sin señal.
  */
 export async function payFixed(
   uid: string,
   fixed: FixedObligationMonthly,
   input: PayFixedInput,
-  opts: { auto?: boolean } = {},
 ): Promise<void> {
+  if (input.paymentMethod.kind === 'account') {
+    const account = await readPaymentAccount(uid, input.paymentMethod.id);
+    const accountError = account === undefined ? null : fixedPaymentAccountError(account);
+    if (accountError) throw new Error(accountError);
+  }
   const draft = buildTransactionFromFixed(fixed, {
     amount: input.amount,
     // Fecha REAL del pago (hoy): así el Registro/caja muestra cuándo se pagó. La pertenencia al mes
@@ -242,21 +324,177 @@ export async function payFixed(
     date: nowTimestamp(),
     paymentMethod: input.paymentMethod,
     debtTarget: input.debtTarget ?? null,
+    financeCost: input.financeCost ?? null, // intereses y seguro de la cuota de un crédito (D1)
   });
 
   const batch = writeBatch(fixedMonthlyCol(uid).firestore);
-  const transactionId = addTransactionToBatch(batch, uid, draft);
-  batch.update(rawDoc(uid, fixed.id), {
+  const transactionId = addTransactionToWriter(batch, uid, draft);
+  batch.update(
+    rawDoc(uid, fixed.id),
+    paidFields(input.paymentMethod, input.amount, transactionId, false),
+  );
+  await batch.commit(); // sin red se encola igual que un movimiento manual
+}
+
+/**
+ * La cuenta desde la que se paga un fijo: de la caché local (instantáneo, también sin red; el watcher
+ * del auto-pago mantiene las cuentas suscritas en toda la app) y del servidor solo si no está en
+ * caché. null = la cuenta no existe. undefined = no se pudo leer (sin red y sin caché): el pago sigue,
+ * porque las pantallas ya solo ofrecen cuentas en pesos, y no debe bloquearse sin señal.
+ */
+async function readPaymentAccount(uid: string, id: string): Promise<Account | null | undefined> {
+  const ref = doc(accountsCol(uid), id);
+  try {
+    const cached = await getDocFromCache(ref);
+    return cached.exists() ? cached.data() : null;
+  } catch {
+    // No está en la caché: se pregunta al servidor.
+  }
+  try {
+    const fresh = await getDoc(ref);
+    return fresh.exists() ? fresh.data() : null;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Campos que marcan un fijo como pagado con su movimiento (§5.3). */
+function paidFields(
+  paymentMethod: EntityRef,
+  amount: number,
+  transactionId: string,
+  auto: boolean,
+): Record<string, unknown> {
+  return {
     status: 'paid',
-    paymentMethod: input.paymentMethod,
-    paidAmount: input.amount, // monto REAL pagado (§5.3): puede diferir del presupuestado
+    paymentMethod,
+    paidAmount: amount, // monto REAL pagado (§5.3): puede diferir del presupuestado
     transactionId,
     paidAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
+    // Pagado por la app (no enlazado, D2) y, si estaba marcado "no aplica", al final sí aplicó (D12).
+    paidByLink: false,
+    notApplicable: false,
     // Auto-registro: marca el mes como ya auto-pagado (guard que persiste tras "Deshacer pago").
-    ...(opts.auto ? { autoPaidAt: serverTimestamp() } : {}),
+    ...(auto ? { autoPaidAt: serverTimestamp() } : {}),
+  };
+}
+
+/** Ref sin converter de un movimiento, para actualizar su enlace al fijo. */
+function rawTransactionDoc(uid: string, id: string): DocumentReference {
+  return doc(transactionsCol(uid), id) as unknown as DocumentReference;
+}
+
+/**
+ * "Ya lo anoté" (D2, Etapa 2, PR 5): enlaza el fijo con un movimiento que el dueño YA anotó a mano. El
+ * fijo queda pagado con ese movimiento (su monto y su medio) y el movimiento queda enlazado al fijo
+ * (`fixedMonthlyId`), en un solo lote. No crea otro movimiento ni toca saldos: el movimiento ya los movió
+ * al anotarse. Reemplaza a "Ya estaba pagado (sin movimiento)", que dejaba el fijo pagado sin respaldo y
+ * el gasto anotado contando aparte. `paidByLink` hace que "Deshacer pago" lo desenlace sin borrarlo.
+ * - El movimiento toma el MES del fijo (`periodMonth`), como al pagarlo desde la app: el arriendo de
+ *   enero pagado el 30 de diciembre consume el presupuesto de enero.
+ * - Si el fijo tiene día de cobro, queda la marca de ya auto-pagado (`autoPaidAt`): si después se
+ *   desenlaza o se borra el movimiento, el auto-pago no lo vuelve a pagar (contaría doble con el
+ *   movimiento del dueño). Es la misma regla de "Deshacer pago" tras un auto-pago.
+ * - Rechaza con aviso un fijo ya pagado, un movimiento ya enlazado o uno que salió de una cuenta en
+ *   divisa (los fijos se pagan en pesos, §5.1).
+ */
+export async function linkFixedToTransaction(
+  uid: string,
+  fixed: FixedObligationMonthly,
+  txn: Transaction,
+): Promise<void> {
+  // Se decide con copias recién leídas (sin red: de la caché), no con las del modal (ver
+  // `fixedLinkError`): el fijo pudo pagarse o el movimiento enlazarse mientras estaba abierto.
+  const [fixedSnap, txnSnap] = await Promise.all([
+    getDoc(doc(fixedMonthlyCol(uid), fixed.id)),
+    getDoc(doc(transactionsCol(uid), txn.id)),
+  ]);
+  const currentFixed = fixedSnap.exists() ? fixedSnap.data() : null;
+  const currentTxn = txnSnap.exists() ? txnSnap.data() : null;
+  const source = currentTxn?.source ?? null;
+  const sourceAccount =
+    source?.kind === 'account' ? ((await readPaymentAccount(uid, source.id)) ?? null) : null;
+  const linkError = fixedLinkError(currentFixed, currentTxn, sourceAccount);
+  if (linkError || !currentFixed || !currentTxn) {
+    throw new Error(linkError ?? 'No se pudo enlazar el fijo.');
+  }
+
+  const batch = writeBatch(fixedMonthlyCol(uid).firestore);
+  const hasAutoPay = currentFixed.autoPayDay != null;
+  batch.update(rawDoc(uid, fixed.id), {
+    ...paidFields(source ?? currentFixed.paymentMethod, currentTxn.amount, txn.id, hasAutoPay),
+    paidByLink: true,
   });
-  await batch.commit(); // sin lecturas → offline se encola igual que un movimiento manual
+  batch.update(rawTransactionDoc(uid, txn.id), {
+    fixedMonthlyId: fixed.id,
+    fixedLinkedByOwner: true, // lo anotó el dueño: sigue contando como anotado a mano
+    periodMonth: currentFixed.month,
+    updatedAt: serverTimestamp(),
+  });
+  await batch.commit();
+}
+
+/**
+ * Auto-pago de un fijo en su día de cobro (§5.3; Etapa 2, PR 3, causa 3). Como `payFixed`, pero dentro
+ * de una TRANSACCIÓN que relee el fijo del servidor y DECIDE CON ESA COPIA: la del dispositivo puede
+ * estar vieja (otro dispositivo ya lo pagó, lo destinó, le cambió el día de cobro, el medio o la
+ * deuda). Así dos aperturas de la app a la vez no crean dos movimientos (antes la guarda solo valía
+ * dentro de una pestaña). Devuelve:
+ * - 'paid' si lo pagó: con el monto, el medio y la deuda del fijo del servidor, fechado el día de
+ *   cobro (D9);
+ * - 'not_due' si ya no toca (pagado, auto-pagado, destinado, día de cobro aún no llega o ya no existe);
+ * - el motivo para saltarlo (D9) si no se puede pagar solo, sin escribir nada. La cuenta del pago se
+ *   relee también en la transacción: si ya no existe o es en divisa, se salta.
+ * La cuota de un CRÉDITO (Etapa 2, PR 9, D1) lleva sus intereses y seguro, calculados con el crédito
+ * releído en la transacción (su saldo de hoy en el servidor, no la copia del dispositivo): el crédito
+ * baja solo el capital. Si el crédito ya no existe o está archivado, se salta.
+ * Necesita conexión: sin red falla, y el watcher reintenta al volver la señal.
+ */
+export async function autoPayFixed(
+  uid: string,
+  fixedId: string,
+  { todayDay, daysInMonth, context }: AutoPayFixedOptions,
+): Promise<AutoPayOutcome> {
+  const col = fixedMonthlyCol(uid);
+  return runTransaction(col.firestore, async (tx): Promise<AutoPayOutcome> => {
+    // Todas las lecturas van antes de las escrituras (regla de las transacciones de Firestore).
+    const snap = await tx.get(doc(col, fixedId));
+    if (!snap.exists()) return 'not_due';
+    const fixed = snap.data();
+    if (!isAutoPayDue(fixed, todayDay, daysInMonth)) return 'not_due';
+    const skipReason = autoPaySkipReason(fixed, context);
+    if (skipReason) return skipReason;
+    if (fixed.paymentMethod.kind === 'account') {
+      const accountSnap = await tx.get(doc(accountsCol(uid), fixed.paymentMethod.id));
+      if (!accountSnap.exists()) return 'payment_method_unavailable';
+      if (!isPesoAccount(accountSnap.data())) return 'payment_method_foreign';
+    }
+    const debtTarget = autoPayDebtTarget(fixed, context);
+    let financeCost = 0;
+    if (debtTarget?.kind === 'loan') {
+      const loanSnap = await tx.get(doc(loansCol(uid), debtTarget.id));
+      const loan = loanSnap.exists() ? loanSnap.data() : null;
+      if (!loan || loan.archived) return 'debt_target_unavailable';
+      financeCost = suggestedFinanceCost(loan, fixed.budgetedAmount);
+    }
+
+    // D9: el movimiento se fecha el día de cobro (no el día en que se abrió la app).
+    const chargeDay = autoPayDateInput(fixed);
+    const draft = buildTransactionFromFixed(fixed, {
+      amount: fixed.budgetedAmount,
+      date: chargeDay ? fromDateInputValue(chargeDay) : nowTimestamp(),
+      paymentMethod: fixed.paymentMethod,
+      debtTarget,
+      financeCost,
+    });
+    const transactionId = addTransactionToWriter(tx, uid, draft);
+    tx.update(
+      rawDoc(uid, fixedId),
+      paidFields(fixed.paymentMethod, fixed.budgetedAmount, transactionId, true),
+    );
+    return 'paid';
+  });
 }
 
 /**
@@ -288,22 +526,44 @@ export async function clearFixedMonthly(uid: string, month: string): Promise<num
 }
 
 /**
- * Deshace el pago de un fijo (Pagado → Pendiente). Si el pago creó un movimiento, lo elimina:
- * eso DEVUELVE el dinero a la cuenta de origen (revierte el efecto en los saldos, §9.3). Si se
- * marcó con "Ya estaba pagado" (sin movimiento), no hay nada que devolver.
+ * Deshace el pago de un fijo (Pagado → Pendiente).
+ * - Si el pago lo creó la app, elimina su movimiento: eso DEVUELVE el dinero a la cuenta de origen
+ *   (revierte el efecto en los saldos, §9.3).
+ * - Si se enlazó con "Ya lo anoté" (`paidByLink`), el movimiento es del dueño: se DESENLAZA y se
+ *   conserva (borrarlo devolvería plata que sí salió).
+ * - Si se marcó "ya estaba pagado" (sin movimiento, versión anterior), no hay nada que devolver.
  */
 export async function revertFixedPayment(
   uid: string,
   fixed: FixedObligationMonthly,
 ): Promise<void> {
-  if (fixed.transactionId) {
-    await deleteTransaction(uid, fixed.transactionId);
-  }
-  await updateDoc(rawDoc(uid, fixed.id), {
+  const backToPending = {
     status: 'pending',
     paidAmount: null, // al volver a pendiente se olvida el monto real previo
     transactionId: null,
     paidAt: null,
+    paidByLink: false,
     updatedAt: serverTimestamp(),
-  });
+  };
+  if (fixed.transactionId && fixed.paidByLink) {
+    const batch = writeBatch(fixedMonthlyCol(uid).firestore);
+    // El movimiento se desenlaza solo si sigue existiendo y apunta a ESTE fijo: otro dispositivo pudo
+    // borrarlo o enlazarlo a otro fijo (escribir a ciegas fallaría o le quitaría el enlace a ese otro).
+    const txnSnap = await getDoc(doc(transactionsCol(uid), fixed.transactionId));
+    if (txnSnap.exists() && txnSnap.data().fixedMonthlyId === fixed.id) {
+      batch.update(rawTransactionDoc(uid, fixed.transactionId), {
+        fixedMonthlyId: null,
+        fixedLinkedByOwner: false,
+        periodMonth: null, // vuelve al mes de su fecha, como cualquier movimiento anotado a mano
+        updatedAt: serverTimestamp(),
+      });
+    }
+    batch.update(rawDoc(uid, fixed.id), backToPending);
+    await batch.commit();
+    return;
+  }
+  if (fixed.transactionId) {
+    await deleteTransaction(uid, fixed.transactionId);
+  }
+  await updateDoc(rawDoc(uid, fixed.id), backToPending);
 }

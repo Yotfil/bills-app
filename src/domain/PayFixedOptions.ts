@@ -10,4 +10,10 @@ export interface PayFixedOptions {
   paymentMethod: EntityRef;
   /** Destino del abono cuando payKind = 'debt_payment' (tarjeta o crédito). */
   debtTarget?: EntityRef | null;
+  /**
+   * Intereses y seguro de la cuota de un CRÉDITO (D1, Etapa 2, PR 9): la parte del monto que no baja el
+   * saldo. Solo aplica si `debtTarget` es un crédito; en otro caso se ignora. Ausente, null o 0 = todo
+   * el abono es capital.
+   */
+  financeCost?: number | null;
 }

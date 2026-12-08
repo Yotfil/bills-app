@@ -87,7 +87,13 @@ service cloud.firestore {
           && request.resource.data.budgetedAmount is number;
       }
       match /fixedMonthly/{fixedId} {
-        allow read, delete: if canAccess(uid);
+        allow read: if canAccess(uid);
+        // Un fijo PAGADO no se borra (D11, Etapa 2): su pago se deshace primero, y eso lo devuelve a
+        // pendiente. La app ya no borra pagados; esto frena a un dispositivo con una copia vieja que
+        // borra un fijo que otro ya pagó (dejaría el movimiento sin su fijo). Borrar uno que ya no
+        // existe (resource == null) sigue permitido, como antes.
+        allow delete: if canAccess(uid)
+          && (resource == null || resource.data.get('status', 'pending') != 'paid');
         allow create, update: if canAccess(uid)
           && request.resource.data.month is string
           && request.resource.data.budgetedAmount is number
@@ -107,17 +113,18 @@ service cloud.firestore {
           && request.resource.data.amount > 0
           && request.resource.data.type in ['expense', 'income', 'transfer', 'debt_payment', 'adjustment']
           && request.resource.data.concept is string
-          // Movimiento en divisa (opcional): monto > 0 con su moneda, y nunca en abonos a
-          // deuda (las deudas son COP; decisión 2026-07-09).
+          // Movimiento en divisa (opcional): monto > 0 con su moneda, y nunca en la pata de ORIGEN
+          // de un abono a deuda (se abona desde cuentas en pesos; decisión 2026-07-09).
           && (!('foreignAmount' in request.resource.data)
               || request.resource.data.foreignAmount == null
               || (request.resource.data.foreignAmount is number
                   && request.resource.data.foreignAmount > 0
                   && request.resource.data.foreignCurrency is string
                   && request.resource.data.type != 'debt_payment'))
-          // Transferencia cross-moneda (opcional): la pata de destino lleva su propio COP entero > 0
-          // y, si el destino es en divisa, su monto en esa moneda (> 0 con su moneda). Solo en
-          // transferencias.
+          // Pata de destino con montos propios (opcional). Su COP entero > 0 es solo de las
+          // transferencias cross-moneda. Su monto en divisa (> 0 con su moneda) va en una
+          // transferencia (lo que entra a la cuenta destino) o en un abono a una TARJETA (lo que baja
+          // de su deuda en esa moneda; Etapa 2, PR 7, D3). Los créditos son en pesos.
           && (!('destinationAmount' in request.resource.data)
               || request.resource.data.destinationAmount == null
               || (request.resource.data.destinationAmount is int
@@ -128,7 +135,10 @@ service cloud.firestore {
               || (request.resource.data.destinationForeignAmount is number
                   && request.resource.data.destinationForeignAmount > 0
                   && request.resource.data.destinationForeignCurrency is string
-                  && request.resource.data.type == 'transfer'));
+                  && (request.resource.data.type == 'transfer'
+                      || (request.resource.data.type == 'debt_payment'
+                          && request.resource.data.destination is map
+                          && request.resource.data.destination.kind == 'card'))));
       }
       // Registro de uso (analítica propia y descargable): un doc por día y dispositivo con la
       // lista de eventos de comportamiento. No guarda conceptos ni montos exactos.

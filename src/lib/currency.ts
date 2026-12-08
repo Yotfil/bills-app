@@ -21,9 +21,10 @@ export function formatCopPlain(amount: number): string {
 }
 
 /**
- * Deja solo los dígitos de un texto y normaliza (quita ceros a la izquierda). Sirve para que el
- * usuario pueda escribir o PEGAR un valor con o sin formato y siempre quedar el entero crudo:
+ * Deja solo los dígitos de un texto y normaliza (quita ceros a la izquierda). Es lo que se aplica
+ * mientras se ESCRIBE en un campo de pesos, donde todo punto es de miles:
  *   "1000" -> "1000" | "1.000" -> "1000" | "$ 1.650.000" -> "1650000" | "" -> "" | "000" -> "0".
+ * Un valor PEGADO puede traer decimales ("45.000,00"): eso lo interpreta `parsePastedAmount`.
  */
 export function digitsOnly(text: string): string {
   const digits = text.replace(/\D/g, '');
@@ -72,4 +73,48 @@ export function parseDecimal(text: string): number | null {
   if (normalized === '') return null;
   const value = Number(normalized.endsWith('.') ? normalized.slice(0, -1) : normalized);
   return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Interpreta un monto PEGADO desde otro lado (un extracto, la propia app), que puede venir con
+ * separador de miles y decimales en formato colombiano ("1.250,00") o anglosajón ("1,250.00").
+ * Devuelve el número, o null si el texto no trae ninguno.
+ *
+ * Cómo decide qué separador es el decimal:
+ * - Si hay punto Y coma, el decimal es el que aparece de último; el otro es de miles.
+ * - Si un mismo separador se repite ("1.250.000"), es de miles.
+ * - Si aparece una sola vez seguido de exactamente 3 dígitos ("1.250", "1,250"), es de miles: así se
+ *   escribe mil doscientos cincuenta en ambos formatos, y un monto de dinero no trae 3 decimales.
+ * - En cualquier otro caso ("12,5", "9500.00") es el decimal.
+ */
+export function parsePastedAmount(text: string): number | null {
+  const cleaned = text.replace(/[^\d.,]/g, '');
+  if (!/\d/.test(cleaned)) return null;
+  const lastSeparator = Math.max(cleaned.lastIndexOf('.'), cleaned.lastIndexOf(','));
+  if (lastSeparator === -1) return Number(cleaned);
+
+  const separators = cleaned.replace(/\d/g, '');
+  const mixed = separators.includes('.') && separators.includes(',');
+  const digitsAfter = cleaned.length - lastSeparator - 1;
+  const leadingDigits = cleaned.slice(0, lastSeparator).replace(/\D/g, '');
+  // "0,125" no es de miles: nadie escribe un grupo de miles después de un cero.
+  const looksLikeThousands = digitsAfter === 3 && Number(leadingDigits) > 0;
+  const isDecimal = mixed || (separators.length === 1 && !looksLikeThousands);
+  if (!isDecimal) return Number(cleaned.replace(/\D/g, ''));
+
+  const integerPart = leadingDigits === '' ? '0' : leadingDigits;
+  const decimalPart = cleaned.slice(lastSeparator + 1);
+  return Number(`${integerPart}.${decimalPart}`);
+}
+
+/** Un monto pegado en un campo de PESOS: el entero más cercano, como dígitos crudos ('' si no hay número). */
+export function pastedCopDigits(text: string): string {
+  const amount = parsePastedAmount(text);
+  return amount === null ? '' : String(Math.round(amount));
+}
+
+/** Un monto pegado en un campo de DIVISA: el crudo con punto y máximo 2 decimales ('' si no hay número). */
+export function pastedDecimalText(text: string): string {
+  const amount = parsePastedAmount(text);
+  return amount === null ? '' : String(Math.round(amount * 100) / 100);
 }

@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { useSessionStore } from '../../../store/sessionStore';
 import {
-  markFixedPaidWithoutTransaction,
+  markFixedApplicable,
+  markFixedNotApplicable,
   markFixedPending,
 } from '../../../data/fixedMonthlyRepository';
 import { currentMonthKey } from '../../../lib/date';
+import { describeError } from '../../../lib/firebaseError';
+import { useToastStore } from '../../../store/toastStore';
 import { useFijosData } from './useFijosData';
 import { useFijosFilters } from './useFijosFilters';
 import { useFijosActions } from './useFijosActions';
@@ -32,6 +35,16 @@ export function useFijos() {
     filters.resetMuted();
   };
 
+  // Las acciones de fila escriben sin modal de por medio: si la escritura falla, se avisa (antes
+  // fallaba en silencio y la fila simplemente no cambiaba).
+  const showToast = useToastStore((s) => s.show);
+  const runRowAction = (write: (uid: string) => Promise<void>) => {
+    if (!uid) return;
+    write(uid).catch((err: unknown) =>
+      showToast(`No se pudo guardar el cambio: ${describeError(err)}`, { tone: 'error' }),
+    );
+  };
+
   // Props de una fila de fijo (§8.3). `nested` = ítem del checklist de una bolsa (indentado y sin
   // checkbox/ojo de selección masiva: se paga desde su presupuesto). Evita drillear 8 callbacks.
   const rowProps = (fixed: FixedObligationMonthly, opts?: { nested?: boolean }) => ({
@@ -42,9 +55,11 @@ export function useFijos() {
     muted: opts?.nested ? undefined : filters.mutedIds.has(fixed.id),
     onToggleMute: opts?.nested ? undefined : () => filters.toggleMute(fixed.id),
     onAllocate: () => actions.setAllocating(fixed),
-    onUnallocate: () => uid && markFixedPending(uid, fixed.id),
+    onUnallocate: () => runRowAction((uid) => markFixedPending(uid, fixed.id)),
     onPay: () => actions.setPaying(fixed),
-    onMarkPaid: () => uid && markFixedPaidWithoutTransaction(uid, fixed.id),
+    onLink: () => actions.setLinking(fixed),
+    onNotApplicable: () => runRowAction((uid) => markFixedNotApplicable(uid, fixed.id)),
+    onApplicable: () => runRowAction((uid) => markFixedApplicable(uid, fixed.id)),
     onRevert: () => actions.handleRevert(fixed),
   });
 

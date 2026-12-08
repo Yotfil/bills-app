@@ -1,5 +1,6 @@
 import { formatCop, formatForeignAmount } from '../../lib/currency';
 import { formatDayLabel, formatMonthLabel, formatTime, monthKey } from '../../lib/date';
+import { CARD_REFUND_CONCEPT, isCardRefund } from '../../domain/cardRefund';
 import type { TransactionType } from '../../domain/types';
 import type { TransactionRowProps } from './TransactionRowProps';
 
@@ -46,7 +47,9 @@ export function TransactionRow({
     txn.periodMonth && txn.periodMonth !== monthKey(txn.date)
       ? formatMonthLabel(txn.periodMonth)
       : null;
-  const subtitle = [showDay ? formatDayLabel(txn.date) : null, TYPE_LABEL[txn.type], methodName]
+  // Un ingreso que llega a una tarjeta es una devolución o un cashback (D4): bajó su deuda.
+  const typeLabel = isCardRefund(txn) ? CARD_REFUND_CONCEPT : TYPE_LABEL[txn.type];
+  const subtitle = [showDay ? formatDayLabel(txn.date) : null, typeLabel, methodName]
     .filter(Boolean)
     .join(' · ');
 
@@ -81,7 +84,9 @@ export function TransactionRow({
           {/* Movimiento en divisa: el COP es la conversión; el monto original va con
               su signo (en un ajuste, el de la dirección de la reconciliación). En una
               transferencia cross-moneda, la pata de origen sale (−) y la de destino
-              entra (+), cada una en su propia moneda. */}
+              entra (+), cada una en su propia moneda. En un abono a la deuda en divisa
+              de una tarjeta (D3), los pesos salieron de la cuenta y la divisa es lo
+              abonado: va con el signo del abono (−). */}
           {txn.foreignAmount != null && txn.foreignCurrency && (
             <span className="text-[11px] text-slate-400">
               {txn.type === 'transfer'
@@ -98,7 +103,8 @@ export function TransactionRow({
           )}
           {txn.destinationForeignAmount != null && txn.destinationForeignCurrency && (
             <span className="text-[11px] text-slate-400">
-              +{formatForeignAmount(txn.destinationForeignAmount)} {txn.destinationForeignCurrency}
+              {txn.type === 'debt_payment' ? SIGN.debt_payment : '+'}
+              {formatForeignAmount(txn.destinationForeignAmount)} {txn.destinationForeignCurrency}
             </span>
           )}
           {time && <span className="text-xs text-slate-400">{time}</span>}

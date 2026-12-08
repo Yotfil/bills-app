@@ -49,4 +49,9 @@ describe('missedEntriesOn', () => {
     expect(missedEntriesOn([], YESTERDAY, dayOf)).toBe(false);
     expect(missedEntriesOn([on('2026-12-05')], YESTERDAY, dayOf)).toBe(false);
   });
+
+  it('un gasto anotado a mano y luego enlazado a un fijo ("Ya lo anoté") sigue contando', () => {
+    const linked = on(YESTERDAY, { fixedMonthlyId: 'fx-luz', fixedLinkedByOwner: true });
+    expect(missedEntriesOn([on('2026-12-01'), linked], YESTERDAY, dayOf)).toBe(false);
+  });
 });

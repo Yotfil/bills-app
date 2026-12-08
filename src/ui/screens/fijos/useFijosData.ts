@@ -77,7 +77,21 @@ export function useFijosData(month: string) {
 
   // Totales = gastos (sin anidados) + presupuestos de checklist (su tope cuenta; nunca 'allocated').
   const fixedPart = fixedTotals(gastosItems);
-  const budgetPart = budgetChecklistTotals(inChecklistBudgets, month, consumedForCategory);
+  // El pago de un fijo suelto de una categoría con presupuesto ya está en `fixedPart`: sin esto,
+  // "Pagado" lo sumaría dos veces (como fijo y como gasto de la categoría).
+  const looseFixedIds = new Set(gastosItems.map((f) => f.id));
+  const paidByLooseFixed = (categoryId: string) =>
+    budgetStatus(
+      monthTxns.filter((t) => t.fixedMonthlyId !== null && looseFixedIds.has(t.fixedMonthlyId)),
+      categoryId,
+      0,
+    ).consumed;
+  const budgetPart = budgetChecklistTotals(
+    inChecklistBudgets,
+    month,
+    consumedForCategory,
+    paidByLooseFixed,
+  );
   const totals = {
     pendingAmount: fixedPart.pendingAmount + budgetPart.pendingAmount,
     allocatedAmount: fixedPart.allocatedAmount,
@@ -91,8 +105,6 @@ export function useFijosData(month: string) {
   };
 
   const activeTemplates = templates.filter((t) => t.active && !t.archived);
-  const unpaid = gastosItems.filter((f) => f.status !== 'paid');
-
   // Diferencias plantilla→mes (§5.10). Mientras algo carga no hay diff: sin plantillas, todos los
   // fijos del mes parecerían huérfanos y caerían en "Quitar"; y al cambiar de mes, `fijos` sigue
   // trayendo los del mes anterior hasta que llega el nuevo.
@@ -117,7 +129,6 @@ export function useFijosData(month: string) {
     presupuestosCount,
     totals,
     activeTemplates,
-    unpaid,
     syncDiff,
     syncReady,
     hasSyncChanges,
@@ -126,8 +137,11 @@ export function useFijosData(month: string) {
     accounts: rawAccounts.filter((a) => !a.archived),
     cards: rawCards.filter((c) => !c.archived),
     loans: rawLoans.filter((l) => !l.archived),
+    allAccounts: rawAccounts, // con las archivadas: "Ya lo anoté" mira de qué cuenta salió cada movimiento
     allCards: rawCards,
     allLoans: rawLoans,
     categories,
+    // Todos los movimientos: "Ya lo anoté" elige entre ellos con qué enlazar un fijo (D2).
+    transactions,
   };
 }

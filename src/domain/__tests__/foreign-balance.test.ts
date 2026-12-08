@@ -100,6 +100,19 @@ describe('cardForeignDebtEntries', () => {
   it('sin deudas en divisa → []', () => {
     expect(cardForeignDebtEntries(makeCard({}))).toEqual([]);
   });
+
+  // Sumar flotantes deja ruido: 19,99 + 5,99 + 3,03 − 29,01 da −3,55e-15, no 0. Una deuda pagada
+  // completa no debe seguir en la lista (ni reconciliar ni Recalcular la corregirían).
+  it('una deuda que quedó en cero con ruido de flotantes no se lista', () => {
+    const paidOff = 19.99 + 5.99 + 3.03 - 29.01;
+    expect(paidOff).not.toBe(0);
+    expect(cardForeignDebtEntries(makeCard({ foreignDebts: { USD: paidOff } }))).toEqual([]);
+  });
+
+  it('los montos salen redondeados a centavos', () => {
+    const card = makeCard({ foreignDebts: { USD: 19.99 + 5.99 + 3.03 } });
+    expect(cardForeignDebtEntries(card)).toEqual([{ currency: 'USD', amount: 29.01 }]);
+  });
 });
 
 describe('cardTotalDebtCop', () => {

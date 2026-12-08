@@ -22,6 +22,20 @@ export function fromDateInputValue(value: string): Timestamp {
   return Timestamp.fromDate(new Date(year ?? 1970, (month ?? 1) - 1, day ?? 1, 12, 0, 0));
 }
 
+/**
+ * ¿El valor de un `<input type="date">` es una fecha completa? El campo se puede vaciar (el selector
+ * tiene "Borrar"), y `fromDateInputValue('')` no falla: devuelve el año 1900. Quien guarde una fecha
+ * escrita por el dueño revisa esto antes.
+ */
+export function isDateInputValue(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(year, month - 1, day);
+  // Un día que no existe (31 de febrero) se correría al mes siguiente.
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+}
+
 /** Clave de día local 'YYYY-MM-DD' para agrupar transacciones (§8.2). */
 export function dayKey(ts: Timestamp): string {
   return toDateInputValue(ts);
