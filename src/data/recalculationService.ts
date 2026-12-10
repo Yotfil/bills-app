@@ -53,7 +53,7 @@ const OFFLINE_MESSAGE =
 // El tope se agota también CON red: si el almacenamiento local del dispositivo se cuelga (iPhone), lo
 // pendiente nunca se confirma. Por eso este aviso no le echa la culpa solo a la conexión.
 const SYNC_TIMEOUT_MESSAGE =
-  'Recalcular no pudo confirmar lo último que anotaste con el servidor. Si tu red está bien, cierra la app del todo, vuelve a abrirla e inténtalo de nuevo.';
+  'Recalcular no pudo confirmar lo último que anotaste con el servidor. Inténtalo de nuevo más tarde.';
 
 /** Cómo terminó una corrección: se escribió, o los saldos cambiaron desde la vista previa y no. */
 export type RecalculationOutcome = 'applied' | 'stale';
