@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { useAuthSync } from './ui/hooks/useAuthSync';
+import { useStorageHangWatch } from './ui/hooks/useStorageHangWatch';
 import { useUserSettings } from './ui/hooks/useUserSettings';
 import { useSessionStore } from './store/sessionStore';
 import { LoginScreen } from './ui/screens/LoginScreen';
@@ -62,6 +63,8 @@ const SubscriptionsScreen = lazy(() =>
 //   unauthenticated → pantalla de login
 //   authenticated   → la app (router + barra inferior)
 function App() {
+  // Primero: si el almacenamiento local del dispositivo se cuelga (iPhone), ni la sesión resuelve.
+  useStorageHangWatch();
   useAuthSync();
   const status = useSessionStore((s) => s.status);
   const access = useSessionStore((s) => s.access);
