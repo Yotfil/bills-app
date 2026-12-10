@@ -7,6 +7,7 @@ import { buildUsageExport } from '../../domain/usage';
 import { APP_VERSION } from '../../lib/appVersion';
 import { todayIsoDate } from '../../lib/date';
 import { downloadJson } from '../../lib/download';
+import { requestStorageCheck } from '../../lib/storageCheck';
 import { describeError } from '../../lib/firebaseError';
 
 type ExportState =
@@ -33,7 +34,12 @@ export function UsageLogSection() {
       flushUsage(); // incluye lo que aún estaba en cola en este dispositivo
       const days = await listUsageDays(uid, { from: from || undefined, to: to || undefined });
       const file = buildUsageExport(days, APP_VERSION, new Date());
-      if (file.totalEvents > 0) downloadJson(`mis-luks-uso-${todayIsoDate()}.json`, file);
+      if (file.totalEvents > 0) {
+        downloadJson(`mis-luks-uso-${todayIsoDate()}.json`, file);
+        // En el iPhone, al cerrarse la ventana de "guardar archivo" el almacenamiento local puede
+        // quedar colgado: se le pide al vigilante que revise de cerca y recargue si pasa.
+        requestStorageCheck();
+      }
       setState({ kind: 'done', days: file.days.length, events: file.totalEvents });
     } catch (err) {
       setState({ kind: 'error', message: describeError(err) });
