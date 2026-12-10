@@ -50,6 +50,10 @@ const PENDING_WRITES_TIMEOUT_MS = 20_000;
 
 const OFFLINE_MESSAGE =
   'Recalcular necesita conexión para leer lo último del servidor. Revisa tu red e inténtalo de nuevo.';
+// El tope se agota también CON red: si el almacenamiento local del dispositivo se cuelga (iPhone), lo
+// pendiente nunca se confirma. Por eso este aviso no le echa la culpa solo a la conexión.
+const SYNC_TIMEOUT_MESSAGE =
+  'Recalcular no pudo confirmar lo último que anotaste con el servidor. Inténtalo de nuevo más tarde.';
 
 /** Cómo terminó una corrección: se escribió, o los saldos cambiaron desde la vista previa y no. */
 export type RecalculationOutcome = 'applied' | 'stale';
@@ -64,7 +68,8 @@ function requireDb(): Firestore {
 
 /**
  * Espera a que el servidor confirme las escrituras pendientes de este dispositivo: si no, la lectura
- * vería un saldo que todavía no incluye lo último anotado. Sin señal nunca llega, así que tiene tope.
+ * vería un saldo que todavía no incluye lo último anotado. Sin señal (o con el almacenamiento local
+ * colgado) nunca llega, así que tiene tope.
  */
 async function waitForServerSync(firestore: Firestore): Promise<void> {
   // Sin red ni lo pendiente se confirma ni el servidor responde: avisar de una vez, sin esperar el tope.
@@ -72,7 +77,7 @@ async function waitForServerSync(firestore: Firestore): Promise<void> {
     throw new Error(OFFLINE_MESSAGE);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(OFFLINE_MESSAGE)), PENDING_WRITES_TIMEOUT_MS);
+    timer = setTimeout(() => reject(new Error(SYNC_TIMEOUT_MESSAGE)), PENDING_WRITES_TIMEOUT_MS);
   });
   try {
     await Promise.race([waitForPendingWrites(firestore), timeout]);
