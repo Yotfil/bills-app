@@ -5,7 +5,6 @@ import { checkFirestoreCache } from '../../data/firestoreCacheProbe';
 import { checkIndexedDb } from '../../data/indexedDbProbe';
 import { track } from '../../data/usageTracker';
 import { HANG_RELOAD_COOLDOWN_MS } from '../../domain/storageHang';
-import { requestStorageCheck } from '../../lib/storageCheck';
 import { useSessionStore } from '../../store/sessionStore';
 import { useToastStore } from '../../store/toastStore';
 
@@ -227,34 +226,26 @@ describe('useStorageHangWatch', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it('tras un pedido (descarga del registro) revisa cada 3 s y recarga en cuanto se cuelga', async () => {
-    probe.mockResolvedValueOnce('ok').mockResolvedValueOnce('ok').mockResolvedValue('hung');
+  it('si la recarga sirvió (revisión sana), un cuelgue nuevo vuelve a recargar aunque sea enseguida', async () => {
+    signIn('u1');
+    sessionStorage.setItem('storage-hang-reload-at', String(Date.now() - 5_000));
+    probe.mockResolvedValueOnce('ok').mockResolvedValue('hung');
     const reload = vi.fn();
     renderHook(() => useStorageHangWatch(reload));
-    await vi.advanceTimersByTimeAsync(0);
-    requestStorageCheck(); // revisa ya: todavía sano (la ventana de guardar sigue abierta)
-    await vi.advanceTimersByTimeAsync(0);
-    expect(reload).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(3_000);
+    await vi.advanceTimersByTimeAsync(0); // sana tras la recarga: se levanta el seguro
+    expect(sessionStorage.getItem('storage-hang-reload-at')).toBeNull();
+    await vi.advanceTimersByTimeAsync(30_000); // se cuelga otra vez, a los 35 s de la recarga
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(track).toHaveBeenCalledWith(
-      'storage_hang',
-      expect.objectContaining({ trigger: 'request', action: 'reload' }),
-    );
+    expect(useToastStore.getState().error).toBeNull();
   });
 
-  it('la revisión de cerca dura un minuto y luego vuelve al ritmo normal', async () => {
+  it('sin sesión no se levanta el seguro (no se pudo comprobar la caché de Firestore)', async () => {
+    const mark = String(Date.now() - 5_000);
+    sessionStorage.setItem('storage-hang-reload-at', mark);
     probe.mockResolvedValue('ok');
     renderHook(() => useStorageHangWatch(vi.fn()));
     await vi.advanceTimersByTimeAsync(0);
-    requestStorageCheck();
-    await vi.advanceTimersByTimeAsync(60_000);
-    const afterCloseWatch = probe.mock.calls.length;
-    expect(afterCloseWatch).toBeGreaterThan(15);
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(probe.mock.calls.length - afterCloseWatch).toBeLessThanOrEqual(2);
-    // Deja rastro de lo que vieron las sondas (para diagnosticar si en el iPhone no recarga).
-    expect(track).toHaveBeenCalledWith('storage_check', { idb: 'ok', firestore: 'skipped' });
+    expect(sessionStorage.getItem('storage-hang-reload-at')).toBe(mark);
   });
 
   it('revisa al recuperar el foco (se cerró una ventana del sistema sin cambiar la visibilidad)', async () => {
