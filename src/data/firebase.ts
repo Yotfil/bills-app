@@ -40,8 +40,16 @@ export const auth: Auth | null = app ? getAuth(app) : null;
 
 // Persistencia offline obligatoria (CLAUDE.md §3): la app debe funcionar sin señal
 // y sincronizar al reconectar.
+//
+// Long polling forzado: en Safari/iPhone (WebKit) el canal en streaming de Firestore se puede trabar.
+// La conexión sigue abierta, pero los datos no llegan a la app ni sube lo anotado, hasta cerrarla y
+// abrirla. En el iPhone pasaba tras "Recalcular saldos" y "Descargar registro", que abren consultas
+// nuevas; en WebKit con el emulador, al arrancar (5 de 7 veces). La auto-detección (activa por defecto)
+// no lo rescata una vez abierto el canal. Con long polling no se reprodujo (0 de 16); cuesta algo más de
+// tráfico y latencia, que en esta app no se nota.
 export const db: Firestore | null = app
   ? initializeFirestore(app, {
+      experimentalForceLongPolling: true,
       localCache: persistentLocalCache({
         tabManager: persistentMultipleTabManager(),
       }),
