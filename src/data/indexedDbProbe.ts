@@ -4,12 +4,13 @@
 // guarda ahí antes de entregar datos (persistencia offline, CLAUDE.md §3), así que con IndexedDB colgado
 // la red sigue viva pero la app no recibe nada ni sube lo anotado. La sonda usa una base propia y
 // diminuta: no toca la de Firestore.
+import type { StorageHealth } from '../domain/storageHang';
 import type { IndexedDbProbeOptions } from './IndexedDbProbeOptions';
 
 export type { IndexedDbProbeOptions } from './IndexedDbProbeOptions';
 
 /** 'ok' responde; 'hung' no respondió a tiempo; 'unavailable' no existe o falló con error. */
-export type IndexedDbHealth = 'ok' | 'hung' | 'unavailable';
+export type IndexedDbHealth = StorageHealth;
 
 const PROBE_DB = 'mis-luks-sonda';
 const PROBE_STORE = 'sonda';
@@ -70,7 +71,7 @@ function probeOnce(factory: IDBFactory, timeoutMs: number): Promise<IndexedDbHea
 
 /**
  * Dice si IndexedDB responde. Solo devuelve 'hung' si NINGÚN intento respondió a tiempo. Nunca lanza.
- * Un error (modo privado, sin espacio) es 'unavailable': no es el cuelgue y recargar no lo arregla.
+ * Un error es 'unavailable'; quien llama decide si cuenta como roto (`isStorageBroken`).
  */
 export async function checkIndexedDb(
   options: IndexedDbProbeOptions = {},
