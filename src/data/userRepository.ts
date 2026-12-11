@@ -15,7 +15,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db } from './firebase';
-import { seedBaseCategories } from './categoryRepository';
+import { ensureSystemCategories, seedBaseCategories } from './categoryRepository';
 import type { UserSettings } from '../domain/types';
 
 const CURRENT_SCHEMA_VERSION = 1;
@@ -46,6 +46,14 @@ export async function ensureUserSettings(uid: string): Promise<void> {
   // datos que borró las categorías pero dejó `users/{uid}`) quedaba atrapada sin ellas y la
   // plantilla sugerida no podía crear nada. Llamarla siempre la hace auto-reparable.
   await seedBaseCategories(uid);
+
+  // Las categorías de sistema nuevas ("Costos del banco", D6) a quien ya tenía categorías. No detiene el
+  // arranque si falla (p. ej. sin conexión): se reintenta en el próximo inicio de sesión.
+  try {
+    await ensureSystemCategories(uid);
+  } catch (error) {
+    console.warn('No se pudieron asegurar las categorías de sistema', error);
+  }
 }
 
 /** Se suscribe a los ajustes del usuario (incluye onboardingCompleted). null si no existe. */
