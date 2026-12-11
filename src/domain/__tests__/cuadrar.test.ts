@@ -2,9 +2,12 @@ import { describe, it, expect } from 'vitest';
 import {
   buildCuadreMovement,
   cuadreAfterEdit,
+  cuadreCurrencyError,
   cuadreDirection,
   cuadreNeedsRecalculation,
   cuadreReasons,
+  cuadreRegisteredValue,
+  daysSinceCuadre,
 } from '../cuadrar';
 import { transactionDelta } from '../ledger';
 import { foreignDelta } from '../foreignLedger';
@@ -12,7 +15,16 @@ import { foreignCardDelta } from '../foreignCardLedger';
 import { planRecalculation } from '../recalculation';
 import { validateTransaction } from '../validation';
 import type { BuildCuadreInput } from '../cuadrar';
-import { accountRef, cardRef, loanRef, makeAccount, makeCard, makeTxn, STUB_TS } from './fixtures';
+import {
+  accountRef,
+  cardRef,
+  loanRef,
+  makeAccount,
+  makeCard,
+  makeLoan,
+  makeTxn,
+  STUB_TS,
+} from './fixtures';
 
 // Etapa 2, PR 10 (D5, D15): a qué se debió la diferencia de un cuadre y qué movimiento crea cada motivo.
 
@@ -425,5 +437,54 @@ describe('Motivo al editar un movimiento de cuadre', () => {
   it('sin motivo previo no le pone uno', () => {
     expect(cuadreAfterEdit(null, { type: 'expense', destination: null })).toBeNull();
     expect(cuadreAfterEdit(undefined, { type: 'expense', destination: null })).toBeNull();
+  });
+});
+
+describe('Contra qué valor se cuadra cada entidad (PR 11)', () => {
+  const pesos = makeAccount({ cachedBalance: 500_000 });
+  const usd = makeAccount({ foreignCurrency: 'USD', foreignAmount: 120.5, cachedBalance: 480_000 });
+  const card = makeCard({ cachedDebt: 900_000, foreignDebts: { USD: 30 } });
+  const loan = makeLoan({ cachedBalance: 10_000_000 });
+
+  it('la cuenta en pesos por su saldo; la de divisa por su saldo en esa moneda', () => {
+    expect(cuadreRegisteredValue({ kind: 'account', entity: pesos }, null)).toBe(500_000);
+    expect(cuadreRegisteredValue({ kind: 'account', entity: usd }, 'USD')).toBe(120.5);
+  });
+
+  it('la tarjeta por su deuda en pesos o por la de la divisa (0 si no debe nada en ella)', () => {
+    expect(cuadreRegisteredValue({ kind: 'card', entity: card }, null)).toBe(900_000);
+    expect(cuadreRegisteredValue({ kind: 'card', entity: card }, 'USD')).toBe(30);
+    expect(cuadreRegisteredValue({ kind: 'card', entity: card }, 'EUR')).toBe(0);
+  });
+
+  it('el crédito por su saldo', () => {
+    expect(cuadreRegisteredValue({ kind: 'loan', entity: loan }, null)).toBe(10_000_000);
+  });
+
+  it('una cuenta solo se cuadra en su moneda y un crédito solo en pesos', () => {
+    expect(cuadreCurrencyError({ kind: 'account', entity: pesos }, null)).toBeNull();
+    expect(cuadreCurrencyError({ kind: 'account', entity: pesos }, 'USD')).not.toBeNull();
+    expect(cuadreCurrencyError({ kind: 'account', entity: usd }, null)).not.toBeNull();
+    expect(cuadreCurrencyError({ kind: 'account', entity: usd }, 'USD')).toBeNull();
+    expect(cuadreCurrencyError({ kind: 'card', entity: card }, 'EUR')).toBeNull();
+    expect(cuadreCurrencyError({ kind: 'loan', entity: loan }, 'USD')).not.toBeNull();
+  });
+});
+
+describe('Días desde el último cuadre', () => {
+  const now = new Date(2026, 11, 10, 9, 0);
+
+  it('nunca cuadrada: null', () => {
+    expect(daysSinceCuadre(null, now)).toBeNull();
+  });
+
+  it('cuenta días de calendario, no horas', () => {
+    expect(daysSinceCuadre(new Date(2026, 11, 10, 8, 0), now)).toBe(0);
+    expect(daysSinceCuadre(new Date(2026, 11, 9, 23, 0), now)).toBe(1);
+    expect(daysSinceCuadre(new Date(2026, 11, 4, 12, 0), now)).toBe(6);
+  });
+
+  it('una fecha en el futuro (reloj adelantado de otro dispositivo) cuenta como hoy', () => {
+    expect(daysSinceCuadre(new Date(2026, 11, 11, 8, 0), now)).toBe(0);
   });
 });

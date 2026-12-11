@@ -12,10 +12,12 @@ import { buildForeignReconcileNote, roundForeign } from './foreignLedger';
 import type { AdjustmentDirection, CuadreReason, EntityRef, TransactionDraft } from './types';
 import type { BuildCuadreInput } from './BuildCuadreInput';
 import type { CuadreContext } from './CuadreContext';
+import type { CuadreSubject } from './CuadreSubject';
 import type { RecalculationPlan } from './RecalculationPlan';
 
 export type { BuildCuadreInput } from './BuildCuadreInput';
 export type { CuadreContext } from './CuadreContext';
+export type { CuadreSubject } from './CuadreSubject';
 
 /** Concepto con que queda cada movimiento en el Registro. */
 const CONCEPTS: Record<CuadreReason, string> = {
@@ -204,4 +206,46 @@ export function cuadreNeedsRecalculation(
       change.currency === currency &&
       change.measure !== 'cop_reference',
   );
+}
+
+/**
+ * El valor que sigue la app y contra el que se cuadra (D15, la caché), en la moneda del cuadre: el saldo
+ * de una cuenta (en su divisa si es en moneda extranjera), la deuda de una tarjeta (la de pesos o la de
+ * una divisa) o el saldo de un crédito.
+ */
+export function cuadreRegisteredValue(subject: CuadreSubject, currency: string | null): number {
+  switch (subject.kind) {
+    case 'account':
+      return currency ? (subject.entity.foreignAmount ?? 0) : subject.entity.cachedBalance;
+    case 'card':
+      return currency ? (subject.entity.foreignDebts?.[currency] ?? 0) : subject.entity.cachedDebt;
+    case 'loan':
+      return subject.entity.cachedBalance;
+  }
+}
+
+/**
+ * ¿Se puede cuadrar en esta moneda? Una cuenta se cuadra en SU moneda (§5.1: monomoneda); una tarjeta, en
+ * pesos o en cualquier divisa; un crédito, solo en pesos. Devuelve el motivo del rechazo, o null.
+ */
+export function cuadreCurrencyError(
+  subject: CuadreSubject,
+  currency: string | null,
+): string | null {
+  if (subject.kind === 'account') {
+    const own = subject.entity.foreignCurrency ?? null;
+    return own === currency ? null : 'Una cuenta se cuadra en su propia moneda.';
+  }
+  if (subject.kind === 'loan' && currency) return 'Un crédito se cuadra en pesos.';
+  return null;
+}
+
+/**
+ * Días de calendario desde el último cuadre hasta hoy (0 = hoy), o null si nunca se ha cuadrado. Cuenta
+ * días, no horas: lo cuadrado anoche a las 11 p. m. fue "ayer" esta mañana.
+ */
+export function daysSinceCuadre(cuadradaAt: Date | null, now: Date): number | null {
+  if (!cuadradaAt) return null;
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return Math.max(0, Math.round((startOfDay(now) - startOfDay(cuadradaAt)) / 86_400_000));
 }

@@ -22,5 +22,9 @@ export interface Loan extends BaseDoc, Archivable {
   // Vínculo con la cuota: es IMPLÍCITO. Un fijo de tipo 'abono a deuda' cuyo `debtTargetId`
   // apunte a este crédito ES su cuota (§5.6). Ligados, comparten el valor y el estado de pago
   // del mes: pagar/deshacer en un lado se refleja en el otro. (No hay campo de vínculo aquí.)
+  // Cuándo se cuadró por última vez contra el banco (Cuadrar, Etapa 2, PR 11): para "Cuadrada hace N
+  // días". Lo escribe el cuadre, también uno sin diferencia (que no crea movimiento). Ausente o null =
+  // nunca se ha cuadrado con la hoja nueva.
+  cuadradaAt?: Timestamp | null;
   // DERIVADO: progress = 1 - (cachedBalance / originalAmount)
 }
