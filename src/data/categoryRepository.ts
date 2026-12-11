@@ -15,6 +15,7 @@ import {
   type CreateInput,
   type UpdateInput,
 } from './crud';
+import { BANK_COSTS_CATEGORY_NAME } from '../domain/reports';
 import type { Category } from '../domain/types';
 import type { NewCategory } from './NewCategory';
 
@@ -23,12 +24,9 @@ export type { NewCategory } from './NewCategory';
 /** Id estable de la categoría de sistema de ajustes, útil para la reconciliación (§5.7). */
 export const ADJUSTMENT_CATEGORY_NAME = 'Ajuste / Reconciliación';
 
-/**
- * Categoría de sistema de los costos del banco (D6; Etapa 2, PR 10): 4x1000, comisiones, cuota de
- * manejo, intereses y seguros que atrapa Cuadrar. No entra en los reportes de gasto: se ve aparte
- * (`reports.totalBankCosts`).
- */
-export const BANK_COSTS_CATEGORY_NAME = 'Costos del banco';
+// Categoría de sistema de los costos del banco (D6; Etapa 2, PR 10). El nombre vive en el dominio, que
+// la reconoce en los reportes (`reports.bankCostsCategoryIds`, `totalBankCosts`).
+export { BANK_COSTS_CATEGORY_NAME };
 
 /** Nombre de la categoría base que agrupa las suscripciones (§6), usado por el módulo §15. */
 export const SUBSCRIPTIONS_CATEGORY_NAME = 'Suscripciones';

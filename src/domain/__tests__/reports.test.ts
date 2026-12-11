@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  bankCostsCategoryIds,
   budgetStatus,
   spendByCategory,
   spendExcludedCategoryIds,
@@ -184,7 +185,22 @@ describe('Categorías fuera de los reportes de gasto (D6)', () => {
         financeCost: 320_000,
       }),
     ];
-    expect(totalBankCosts(withCuota, 'banco')).toBe(474_000);
+    expect(totalBankCosts(withCuota, new Set(['banco']))).toBe(474_000);
+  });
+
+  it('reconoce la categoría de sistema por su nombre, aunque esté repetida', () => {
+    const ids = bankCostsCategoryIds([
+      { id: 'banco', name: 'Costos del banco', isSystem: true },
+      { id: 'banco-2', name: 'Costos del banco', isSystem: true },
+      { id: 'mia', name: 'Costos del banco', isSystem: false },
+      { id: 'ajuste', name: 'Ajuste / Reconciliación', isSystem: true },
+    ]);
+    expect([...ids].sort()).toEqual(['banco', 'banco-2']);
+    const twoCats = [
+      makeTxn({ type: 'expense', amount: 4_000, categoryId: 'banco' }),
+      makeTxn({ type: 'expense', amount: 6_000, categoryId: 'banco-2' }),
+    ];
+    expect(totalBankCosts(twoCats, ids)).toBe(10_000);
   });
 
   it('sin la categoría aún creada, solo cuentan los intereses de las cuotas', () => {
@@ -196,6 +212,6 @@ describe('Categorías fuera de los reportes de gasto (D6)', () => {
       categoryId: null,
       financeCost: 90_000,
     });
-    expect(totalBankCosts([...txns, cuota], null)).toBe(90_000);
+    expect(totalBankCosts([...txns, cuota], new Set())).toBe(90_000);
   });
 });
