@@ -185,6 +185,26 @@ describe('computeDisponible', () => {
     expect(result.shortfall).toBe(650_000);
   });
 
+  // D31: "Te faltan $X" es cuánto tiene que entrar para cubrir los fijos sin pagar. Con una cuenta en
+  // negativo eso incluye el sobregiro: el fijo no se puede pagar sin antes tapar el hueco.
+  it('con una cuenta en negativo y fijos sin pagar, lo que falta incluye el sobregiro (D31)', () => {
+    const sobregirada = makeAccount({ id: 'sobregirada', cachedBalance: -500_000 });
+    const result = computeDisponible({
+      accounts: [sobregirada],
+      monthFixeds: [
+        makeFixed({
+          id: 'agua',
+          month: MONTH,
+          budgetedAmount: 10_000,
+          paymentMethod: accountRef('sobregirada'),
+        }),
+      ],
+      month: MONTH,
+    });
+    expect(result.total).toBe(-510_000);
+    expect(result.shortfall).toBe(510_000);
+  });
+
   it('sin fijos por pagar no falta nada para cubrirlos, aunque las cuentas estén en negativo (D31)', () => {
     const sobregirada = makeAccount({ id: 'sobregirada', cachedBalance: -80_000 });
     const result = computeDisponible({
