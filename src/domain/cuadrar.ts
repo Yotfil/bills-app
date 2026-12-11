@@ -152,6 +152,36 @@ function expenseFrom(entity: EntityRef, categoryId: string): ReturnType<typeof m
   };
 }
 
+/** ¿El motivo de un cuadre corresponde al tipo y las patas del movimiento (D5)? */
+export function cuadreMatchesMovement(
+  reason: CuadreReason,
+  txn: Pick<TransactionDraft, 'type' | 'destination'>,
+): boolean {
+  switch (reason) {
+    case 'unrecorded_expense':
+    case 'bank_cost':
+      return txn.type === 'expense';
+    case 'income':
+      return txn.type === 'income' && txn.destination?.kind === 'account';
+    case 'card_refund':
+      return txn.type === 'income' && txn.destination?.kind === 'card';
+    case 'unknown':
+      return txn.type === 'adjustment';
+  }
+}
+
+/**
+ * Motivo que conserva un movimiento de cuadre al EDITARLO: el que tenía, si todavía corresponde al
+ * movimiento editado; si no (p. ej. un ingreso que pasó a transferencia), ninguno. Así cambiar la nota
+ * de un costo del banco no lo deja inválido, y lo editado no sigue contando como lo que ya no es.
+ */
+export function cuadreAfterEdit(
+  previous: CuadreReason | null | undefined,
+  edited: Pick<TransactionDraft, 'type' | 'destination'>,
+): CuadreReason | null {
+  return previous && cuadreMatchesMovement(previous, edited) ? previous : null;
+}
+
 /**
  * ¿Hay que recalcular antes de cuadrar esta entidad (D15)? Sí cuando la vista previa de Recalcular trae
  * algún cambio para ella: su caché no coincide con sus movimientos, y cuadrar contra esa caché dejaría

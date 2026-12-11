@@ -2,6 +2,7 @@
 // inválida NO se debe poder guardar. `validateTransaction` devuelve la lista de errores
 // (vacía = válida); `assertValidTransaction` lanza si hay alguno.
 import { isCardRefund } from './cardRefund';
+import { cuadreMatchesMovement } from './cuadrar';
 import { isLoanPayment } from './loanCost';
 import type { TransactionDraft } from './types';
 
@@ -230,28 +231,11 @@ export function validateTransaction(txn: TransactionDraft): ValidationError[] {
   // Motivo de un cuadre (D5): cada motivo crea un tipo de movimiento. Uno que no le corresponde (un
   // "No sé" que no es ajuste, una devolución que no llega a una tarjeta) se rechaza, para que lo "sin
   // explicar" y los reportes no cuenten de más ni de menos.
-  if (txn.cuadre && !cuadreMatchesMovement(txn)) {
+  if (txn.cuadre && !cuadreMatchesMovement(txn.cuadre, txn)) {
     errors.push('cuadre_reason_mismatch');
   }
 
   return errors;
-}
-
-/** ¿El motivo del cuadre corresponde al tipo y las patas del movimiento (D5)? */
-function cuadreMatchesMovement(txn: TransactionDraft): boolean {
-  switch (txn.cuadre) {
-    case 'unrecorded_expense':
-    case 'bank_cost':
-      return txn.type === 'expense';
-    case 'income':
-      return txn.type === 'income' && txn.destination?.kind === 'account';
-    case 'card_refund':
-      return txn.type === 'income' && txn.destination?.kind === 'card';
-    case 'unknown':
-      return txn.type === 'adjustment';
-    default:
-      return true;
-  }
 }
 
 /**

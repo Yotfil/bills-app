@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildCuadreMovement,
+  cuadreAfterEdit,
   cuadreDirection,
   cuadreNeedsRecalculation,
   cuadreReasons,
@@ -368,5 +369,26 @@ describe('Contra qué se calcula el cuadre (D15)', () => {
       transactions: [makeTxn({ amount: 5_000, source: accountRef('acc-1') })],
     });
     expect(cuadreNeedsRecalculation(plan, accountRef('acc-1'))).toBe(false);
+  });
+});
+
+describe('Motivo al editar un movimiento de cuadre', () => {
+  it('se conserva mientras corresponda al movimiento editado', () => {
+    expect(cuadreAfterEdit('bank_cost', { type: 'expense', destination: null })).toBe('bank_cost');
+    expect(cuadreAfterEdit('unknown', { type: 'adjustment', destination: null })).toBe('unknown');
+  });
+
+  it('se pierde si el movimiento pasó a ser otra cosa', () => {
+    expect(
+      cuadreAfterEdit('income', { type: 'transfer', destination: accountRef('b') }),
+    ).toBeNull();
+    expect(
+      cuadreAfterEdit('card_refund', { type: 'income', destination: accountRef('b') }),
+    ).toBeNull();
+  });
+
+  it('sin motivo previo no le pone uno', () => {
+    expect(cuadreAfterEdit(null, { type: 'expense', destination: null })).toBeNull();
+    expect(cuadreAfterEdit(undefined, { type: 'expense', destination: null })).toBeNull();
   });
 });
