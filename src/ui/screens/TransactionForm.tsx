@@ -25,6 +25,8 @@ import {
 import { validateTransaction, validationErrorMessage } from '../../domain/validation';
 import { cardPaymentCurrencies } from '../../domain/cardDebtPayment';
 import { cuadreAfterEdit } from '../../domain/cuadrar';
+import { cuadreReasonLabel } from './cuadrar/cuadreTexts';
+import { buildEntityNameLookup } from '../../lib/entityRef';
 import { CARD_REFUND_CONCEPT, isCardRefund } from '../../domain/cardRefund';
 import {
   accountCurrencyErrorMessage,
@@ -75,6 +77,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   const { saveNew, saveEdit } = useQueuedTransactionSave();
 
   const activeAccounts = accounts.filter((a) => !a.archived);
+  const entityName = buildEntityNameLookup({ accounts, cards, loans });
   const activeCards = cards.filter((c) => !c.archived);
   const activeLoans = loans.filter((l) => !l.archived);
   const spendCategories = categories.filter((c) => !c.archived && !c.isSystem);
@@ -85,6 +88,12 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   // sistema y su dirección, dejando cambiar monto, cuenta/medio (cuenta, tarjeta o crédito), nota y
   // fecha. No pasa por el builder manual (que no contempla 'adjustment').
   const isAdjustment = existing?.type === 'adjustment';
+  // Un movimiento que creó Cuadrar (Etapa 2, PR 11; decisión del dueño 2026-12-10) se edita en monto,
+  // fecha y nota (y la categoría si fue "Gasto que no anoté"). Tipo, cuenta y motivo quedan fijos: para
+  // cambiar el motivo se borra y se cuadra otra vez.
+  const cuadreReason = existing?.cuadre ?? null;
+  const isCuadre = cuadreReason !== null;
+  const cuadreEntity = existing ? (existing.source ?? existing.destination) : null;
   // Un movimiento nuevo SIEMPRE abre en gasto (§5.4), con el medio del último gasto. Al cambiar de
   // tipo se prellena el medio/destino del último movimiento de ESE tipo (ver `changeType`).
   // Desde "Más opciones" de Anotar llega lo que ya se había escrito (`prefill`) y se respeta. Un medio
@@ -270,7 +279,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   const incomeAmount = entryCurrency ? (foreignCop ?? 0) : Math.round(Number(amount)) || 0;
   // Una devolución no es plata nueva: no ofrece subir presupuestos (y los que se hubieran agregado
   // antes no viajan ni bloquean).
-  const offersBoosts = type === 'income' && !isRefund;
+  const offersBoosts = type === 'income' && !isRefund && !isCuadre;
   const boostsExceedIncome = offersBoosts && boostsTotal > incomeAmount;
 
   const accountOf = (ref: EntityRef | null): Account | null =>
@@ -682,10 +691,13 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       onInputCapture={metrics.onFormEvent}
       className="flex flex-col gap-4"
     >
-      {/* Selector de tipo: gasto primero (§5.4). En un ajuste no se ofrece (no se cambia de tipo). */}
-      {isAdjustment ? (
+      {/* Selector de tipo: gasto primero (§5.4). En un ajuste o un cuadre no se ofrece (no se cambia
+          de tipo). */}
+      {isAdjustment || isCuadre ? (
         <span className="w-fit rounded-full bg-slate-100 px-4 py-1.5 text-sm text-slate-600">
-          Ajuste por reconciliación
+          {cuadreReason && cuadreEntity
+            ? `Cuadre · ${cuadreReasonLabel(cuadreEntity.kind, cuadreReason)}`
+            : 'Ajuste por reconciliación'}
         </span>
       ) : (
         <div data-field="type" className="flex gap-2 overflow-x-auto">
@@ -754,8 +766,12 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
         </>
       )}
 
-      {/* Categoría: solo en gasto, justo después del monto (§5.4). */}
-      {type === 'expense' && (
+      {/* Categoría: solo en gasto, justo después del monto (§5.4). Un costo del banco de un cuadre la
+          tiene fija (es de sistema). */}
+      {type === 'expense' && cuadreReason === 'bank_cost' && (
+        <p className="text-sm text-slate-500">Categoría: Costos del banco</p>
+      )}
+      {type === 'expense' && cuadreReason !== 'bank_cost' && (
         <div data-field="category" className="flex flex-col gap-1">
           <span className="text-xs text-slate-400">Categoría</span>
           <div className="grid grid-cols-4 gap-2">
@@ -777,8 +793,16 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
         </div>
       )}
 
+      {/* Un cuadre no cambia de cuenta: se muestra cuál, sin selector. */}
+      {isCuadre && (
+        <p className="text-sm text-slate-500">
+          {type === 'income' ? 'Entra a' : 'Sale de'}:{' '}
+          <span className="font-medium text-slate-700">{entityName(cuadreEntity)}</span>
+        </p>
+      )}
+
       {/* Origen (de dónde sale): expense/transfer/debt_payment. */}
-      {type !== 'income' && (
+      {type !== 'income' && !isCuadre && (
         <div data-field="source" className="contents">
           <SelectField
             label={
@@ -803,7 +827,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
 
       {/* Gasto con TARJETA: elegir la moneda de ESTE gasto (COP o cualquier divisa; las compras
           internacionales pueden ser en USD, EUR…). El Monto de arriba se captura en la moneda elegida. */}
-      {isCardExpense && (
+      {isCardExpense && !isCuadre && (
         <SelectField
           label="Moneda del gasto"
           value={expenseCurrency}
@@ -815,7 +839,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
 
       {/* Destino: income (cuenta, o tarjeta si es una devolución), transfer (cuenta), debt_payment
           (tarjeta o crédito). */}
-      {type === 'income' && (
+      {type === 'income' && !isCuadre && (
         <SelectField
           label="Entra a"
           value={refToValue(destination)}

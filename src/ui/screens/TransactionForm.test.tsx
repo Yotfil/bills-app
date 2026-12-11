@@ -533,6 +533,42 @@ describe('TransactionForm', () => {
     expect(draft.periodMonth).toBe('2026-11');
   });
 
+  // Etapa 2, PR 11 (decisión del dueño): un movimiento de un cuadre se edita en monto, fecha y nota;
+  // tipo, cuenta y motivo quedan fijos.
+  it('editar el costo del banco de un cuadre de un crédito deja fijos el tipo, el crédito y el motivo', async () => {
+    loansFeed.items = [{ id: 'carro', name: 'Crédito carro', archived: false }];
+    const bankCost = {
+      ...luzPayment,
+      id: 'txn-cuadre',
+      concept: 'Costos del banco',
+      amount: 150_000,
+      categoryId: 'cat-banco',
+      source: { kind: 'loan', id: 'carro' },
+      fixedMonthlyId: null,
+      periodMonth: null,
+      cuadre: 'bank_cost',
+    } as unknown as Transaction;
+    render(<TransactionForm existing={bankCost} onDone={vi.fn()} />);
+
+    expect(screen.getByText('Cuadre · Intereses y seguros')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ingreso' })).not.toBeInTheDocument();
+    expect(screen.getByText('Categoría: Costos del banco')).toBeInTheDocument();
+    expect(screen.getByText('Crédito carro')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Medio de pago')).not.toBeInTheDocument();
+
+    fillAmount('120000');
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    const mockedEdit = vi.mocked(queueTransactionEdit);
+    await vi.waitFor(() => expect(mockedEdit).toHaveBeenCalledTimes(1));
+    expect(mockedEdit.mock.calls[0]![2]).toMatchObject({
+      type: 'expense',
+      amount: 120_000,
+      categoryId: 'cat-banco',
+      source: { kind: 'loan', id: 'carro' },
+      cuadre: 'bank_cost',
+    });
+  });
+
   it('editar sin red un gasto no bloquea el formulario', async () => {
     vi.mocked(queueTransactionEdit).mockResolvedValueOnce({
       synced: new Promise(() => {}), // nunca confirma (sin red)
