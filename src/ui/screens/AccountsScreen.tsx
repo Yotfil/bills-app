@@ -5,6 +5,7 @@ import { useSessionStore } from '../../store/sessionStore';
 import { AccountForm } from './AccountForm';
 import { CuadrarSheet } from './cuadrar/CuadrarSheet';
 import { CuadradaLabel } from './cuadrar/CuadradaLabel';
+import { UnexplainedSection } from './unexplained/UnexplainedSection';
 import { ReservedBreakdownModal } from './ReservedBreakdownModal';
 import { BackButton } from '../components/BackButton';
 import { Pencil, Scale, Archive, Trash2, ChevronRight } from 'lucide-react';
@@ -89,6 +90,9 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
           + Nueva
         </button>
       </header>
+
+      {/* Lo sin explicar del mes (D7): solo en Cuentas, no en Ahorros. */}
+      {!savingsBucket && <UnexplainedSection />}
 
       {loading && <p className="text-slate-400">Cargando…</p>}
       {!loading && accounts.length === 0 && (

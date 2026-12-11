@@ -34,6 +34,17 @@ const txns = [
   { id: 't1', type: 'income', amount: 3_000_000, date: now, categoryId: null, tags: [] },
   { id: 't2', type: 'expense', amount: 200_000, date: now, categoryId: 'c1', tags: [] },
   { id: 't3', type: 'expense', amount: 4_200, date: now, categoryId: 'c-banco', tags: [] },
+  // Un cuadre "No sé" del mes (D7).
+  {
+    id: 't4',
+    type: 'adjustment',
+    amount: 15_000,
+    date: now,
+    categoryId: 'c-ajuste',
+    adjustmentDirection: 'decrease',
+    cuadre: 'unknown',
+    tags: [],
+  },
 ] as unknown as Transaction[];
 
 vi.mock('../../../data/accountRepository', () => ({
@@ -126,6 +137,17 @@ describe('DashboardScreen', () => {
     expect(screen.queryByText('Costos del banco')).not.toBeInTheDocument(); // no es una tajada
     expect(screen.getAllByText(/200\.000/).length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText(/204\.200/)).not.toBeInTheDocument();
+  });
+
+  it('muestra lo sin explicar al cuadrar del mes', () => {
+    render(
+      <MemoryRouter>
+        <DashboardScreen />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('button', { name: /Sin explicar al cuadrar/ })).toHaveTextContent(
+      /15\.000/,
+    );
   });
 
   it('oculta el acceso al onboarding cuando ya hay algo registrado (hay una cuenta)', () => {
