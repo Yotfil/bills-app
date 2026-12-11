@@ -47,6 +47,24 @@ describe('computeDisponible', () => {
     });
   });
 
+  it('un fijo que se cobra solo y aún no se ha cobrado también descuenta (D16)', () => {
+    const result = computeDisponible({
+      accounts: [nequi],
+      monthFixeds: [
+        makeFixed({
+          id: 'netflix',
+          month: MONTH,
+          budgetedAmount: 50_000,
+          autoPayDay: 20,
+          paymentMethod: accountRef('nequi'),
+        }),
+      ],
+      month: MONTH,
+    });
+    expect(result.committed).toBe(50_000);
+    expect(result.total).toBe(950_000);
+  });
+
   it('no descuentan: los que se pagan con tarjeta, los "no aplica" ni los de otro mes', () => {
     const result = computeDisponible({
       accounts: [nequi],
