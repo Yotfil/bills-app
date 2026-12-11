@@ -237,6 +237,8 @@ test('cuadrar una cuenta con "No sé" crea la diferencia sin explicar', async ({
   // cuadrada hoy. El monto aparece en Saldo y en Disponible, así que basta la primera coincidencia.
   await expect(page.getByText(copDigits(1_200_000)).first()).toBeVisible();
   await expect(page.getByText('Cuadrada hoy')).toBeVisible();
+  // Y Cuentas muestra lo sin explicar del mes (D7).
+  await expect(page.getByText('🕳️ Sin explicar este mes')).toBeVisible();
 
   // Y se creó el movimiento (aparece en el registro con su concepto).
   await tab(page, /Registro/).click();
