@@ -6,7 +6,7 @@ import type { MenuItem } from './MenuItem';
 // Pantalla "Más": administración (CLAUDE.md §8.4). Cada enlace lleva a un CRUD. Los que
 // aún no existen se irán habilitando en sus pasos del plan.
 const ITEMS: MenuItem[] = [
-  { to: '/mas/cuentas', label: 'Cuentas', hint: 'Saldos, reservado y disponible', ready: true },
+  { to: '/mas/cuentas', label: 'Cuentas', hint: 'Saldos y cuadres', ready: true },
   { to: '/mas/tarjetas', label: 'Tarjetas', hint: 'Cupo y deuda', ready: true },
   { to: '/mas/creditos', label: 'Créditos', hint: 'Amortización y progreso', ready: true },
   {

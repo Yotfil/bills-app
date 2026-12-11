@@ -63,10 +63,6 @@ vi.mock('../../data/fixedMonthlyRepository', () => ({
     cb([]);
     return () => {};
   },
-  subscribeAllocatedFixeds: (_uid: string, cb: (items: unknown[]) => void) => {
-    cb([]);
-    return () => {};
-  },
 }));
 
 beforeEach(() => {
@@ -84,20 +80,21 @@ describe('AccountsScreen', () => {
     expect(screen.getAllByText('Ahorros').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('muestra el saldo y el disponible (reservado 0 sin fijos)', () => {
+  it('cada cuenta muestra su saldo, sin reservado ni disponible por cuenta (sin "Destinado")', () => {
     renderScreen();
-    // Saldo y disponible son ambos 1.000.000 cuando no hay reservado.
-    expect(screen.getAllByText(/1\.000\.000/).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText('Disponible').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/1\.000\.000/)).toBeInTheDocument();
+    expect(screen.queryByText('Reservado')).not.toBeInTheDocument();
+    expect(screen.queryByText('Disponible')).not.toBeInTheDocument();
   });
 
-  it('cuenta en divisa: el saldo COP es la conversión EN VIVO, no el cachedBalance', () => {
+  it('cuenta en divisa: el saldo COP es la conversión EN VIVO y no suma al disponible (D17)', () => {
     renderScreen();
     expect(screen.getByText('Global66')).toBeInTheDocument();
-    // 100 USD × 4.000 = 400.000 (saldo y disponible); el cachedBalance interno (99) no aparece.
-    expect(screen.getAllByText(/400\.000/).length).toBeGreaterThanOrEqual(2);
-    // El monto en USD aparece bajo el Saldo y bajo el Disponible (bimoneda).
-    expect(screen.getAllByText(/100 USD/).length).toBeGreaterThanOrEqual(2);
+    // 100 USD × 4.000 = 400.000; el cachedBalance interno (99) no aparece.
+    expect(screen.getByText(/400\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/100 USD/)).toBeInTheDocument();
+    // Solo la cuenta en dólares lo aclara.
+    expect(screen.getAllByText('No suma al disponible')).toHaveLength(1);
   });
 
   // Causa F del plan de la Etapa 2: sin tasa, reconciliar la cuenta en dólares caía a pesos. Con la hoja

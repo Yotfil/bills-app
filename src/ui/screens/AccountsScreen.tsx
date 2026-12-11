@@ -6,21 +6,18 @@ import { AccountForm } from './AccountForm';
 import { CuadrarSheet } from './cuadrar/CuadrarSheet';
 import { CuadradaLabel } from './cuadrar/CuadradaLabel';
 import { UnexplainedSection } from './unexplained/UnexplainedSection';
-import { ReservedBreakdownModal } from './ReservedBreakdownModal';
 import { BackButton } from '../components/BackButton';
 import { Pencil, Scale, Archive, Trash2, ChevronRight } from 'lucide-react';
 import { ActionMenu } from '../components/ActionMenu';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { formatCop, formatForeignAmount } from '../../lib/currency';
-import { accountAvailable, accountReserved } from '../../domain/derived';
 import { entityHasMovements } from '../../domain/entityUsage';
 import { archiveAccount, deleteAccount, subscribeAccounts } from '../../data/accountRepository';
-import { markFixedPending, subscribeAllocatedFixeds } from '../../data/fixedMonthlyRepository';
 import { subscribeTransactions } from '../../data/transactionRepository';
 import { useUsdRateTable } from '../hooks/useUsdRateTable';
-import { accountBalanceCop, accountCopRate, copToForeign } from '../../domain/foreignBalance';
+import { accountBalanceCop } from '../../domain/foreignBalance';
 import type { AccountsScreenProps } from './AccountsScreenProps';
-import type { Account, AccountType, FixedObligationMonthly, Transaction } from '../../domain/types';
+import type { Account, AccountType, Transaction } from '../../domain/types';
 
 const TYPE_LABEL: Record<AccountType, string> = {
   savings: 'Ahorros',
@@ -29,7 +26,8 @@ const TYPE_LABEL: Record<AccountType, string> = {
 };
 
 // Sirve dos secciones (§8.4): "Cuentas" (uso/gasto) y "Ahorros" (bolsas apartadas), según
-// el flag savingsBucket. El disponible real solo cuenta las de uso (§4).
+// el flag savingsBucket. El disponible real solo cuenta las de uso en pesos (§4, D17). Sin "Destinado"
+// (Etapa 3) cada cuenta muestra solo su saldo: ya no hay reservado ni disponible por cuenta.
 export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
   const uid = useSessionStore((s) => s.user?.uid);
   const navigate = useNavigate();
@@ -37,7 +35,6 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
   const { items: transactions } = useUserCollection<Transaction>(subscribeTransactions);
   const [editing, setEditing] = useState<Account | null>(null);
   const [reconciling, setReconciling] = useState<Account | null>(null);
-  const [reservedFor, setReservedFor] = useState<Account | null>(null);
   const [deleting, setDeleting] = useState<Account | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -45,9 +42,6 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
     .filter((a) => !a.archived && (a.savingsBucket ?? false) === savingsBucket)
     .sort((a, b) => a.sortOrder - b.sortOrder);
   const title = savingsBucket ? 'Ahorros' : 'Cuentas';
-  // Reservado = TODO lo destinado y no pagado (cualquier mes) asignado a cada cuenta (§5.1, §5.2).
-  const { items: allocatedFixeds } =
-    useUserCollection<FixedObligationMonthly>(subscribeAllocatedFixeds);
 
   async function handleArchive(account: Account) {
     if (!uid) return;
@@ -104,99 +98,69 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
       )}
 
       <ul className="flex flex-col gap-3">
-        {accounts.map((account) => {
-          const reserved = accountReserved(allocatedFixeds, account.id);
-          const available = accountAvailable(account, allocatedFixeds, table);
-          const rate = accountCopRate(account, table);
-          return (
-            <li key={account.id} className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <button
-                    data-track="cuenta_movimientos"
-                    type="button"
-                    onClick={() => navigate(`/mas/cuentas/${account.id}/movimientos`)}
-                    className="block max-w-full truncate text-left font-semibold text-slate-800 hover:underline"
-                  >
-                    {account.name}
-                  </button>
-                  <p className="text-xs text-slate-400">{TYPE_LABEL[account.type]}</p>
-                  <CuadradaLabel kind="account" cuadradaAt={account.cuadradaAt} />
-                </div>
-                <ActionMenu
-                  ariaLabel={`Acciones de ${account.name}`}
-                  items={[
-                    { label: 'Editar', icon: Pencil, onSelect: () => setEditing(account) },
-                    { label: 'Cuadrar', icon: Scale, onSelect: () => setReconciling(account) },
-                    { label: 'Archivar', icon: Archive, onSelect: () => handleArchive(account) },
-                    {
-                      label: 'Eliminar',
-                      icon: Trash2,
-                      onSelect: () => setDeleting(account),
-                      danger: true,
-                    },
-                  ]}
-                />
+        {accounts.map((account) => (
+          <li key={account.id} className="rounded-xl border border-slate-200 bg-white p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <button
+                  data-track="cuenta_movimientos"
+                  type="button"
+                  onClick={() => navigate(`/mas/cuentas/${account.id}/movimientos`)}
+                  className="block max-w-full truncate text-left font-semibold text-slate-800 hover:underline"
+                >
+                  {account.name}
+                </button>
+                <p className="text-xs text-slate-400">{TYPE_LABEL[account.type]}</p>
+                <CuadradaLabel kind="account" cuadradaAt={account.cuadradaAt} />
               </div>
-              <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
-                <div>
-                  <dt className="text-xs text-slate-400">Saldo</dt>
+              <ActionMenu
+                ariaLabel={`Acciones de ${account.name}`}
+                items={[
+                  { label: 'Editar', icon: Pencil, onSelect: () => setEditing(account) },
+                  { label: 'Cuadrar', icon: Scale, onSelect: () => setReconciling(account) },
+                  { label: 'Archivar', icon: Archive, onSelect: () => handleArchive(account) },
+                  {
+                    label: 'Eliminar',
+                    icon: Trash2,
+                    onSelect: () => setDeleting(account),
+                    danger: true,
+                  },
+                ]}
+              />
+            </div>
+            <dl className="mt-3">
+              <div className="flex items-start justify-between gap-2">
+                <dt className="text-xs text-slate-400">Saldo</dt>
+                <dd className="text-right">
                   {/* En cuentas en divisa el COP es la conversión EN VIVO (≈); la divisa es el
-                      valor exacto (decisión 2026-07-09). */}
-                  <dd className="text-sm font-medium text-slate-800">
+                        valor exacto (decisión 2026-07-09). */}
+                  <p className="text-sm font-semibold text-slate-800">
                     {account.foreignCurrency ? '≈ ' : ''}
                     {formatCop(accountBalanceCop(account, table))}
-                  </dd>
+                  </p>
                   {account.foreignCurrency && account.foreignAmount != null && (
-                    <dd className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-slate-400">
                       {formatForeignAmount(account.foreignAmount)} {account.foreignCurrency}
-                    </dd>
+                    </p>
                   )}
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-400">Reservado</dt>
-                  {/* Si hay reservado, se puede tocar para ver QUÉ fijos lo apartan y deshacerlos. */}
-                  {reserved > 0 ? (
-                    <dd>
-                      <button
-                        data-track="cuenta_reservado"
-                        type="button"
-                        onClick={() => setReservedFor(account)}
-                        className="text-sm font-medium text-amber-600 underline"
-                      >
-                        {formatCop(reserved)}
-                      </button>
-                    </dd>
-                  ) : (
-                    <dd className="text-sm font-medium text-amber-600">{formatCop(reserved)}</dd>
+                  {/* Los dólares hay que pasarlos a pesos antes de gastarlos (D17). */}
+                  {account.foreignCurrency && (
+                    <p className="text-[11px] text-slate-400">No suma al disponible</p>
                   )}
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-400">Disponible</dt>
-                  <dd className="text-sm font-semibold text-emerald-600">
-                    {account.foreignCurrency ? '≈ ' : ''}
-                    {formatCop(available)}
-                  </dd>
-                  {account.foreignCurrency && rate !== null && (
-                    <dd className="text-[11px] text-slate-400">
-                      {formatForeignAmount(copToForeign(available, rate))}{' '}
-                      {account.foreignCurrency}
-                    </dd>
-                  )}
-                </div>
-              </dl>
+                </dd>
+              </div>
+            </dl>
 
-              <button
-                data-track="cuenta_movimientos"
-                type="button"
-                onClick={() => navigate(`/mas/cuentas/${account.id}/movimientos`)}
-                className="mt-3 flex w-full items-center justify-center gap-1 rounded-lg border border-slate-200 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-              >
-                Ver movimientos <ChevronRight className="h-4 w-4" />
-              </button>
-            </li>
-          );
-        })}
+            <button
+              data-track="cuenta_movimientos"
+              type="button"
+              onClick={() => navigate(`/mas/cuentas/${account.id}/movimientos`)}
+              className="mt-3 flex w-full items-center justify-center gap-1 rounded-lg border border-slate-200 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+            >
+              Ver movimientos <ChevronRight className="h-4 w-4" />
+            </button>
+          </li>
+        ))}
       </ul>
 
       <AccountForm
@@ -216,20 +180,6 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
           reconciling ? { kind: 'account', id: reconciling.id, name: reconciling.name } : null
         }
         onClose={() => setReconciling(null)}
-      />
-      <ReservedBreakdownModal
-        open={!!reservedFor}
-        accountName={reservedFor?.name ?? ''}
-        items={
-          reservedFor
-            ? allocatedFixeds.filter(
-                (f) =>
-                  f.paymentMethod.kind === 'account' && f.paymentMethod.id === reservedFor.id,
-              )
-            : []
-        }
-        onUndestine={(fixed) => uid && markFixedPending(uid, fixed.id)}
-        onClose={() => setReservedFor(null)}
       />
       <ConfirmDeleteModal
         open={!!deleting}
