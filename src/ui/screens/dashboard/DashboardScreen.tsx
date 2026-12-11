@@ -13,7 +13,11 @@ import { disponibleReal } from '../../../domain/derived';
 import { accountBalanceCop } from '../../../domain/foreignBalance';
 import { useUsdRateTable } from '../../hooks/useUsdRateTable';
 import { fixedTotals } from '../../../domain/fixed';
-import { budgetStatus, spendByCategory } from '../../../domain/reports';
+import {
+  budgetStatus,
+  spendByCategory,
+  spendExcludedCategoryIds,
+} from '../../../domain/reports';
 import {
   exceededChecklistBudgets,
   nearLimitChecklistBudgets,
@@ -91,7 +95,9 @@ export function DashboardScreen() {
     () => transactions.filter((t) => transactionPeriodMonth(t) === month),
     [transactions, month],
   );
-  const summary = useMemo(() => monthlySummary(monthTxns), [monthTxns]);
+  // Los costos del banco quedan fuera de "Gastos" y de la dona (D6).
+  const excluded = useMemo(() => spendExcludedCategoryIds(categories), [categories]);
+  const summary = useMemo(() => monthlySummary(monthTxns, excluded), [monthTxns, excluded]);
 
   const categoryById = useMemo(() => {
     const map = new Map<string, Category>();
@@ -126,14 +132,14 @@ export function DashboardScreen() {
   );
 
   const slices = useMemo(() => {
-    const byCat = spendByCategory(monthTxns);
+    const byCat = spendByCategory(monthTxns, excluded);
     return Object.entries(byCat)
       .map(([id, value]) => {
         const cat = categoryById.get(id);
         return { id, name: cat?.name ?? 'Otros', value, color: cat?.color ?? '#94a3b8' };
       })
       .sort((a, b) => b.value - a.value);
-  }, [monthTxns, categoryById]);
+  }, [monthTxns, categoryById, excluded]);
 
   // Estado vacío (§7): mientras no haya NADA registrado, el Inicio se enfoca en una sola acción
   // —configurar los datos— y oculta el resto del dashboard (resumen, fijos, dona…), que aún no

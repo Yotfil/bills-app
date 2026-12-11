@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useUserCollection } from './useUserCollection';
 import { useUserSettings } from './useUserSettings';
+import { useSpendExclusions } from './useSpendExclusions';
 import { useSessionStore } from '../../store/sessionStore';
 import { subscribeTransactions } from '../../data/transactionRepository';
 import { setHormigaCapOverride } from '../../data/userRepository';
@@ -17,22 +18,27 @@ export function useHormigaCap(monthArg?: string) {
   const uid = useSessionStore((s) => s.user?.uid);
   const { items: transactions } = useUserCollection<Transaction>(subscribeTransactions);
   const { settings } = useUserSettings();
+  const excluded = useSpendExclusions();
   // Por defecto el mes en curso; el Inicio pasa el mes del selector para que la tarjeta refleje
   // el periodo elegido (el gasto hormiga es por mes).
   const month = monthArg ?? currentMonthKey();
   const overrides = settings?.hormigaCapOverrides;
 
   const currentHormiga = useMemo(
-    () => totalHormiga(transactions.filter((t) => monthKey(t.date) === month)),
-    [transactions, month],
+    () =>
+      totalHormiga(
+        transactions.filter((t) => monthKey(t.date) === month),
+        excluded,
+      ),
+    [transactions, month, excluded],
   );
 
   // Tope automático: promedio de los más bajos de los 6 meses CERRADOS (sin el mes en curso).
   const autoCap = useMemo(() => {
     const closed = recentMonthKeys(6, addMonths(month, -1));
-    const perMonth = monthlyInsights(transactions, closed, (t) => monthKey(t.date));
+    const perMonth = monthlyInsights(transactions, closed, (t) => monthKey(t.date), excluded);
     return suggestHormigaCap(perMonth.map((m) => m.hormiga));
-  }, [transactions, month]);
+  }, [transactions, month, excluded]);
 
   const effectiveCap = resolveHormigaCap(overrides, month, autoCap);
   const hasOverride = overrides?.[month] != null;

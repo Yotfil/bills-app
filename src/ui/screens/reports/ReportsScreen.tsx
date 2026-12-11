@@ -4,6 +4,7 @@ import { useUserCollection } from '../../hooks/useUserCollection';
 import { subscribeTransactions } from '../../../data/transactionRepository';
 import { subscribeCategories } from '../../../data/categoryRepository';
 import { monthlyInsights, topCategories } from '../../../domain/insights';
+import { spendExcludedCategoryIds } from '../../../domain/reports';
 import { monthKey, recentMonthKeys } from '../../../lib/date';
 import { BackButton } from '../../components/BackButton';
 import { MonthlyTrendChart } from './MonthlyTrendChart';
@@ -25,9 +26,11 @@ export function ReportsScreen() {
 
   const months = useMemo(() => recentMonthKeys(windowSize), [windowSize]);
 
+  // Los costos del banco no entran en las tendencias de gasto ni en el top (D6).
+  const excluded = useMemo(() => spendExcludedCategoryIds(categories), [categories]);
   const insights = useMemo(
-    () => monthlyInsights(transactions, months, (t) => monthKey(t.date)),
-    [transactions, months],
+    () => monthlyInsights(transactions, months, (t) => monthKey(t.date), excluded),
+    [transactions, months, excluded],
   );
 
   const categoryById = useMemo(() => {
@@ -40,7 +43,7 @@ export function ReportsScreen() {
   const topRows = useMemo<TopCategoryRow[]>(() => {
     const monthSet = new Set(months);
     const windowTxns = transactions.filter((t) => monthSet.has(monthKey(t.date)));
-    return topCategories(windowTxns, TOP_CATEGORIES_LIMIT).map((c) => {
+    return topCategories(windowTxns, excluded, TOP_CATEGORIES_LIMIT).map((c) => {
       const cat = categoryById.get(c.categoryId);
       return {
         categoryId: c.categoryId,
@@ -49,7 +52,7 @@ export function ReportsScreen() {
         total: c.total,
       };
     });
-  }, [transactions, months, categoryById]);
+  }, [transactions, months, categoryById, excluded]);
 
   return (
     <div className="mx-auto flex max-w-md flex-col gap-4 p-4 pb-24">
