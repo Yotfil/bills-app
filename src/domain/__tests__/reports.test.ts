@@ -1,7 +1,18 @@
 import { describe, it, expect } from 'vitest';
-import { budgetStatus, spendByCategory, totalHormiga, totalIncome, totalSpend } from '../reports';
+import {
+  budgetStatus,
+  spendByCategory,
+  spendExcludedCategoryIds,
+  totalBankCosts,
+  totalHormiga,
+  totalIncome,
+  totalSpend,
+} from '../reports';
 import { accountRef, cardRef, loanRef, makeTxn } from './fixtures';
 import { HORMIGA_TAG } from '../types';
+
+// Sin categorías excluidas de los reportes de gasto (D6).
+const NO_EXCLUSIONS: ReadonlySet<string> = new Set();
 
 // CLAUDE.md §12.1 — Reportes de gasto, hormiga y presupuestos. Regla de oro (§5.4):
 // transfer, debt_payment y adjustment NUNCA cuentan como gasto.
@@ -42,11 +53,11 @@ describe('Reportes de gasto', () => {
   ];
 
   it('el total de gasto excluye transfer, debt_payment, adjustment e income', () => {
-    expect(totalSpend(mixed)).toBe(150_000); // 30k + 20k + 100k
+    expect(totalSpend(mixed, NO_EXCLUSIONS)).toBe(150_000); // 30k + 20k + 100k
   });
 
   it('agrupa el gasto por categoría (solo expense)', () => {
-    expect(spendByCategory(mixed)).toEqual({ comidas: 50_000, mercado: 100_000 });
+    expect(spendByCategory(mixed, NO_EXCLUSIONS)).toEqual({ comidas: 50_000, mercado: 100_000 });
   });
 
   it('un debt_payment a crédito tampoco cuenta como gasto', () => {
@@ -59,7 +70,7 @@ describe('Reportes de gasto', () => {
         categoryId: null,
       }),
     ];
-    expect(totalSpend(txns)).toBe(0);
+    expect(totalSpend(txns, NO_EXCLUSIONS)).toBe(0);
   });
 });
 
@@ -70,7 +81,7 @@ describe('Etiqueta hormiga (§5.8)', () => {
       makeTxn({ type: 'expense', amount: 5_000, categoryId: 'transporte', tags: [HORMIGA_TAG] }),
       makeTxn({ type: 'expense', amount: 100_000, categoryId: 'mercado', tags: [] }),
     ];
-    expect(totalHormiga(txns)).toBe(13_000);
+    expect(totalHormiga(txns, NO_EXCLUSIONS)).toBe(13_000);
   });
 });
 
@@ -119,5 +130,72 @@ describe('totalIncome', () => {
       }),
     ];
     expect(totalIncome(txns)).toBe(500_000);
+  });
+});
+
+// Etapa 2, PR 10 (D6, D13): los gastos en una categoría que no entra en los reportes ("Costos del
+// banco") quedan fuera de todo cálculo de gasto y se ven aparte.
+describe('Categorías fuera de los reportes de gasto (D6)', () => {
+  const excluded = spendExcludedCategoryIds([
+    { id: 'comidas', includeInSpendReports: true },
+    { id: 'banco', includeInSpendReports: false },
+    { id: 'ajuste', includeInSpendReports: false },
+  ]);
+  const txns = [
+    makeTxn({ type: 'expense', amount: 30_000, categoryId: 'comidas', tags: [HORMIGA_TAG] }),
+    makeTxn({ type: 'expense', amount: 4_000, categoryId: 'banco', tags: [HORMIGA_TAG] }),
+    makeTxn({
+      type: 'expense',
+      amount: 150_000,
+      categoryId: 'banco',
+      source: loanRef('l'),
+      cuadre: 'bank_cost',
+    }),
+  ];
+
+  it('excluye las categorías con includeInSpendReports en false', () => {
+    expect([...excluded].sort()).toEqual(['ajuste', 'banco']);
+  });
+
+  it('una categoría sin el campo no se excluye', () => {
+    const legacy = [{ id: 'vieja' } as { id: string; includeInSpendReports: boolean }];
+    expect(spendExcludedCategoryIds(legacy).size).toBe(0);
+  });
+
+  it('no cuentan en el total de gasto, por categoría ni en antojos', () => {
+    expect(totalSpend(txns, excluded)).toBe(30_000);
+    expect(spendByCategory(txns, excluded)).toEqual({ comidas: 30_000 });
+    expect(totalHormiga(txns, excluded)).toBe(30_000);
+  });
+
+  it('sin exclusiones cuentan como cualquier gasto', () => {
+    expect(totalSpend(txns, NO_EXCLUSIONS)).toBe(184_000);
+  });
+
+  it('los costos del banco suman lo que atrapó Cuadrar y los intereses de las cuotas (D13)', () => {
+    const withCuota = [
+      ...txns,
+      makeTxn({
+        type: 'debt_payment',
+        amount: 1_400_000,
+        source: accountRef('a'),
+        destination: loanRef('l'),
+        categoryId: null,
+        financeCost: 320_000,
+      }),
+    ];
+    expect(totalBankCosts(withCuota, 'banco')).toBe(474_000);
+  });
+
+  it('sin la categoría aún creada, solo cuentan los intereses de las cuotas', () => {
+    const cuota = makeTxn({
+      type: 'debt_payment',
+      amount: 1_000_000,
+      source: accountRef('a'),
+      destination: loanRef('l'),
+      categoryId: null,
+      financeCost: 90_000,
+    });
+    expect(totalBankCosts([...txns, cuota], null)).toBe(90_000);
   });
 });

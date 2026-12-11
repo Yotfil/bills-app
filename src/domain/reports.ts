@@ -2,20 +2,64 @@
 //
 // REGLA DE ORO (§5.4): "¿en qué se me va el dinero?" cuenta SOLO los gastos reales
 // (expense). transfer, debt_payment y adjustment NUNCA aparecen como gasto.
+//
+// Tampoco los gastos en una categoría que no entra en los reportes (`includeInSpendReports: false`,
+// D6): "Costos del banco" (4x1000, comisiones, intereses, seguros). Quedan fuera del total de gastos, de
+// la dona, de antojos y de "te queda para gastar", y se ven aparte con `totalBankCosts`. La Etapa 3 los
+// suma con el interruptor de la pantalla Gastos. Por eso las funciones de gasto reciben las categorías
+// excluidas (`spendExcludedCategoryIds`): es obligatorio pasarlas, para que ningún reporte las olvide.
 import { isCardRefund } from './cardRefund';
-import { HORMIGA_TAG, type TransactionDraft } from './types';
+import { totalFinanceCost } from './loanCost';
+import { HORMIGA_TAG, type Category, type TransactionDraft } from './types';
 import type { BudgetStatus } from './BudgetStatus';
 
 export type { BudgetStatus } from './BudgetStatus';
 
-/** ¿Esta transacción cuenta como gasto en los reportes? Solo los expense (§5.4). */
+/** Ids de las categorías cuyos gastos no entran en los reportes de gasto (D6). */
+export type SpendExclusions = ReadonlySet<string>;
+
+/**
+ * Las categorías que no entran en los reportes de gasto: las de `includeInSpendReports: false`. Solo un
+ * `false` explícito excluye: una categoría sin el campo cuenta, como siempre.
+ */
+export function spendExcludedCategoryIds(
+  categories: Pick<Category, 'id' | 'includeInSpendReports'>[],
+): SpendExclusions {
+  return new Set(categories.filter((c) => c.includeInSpendReports === false).map((c) => c.id));
+}
+
+/** ¿Esta transacción es un gasto? Solo los expense (§5.4), sin mirar su categoría. */
 export function isSpendTransaction(txn: TransactionDraft): boolean {
   return txn.type === 'expense';
 }
 
+/** ¿Este gasto entra en los reportes de gasto? Un expense que no esté en una categoría excluida (D6). */
+export function isReportedSpend(txn: TransactionDraft, excluded: SpendExclusions): boolean {
+  return isSpendTransaction(txn) && !(txn.categoryId !== null && excluded.has(txn.categoryId));
+}
+
 /** Total de gasto real de un conjunto de movimientos. */
-export function totalSpend(transactions: TransactionDraft[]): number {
-  return transactions.filter(isSpendTransaction).reduce((sum, t) => sum + t.amount, 0);
+export function totalSpend(transactions: TransactionDraft[], excluded: SpendExclusions): number {
+  return transactions
+    .filter((t) => isReportedSpend(t, excluded))
+    .reduce((sum, t) => sum + t.amount, 0);
+}
+
+/**
+ * Lo que se fue en costos del banco (D6, D13): los gastos en "Costos del banco" (lo que atrapa Cuadrar)
+ * más los intereses y seguros pagados dentro de las cuotas de los créditos (`financeCost`, D1). Sin la
+ * categoría (null: aún no existe), solo los de las cuotas.
+ */
+export function totalBankCosts(
+  transactions: TransactionDraft[],
+  bankCostsCategoryId: string | null,
+): number {
+  const fromCuadres = transactions
+    .filter(
+      (t) => isSpendTransaction(t) && t.categoryId !== null && t.categoryId === bankCostsCategoryId,
+    )
+    .reduce((sum, t) => sum + t.amount, 0);
+  return fromCuadres + totalFinanceCost(transactions);
 }
 
 /**
@@ -28,20 +72,23 @@ export function totalIncome(transactions: TransactionDraft[]): number {
     .reduce((sum, t) => sum + t.amount, 0);
 }
 
-/** Gasto agrupado por categoría (solo expense). Las sin categoría se ignoran. */
-export function spendByCategory(transactions: TransactionDraft[]): Record<string, number> {
+/** Gasto agrupado por categoría (solo expense). Las sin categoría y las excluidas se ignoran. */
+export function spendByCategory(
+  transactions: TransactionDraft[],
+  excluded: SpendExclusions,
+): Record<string, number> {
   const result: Record<string, number> = {};
   for (const txn of transactions) {
-    if (!isSpendTransaction(txn) || !txn.categoryId) continue;
+    if (!isReportedSpend(txn, excluded) || !txn.categoryId) continue;
     result[txn.categoryId] = (result[txn.categoryId] ?? 0) + txn.amount;
   }
   return result;
 }
 
 /** Total de "gasto hormiga": gastos con la etiqueta, cruzando todas las categorías (§5.8). */
-export function totalHormiga(transactions: TransactionDraft[]): number {
+export function totalHormiga(transactions: TransactionDraft[], excluded: SpendExclusions): number {
   return transactions
-    .filter((t) => isSpendTransaction(t) && t.tags.includes(HORMIGA_TAG))
+    .filter((t) => isReportedSpend(t, excluded) && t.tags.includes(HORMIGA_TAG))
     .reduce((sum, t) => sum + t.amount, 0);
 }
 

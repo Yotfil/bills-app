@@ -6,12 +6,14 @@
 //   gastado = todo gasto anotado a mano en el mes (tenga o no presupuesto su categoría)
 //           + lo pagado por fijos en categorías CON presupuesto (consumen su tope, como en §5.9)
 // Los fijos de categorías sin presupuesto (arriendo, servicios…) no están en el plan, así que
-// tampoco cuentan aquí. Ingresos, transferencias, abonos y ajustes nunca son gasto (§5.4).
+// tampoco cuentan aquí. Ingresos, transferencias, abonos y ajustes nunca son gasto (§5.4), ni los
+// costos del banco (D6): no son gasto que el dueño decida.
 // Un presupuesto marcado "ya estaba pagado (sin movimiento)" en el mes cuenta como gastado por
 // completo (igual que en los totales de Fijos), aunque no tenga movimientos. Como en Fijos, la marca
 // solo vale mientras el presupuesto se muestre ahí (`inChecklist`): al ocultarlo queda guardada pero
 // sin efecto, y no hay dónde desmarcarla.
 import { budgetCapForMonth, budgetManuallyPaid } from './checklistBudgets';
+import { isReportedSpend } from './reports';
 import type { TransactionDraft } from './types';
 import type { SpendingLeft } from './SpendingLeft';
 import type { SpendingLeftInput } from './SpendingLeftInput';
@@ -20,8 +22,12 @@ export type { SpendingLeft } from './SpendingLeft';
 export type { SpendingLeftInput } from './SpendingLeftInput';
 
 /** ¿Este gasto descuenta del plan del mes? */
-function countsAgainstPlan(txn: TransactionDraft, budgetedCategories: Set<string>): boolean {
-  if (txn.type !== 'expense') return false;
+function countsAgainstPlan(
+  txn: TransactionDraft,
+  budgetedCategories: Set<string>,
+  excluded: ReadonlySet<string>,
+): boolean {
+  if (!isReportedSpend(txn, excluded)) return false;
   if (txn.fixedMonthlyId === null) return true; // anotado a mano
   return txn.categoryId !== null && budgetedCategories.has(txn.categoryId);
 }
@@ -31,6 +37,7 @@ export function spendingLeft({
   transactions,
   month,
   monthOf,
+  excludedCategoryIds,
   dayOfMonth,
   daysInMonth,
 }: SpendingLeftInput): SpendingLeft {
@@ -39,7 +46,8 @@ export function spendingLeft({
 
   const planned = activeBudgets.reduce((sum, b) => sum + budgetCapForMonth(b, month), 0);
   const counted = transactions.filter(
-    (txn) => monthOf(txn) === month && countsAgainstPlan(txn, budgetedCategories),
+    (txn) =>
+      monthOf(txn) === month && countsAgainstPlan(txn, budgetedCategories, excludedCategoryIds),
   );
   const spentByMovements = counted.reduce((sum, txn) => sum + txn.amount, 0);
 
