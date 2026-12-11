@@ -14,9 +14,11 @@ import { accountBalanceCop } from '../../../domain/foreignBalance';
 import { useUsdRateTable } from '../../hooks/useUsdRateTable';
 import { fixedTotals } from '../../../domain/fixed';
 import {
+  bankCostsCategoryIds,
   budgetStatus,
   spendByCategory,
   spendExcludedCategoryIds,
+  totalBankCosts,
 } from '../../../domain/reports';
 import {
   exceededChecklistBudgets,
@@ -33,6 +35,7 @@ import { HormigaCard } from './HormigaCard';
 import { MonthSummaryCard } from './MonthSummaryCard';
 import { FixedProgressCard } from './FixedProgressCard';
 import { CategoryDonut } from './CategoryDonut';
+import { BankCostsLine } from './BankCostsLine';
 import { ExchangeRateNote } from './ExchangeRateNote';
 import type {
   Account,
@@ -105,6 +108,11 @@ export function DashboardScreen() {
   const excluded = useMemo(() => spendExcludedCategoryIds(categories), [categories]);
   const reportTxns = categoriesLoading ? NO_TRANSACTIONS : monthTxns;
   const summary = useMemo(() => monthlySummary(reportTxns, excluded), [reportTxns, excluded]);
+  // Lo que no cuenta en "Gastos" pero sí salió: costos del banco e intereses de las cuotas (D6, D13).
+  const bankCosts = useMemo(
+    () => totalBankCosts(reportTxns, bankCostsCategoryIds(categories)),
+    [reportTxns, categories],
+  );
 
   const categoryById = useMemo(() => {
     const map = new Map<string, Category>();
@@ -190,6 +198,7 @@ export function DashboardScreen() {
       <HormigaCard month={month} />
 
       <MonthSummaryCard summary={summary} />
+      <BankCostsLine amount={bankCosts} />
       {/* La tarjeta de fijos solo se muestra si el mes tiene fijos generados; en el mes en curso se
           conserva aunque esté vacío para ofrecer el acceso a configurarlos (§7). */}
       {(selectedFixeds.length > 0 || month === currentMonthKey()) && (
