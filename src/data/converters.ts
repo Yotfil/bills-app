@@ -11,7 +11,7 @@ import type {
   SnapshotOptions,
   WithFieldValue,
 } from 'firebase/firestore';
-import type { BaseDoc } from '../domain/types';
+import type { BaseDoc, FixedObligationMonthly } from '../domain/types';
 
 /** Forma física en Firestore: el documento de dominio SIN su `id`. */
 export type Persisted<T extends BaseDoc> = Omit<T, 'id'>;
@@ -31,6 +31,28 @@ export function docConverter<T extends BaseDoc>(): FirestoreDataConverter<T, Per
     fromFirestore(snapshot: QueryDocumentSnapshot<DocumentData>, options?: SnapshotOptions): T {
       const data = snapshot.data(options);
       return { id: snapshot.id, ...data } as T;
+    },
+  };
+}
+
+/**
+ * Converter de los fijos del mes. Igual que el genérico, pero un fijo guardado en 'allocated' (destinado,
+ * de una versión anterior a la Etapa 3) se lee como 'pending' (T1): sin "Destinado", lo que no está
+ * pagado está pendiente, y lo que falta por pagar ya se descuenta solo del disponible. El documento no se
+ * reescribe al leer: lo hace la migración (PR 7), y las reglas siguen aceptando 'allocated' hasta el PR 10
+ * para no romper un dispositivo que aún tenga la versión vieja.
+ */
+export function fixedMonthlyConverter(): FirestoreDataConverter<
+  FixedObligationMonthly,
+  Persisted<FixedObligationMonthly>
+> {
+  const base = docConverter<FixedObligationMonthly>();
+  return {
+    toFirestore: base.toFirestore,
+    fromFirestore(snapshot, options) {
+      const fixed = base.fromFirestore(snapshot, options);
+      // Se compara como texto: en el dominio el estado ya no puede ser 'allocated'.
+      return (fixed.status as string) === 'allocated' ? { ...fixed, status: 'pending' } : fixed;
     },
   };
 }

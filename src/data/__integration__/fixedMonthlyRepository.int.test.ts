@@ -15,6 +15,8 @@ import {
   getDoc,
   getDocs,
   query,
+  serverTimestamp,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
@@ -27,7 +29,7 @@ import {
   clearFixedMonthly,
   deleteFixedMonthly,
   linkFixedToTransaction,
-  markFixedAllocated,
+  listFixedMonthlyForMonth,
   markFixedApplicable,
   markFixedNotApplicable,
   payFixed,
@@ -91,7 +93,6 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     status: 'pending',
     paidAmount: null,
     transactionId: null,
-    allocatedAt: null,
     paidAt: null,
   });
 
@@ -106,6 +107,13 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     if (!fixed) throw new Error('No se pudo sembrar el fijo de prueba');
     return fixed;
   };
+
+  // Un fijo destinado por una versión vieja de la app (antes de la Etapa 3). Se escribe SIN converter: el
+  // dominio ya no admite 'allocated'. Las reglas lo siguen aceptando hasta el PR 10 (T1).
+  const rawFixedRef = (id: string) => doc(db!, 'users', uid, 'fixedMonthly', id);
+  const markLegacyAllocated = (id: string) =>
+    updateDoc(rawFixedRef(id), { status: 'allocated', allocatedAt: serverTimestamp() });
+  const rawStatusOf = async (id: string) => (await getDoc(rawFixedRef(id))).data()?.status;
 
   const balanceOf = async (accId: string): Promise<number> => {
     const snap = await getDoc(doc(accountsCol(uid), accId));
@@ -349,6 +357,23 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(toDateInputValue(txn!.date)).toBe('2026-07-03');
   });
 
+  // Sin "Destinado" (Etapa 3, T1): un fijo destinado por una versión vieja se lee pendiente, así que el
+  // auto-pago lo paga en su día de cobro como a cualquier otro (antes "Destinado" lo dejaba sin pagar).
+  it('el auto-pago también paga un fijo destinado por una versión vieja', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Auto destinado viejo',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const fixedId = await seedAutoFixed(accId, 100_000);
+    await markLegacyAllocated(fixedId);
+
+    expect(await autoPayFixed(uid, fixedId, await autoOptions(accId))).toBe('paid');
+    expect(await rawStatusOf(fixedId)).toBe('paid');
+    expect(await movementsOf(fixedId)).toBe(1);
+    expect(await balanceOf(accId)).toBe(900_000);
+  });
+
   // Etapa 2, PR 3: los fijos son en pesos. Desde una cuenta en dólares, o una que ya no existe, el pago
   // se rechaza sin escribir nada (antes quedaba en pesos sobre la cuenta en dólares).
   it('pagar un fijo desde una cuenta en dólares se rechaza y no escribe nada', async () => {
@@ -527,7 +552,40 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(after?.paymentMethod).toEqual({ kind: 'account', id: pesosId });
   });
 
-  it('enlazar un fijo destinado lo deja pagado (ya no reserva)', async () => {
+  // Sin "Destinado" (Etapa 3, T1): un documento viejo en 'allocated' se lee pendiente y se paga, enlaza o
+  // marca "no aplica" como cualquier pendiente.
+  it('un fijo destinado por una versión vieja se lee pendiente', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Destinado viejo',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const fixed = await seedFixed(accId, 230_000, '2026-05');
+    await markLegacyAllocated(fixed.id);
+
+    expect(await rawStatusOf(fixed.id)).toBe('allocated');
+    expect((await getById(fixedMonthlyCol(uid), fixed.id))?.status).toBe('pending');
+    const month = await listFixedMonthlyForMonth(uid, '2026-05');
+    expect(month.find((f) => f.id === fixed.id)?.status).toBe('pending');
+  });
+
+  it('pagar un fijo destinado viejo lo deja pagado y baja el saldo', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Pago destinado viejo',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const fixed = await seedFixed(accId, 230_000);
+    await markLegacyAllocated(fixed.id);
+    const legacy = await getById(fixedMonthlyCol(uid), fixed.id);
+
+    await payFixed(uid, legacy!, { amount: 230_000, paymentMethod: legacy!.paymentMethod });
+
+    expect(await rawStatusOf(fixed.id)).toBe('paid');
+    expect(await balanceOf(accId)).toBe(770_000);
+  });
+
+  it('enlazar un fijo destinado viejo lo deja pagado', async () => {
     const accId = await createAccount(uid, {
       name: 'Enlace destinado',
       type: 'savings',
@@ -535,11 +593,11 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     });
     const txn = await anotarGasto(accId, 1_600_000);
     const fixed = await seedFixed(accId, 1_650_000);
-    await markFixedAllocated(uid, fixed.id, { kind: 'account', id: accId });
+    await markLegacyAllocated(fixed.id);
 
     await linkFixedToTransaction(uid, fixed, txn);
 
-    expect((await getById(fixedMonthlyCol(uid), fixed.id))?.status).toBe('paid');
+    expect(await rawStatusOf(fixed.id)).toBe('paid');
   });
 
   it('"Este mes no aplica" sobre un fijo ya pagado no hace nada', async () => {
@@ -622,20 +680,19 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
   });
 
   // D12 (Etapa 2, PR 5): "Este mes no aplica" saca el fijo de pendientes sin tocar saldos.
-  it('"Este mes no aplica" libera lo destinado y se puede deshacer, sin mover saldos', async () => {
+  it('"Este mes no aplica" sobre un destinado viejo lo deja pendiente y se puede deshacer, sin mover saldos', async () => {
     const accId = await createAccount(uid, {
       name: 'No aplica',
       type: 'savings',
       initialBalance: 1_000_000,
     });
     const fixed = await seedFixed(accId, 120_000);
-    await markFixedAllocated(uid, fixed.id);
+    await markLegacyAllocated(fixed.id);
 
     await markFixedNotApplicable(uid, fixed.id);
     const skipped = await getById(fixedMonthlyCol(uid), fixed.id);
     expect(skipped?.notApplicable).toBe(true);
-    expect(skipped?.status).toBe('pending'); // ya no reserva plata
-    expect(skipped?.allocatedAt).toBeNull();
+    expect(await rawStatusOf(fixed.id)).toBe('pending'); // la base ya no dice 'allocated'
 
     await markFixedApplicable(uid, fixed.id);
     expect((await getById(fixedMonthlyCol(uid), fixed.id))?.notApplicable).toBe(false);

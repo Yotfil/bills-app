@@ -1,7 +1,7 @@
 // Fijos de un mes sin el estado "Destinado" (Etapa 3, D16 y D21). Lógica PURA.
 //
 // Un fijo está PAGADO o SIN PAGAR. "Este mes no aplica" (D12) lo saca de la cuenta sin tocar su estado.
-// Un documento viejo en 'allocated' (destinado) cuenta como sin pagar: el dinero aún no salió (T1).
+// Un documento viejo en 'allocated' (destinado) llega como pendiente: lo traduce el converter (T1).
 import type { FixedObligationMonthly } from './types';
 import type { MesTotals } from './MesTotals';
 
@@ -9,7 +9,7 @@ export type { MesTotals } from './MesTotals';
 
 type UnpaidCheck = Pick<FixedObligationMonthly, 'status' | 'notApplicable'>;
 
-/** ¿El fijo sigue sin pagar y aplica este mes? Pendiente o destinado viejo, sin "no aplica". */
+/** ¿El fijo sigue sin pagar y aplica este mes? Pendiente, sin "no aplica". */
 export function isUnpaidFixed(fixed: UnpaidCheck): boolean {
   return fixed.status !== 'paid' && !fixed.notApplicable;
 }

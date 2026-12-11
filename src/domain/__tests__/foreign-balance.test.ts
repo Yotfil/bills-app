@@ -6,7 +6,8 @@ import {
   cardTotalDebtCop,
   copToForeign,
 } from '../foreignBalance';
-import { accountAvailable, cardAvailableCredit, disponibleReal } from '../derived';
+import { cardAvailableCredit } from '../derived';
+import { computeDisponible } from '../disponible';
 import { makeAccount, makeCard } from './fixtures';
 import type { ExchangeRateTable } from '../ExchangeRateTable';
 
@@ -60,21 +61,21 @@ describe('accountBalanceCop', () => {
   });
 });
 
-describe('derivados con cuentas en divisa (accountAvailable / disponibleReal)', () => {
-  it('el disponible de una cuenta en divisa usa el COP en vivo', () => {
-    const usd = makeAccount({ id: 'usd-1', cachedBalance: 1, foreignCurrency: 'USD', foreignAmount: 100 });
-    expect(accountAvailable(usd, [], table)).toBe(400_000);
-  });
-
-  it('el disponible real suma cuentas COP y en divisa con la conversión del día', () => {
+// Etapa 3, D17: las cuentas en divisa ya no suman al disponible real (antes sumaban convertidas con la
+// tasa del día). Su saldo en pesos en vivo se sigue mostrando en Cuentas y en el saldo total.
+describe('el disponible real y las cuentas en divisa', () => {
+  it('una cuenta en dólares no suma al disponible, con o sin tasa', () => {
     const cop = makeAccount({ id: 'cop-1', cachedBalance: 1_000_000 });
-    const usd = makeAccount({ id: 'usd-1', cachedBalance: 1, foreignCurrency: 'USD', foreignAmount: 100 });
-    expect(disponibleReal([cop, usd], [], table)).toBe(1_400_000);
-  });
-
-  it('con table = null todo cae al comportamiento histórico (cachedBalance)', () => {
-    const usd = makeAccount({ id: 'usd-1', cachedBalance: 777, foreignCurrency: 'USD', foreignAmount: 100 });
-    expect(disponibleReal([usd], [], null)).toBe(777);
+    const usd = makeAccount({
+      id: 'usd-1',
+      cachedBalance: 1,
+      foreignCurrency: 'USD',
+      foreignAmount: 100,
+    });
+    expect(accountBalanceCop(usd, table)).toBe(400_000);
+    expect(
+      computeDisponible({ accounts: [cop, usd], monthFixeds: [], month: '2026-07' }).total,
+    ).toBe(1_000_000);
   });
 });
 

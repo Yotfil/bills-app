@@ -114,7 +114,6 @@ export function makeFixed(partial: Partial<FixedObligationMonthly> = {}): FixedO
     status: 'pending',
     paidAmount: null,
     transactionId: null,
-    allocatedAt: null,
     paidAt: null,
     ...partial,
   };

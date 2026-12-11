@@ -83,14 +83,14 @@ describe('checklistBudgets', () => {
     expect(budgetChecklistStatus(paid, '2026-06', 0)).toBe('paid'); // pagado a mano, sin consumo
   });
 
-  it('budgetChecklistTotals: reparto GRADUAL (gastado→Pagado, resto→Por destinar); ignora no-checklist', () => {
+  it('budgetChecklistTotals: reparto GRADUAL (gastado→Pagado, resto→Falta por salir); ignora no-checklist', () => {
     const budgets = [
       makeBudget({ id: 'a', categoryId: 'cat-a', monthlyLimit: 400, inChecklist: true }), // parcial
       makeBudget({ id: 'b', categoryId: 'cat-b', monthlyLimit: 600, inChecklist: true }), // lleno
       makeBudget({ id: 'c', categoryId: 'cat-c', monthlyLimit: 100, inChecklist: false }), // ignorado
     ];
-    // cat-a: cap 400, gastado 100 → Pagado 100, Por destinar 300 (gradual, aún "en curso").
-    // cat-b: cap 600, gastado 600 → lleno → Pagado 600, Por destinar 0.
+    // cat-a: cap 400, gastado 100 → Pagado 100, Falta por salir 300 (gradual, aún "en curso").
+    // cat-b: cap 600, gastado 600 → lleno → Pagado 600, Falta por salir 0.
     const consumedOf = (cat: string) => (cat === 'cat-b' ? 600 : cat === 'cat-a' ? 100 : 0);
     const t = budgetChecklistTotals(budgets, '2026-06', consumedOf);
     expect(t.pendingAmount).toBe(300);

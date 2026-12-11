@@ -5,47 +5,31 @@ import {
   splitForCleanup,
   stillPaysFixed,
 } from '../fixed';
-import { accountReserved, disponibleReal } from '../derived';
+import { computeDisponible } from '../disponible';
 import { transactionDelta } from '../ledger';
 import { accountRef, cardRef, loanRef, makeAccount, makeFixed, STUB_TS } from './fixtures';
 
-// CLAUDE.md §12.1 — Obligaciones fijas: los TRES estados (§5.2) y conexión fijo→registro (§5.3).
+// CLAUDE.md §12.1 — Obligaciones fijas: pendiente y pagado (§5.2) y conexión fijo→registro (§5.3).
 
 describe('Obligaciones fijas: transiciones de estado', () => {
-  describe('pending → allocated (destinar)', () => {
-    it('sube el reservado de la cuenta asignada; baja el disponible real sin tocar el saldo', () => {
-      const accounts = [makeAccount({ id: 'acc-1', cachedBalance: 1_000_000 })];
-      const fixedAllocated = makeFixed({
-        status: 'allocated',
+  // Sin "Destinado" (Etapa 3, PR 2): un fijo está pendiente o pagado, y lo no pagado del mes ya está
+  // descontado del disponible real (D16).
+  describe('pending → paid', () => {
+    it('un fijo sin pagar ya está descontado; pagarlo baja el saldo y el disponible real no cambia', () => {
+      const month = '2026-06';
+      const fixed = makeFixed({
+        month,
         budgetedAmount: 230_000,
         paymentMethod: accountRef('acc-1'),
       });
-
-      // Reservado pasa de 0 a 230.000; el cachedBalance NO cambia (la plata no se ha movido).
-      expect(accountReserved([], 'acc-1')).toBe(0);
-      expect(accountReserved([fixedAllocated], 'acc-1')).toBe(230_000);
-
-      // Disponible real baja exactamente en el monto destinado.
-      expect(disponibleReal(accounts, [], null)).toBe(1_000_000);
-      expect(disponibleReal(accounts, [fixedAllocated], null)).toBe(770_000);
-    });
-
-  });
-
-  describe('allocated → paid (pagar lo destinado)', () => {
-    it('crea la transacción y, al aplicarla, baja el saldo y libera el reservado; disponible real igual', () => {
       const accounts = [makeAccount({ id: 'acc-1', cachedBalance: 1_000_000 })];
-      const allocated = makeFixed({
-        status: 'allocated',
-        budgetedAmount: 230_000,
-        paymentMethod: accountRef('acc-1'),
-      });
 
-      // Con el fijo destinado: saldo 1.000.000, reservado 230.000 → disponible real 770.000.
-      expect(disponibleReal(accounts, [allocated], null)).toBe(770_000);
+      // Sin pagar: saldo 1.000.000, comprometido 230.000 → disponible real 770.000.
+      const before = computeDisponible({ accounts, monthFixeds: [fixed], month });
+      expect(before.total).toBe(770_000);
 
-      // Al pagar se crea la transacción y el fijo deja de estar 'allocated' (reservado se libera).
-      const txn = buildTransactionFromFixed(allocated, {
+      // Al pagar se crea la transacción; el saldo baja y el fijo deja de estar comprometido.
+      const txn = buildTransactionFromFixed(fixed, {
         amount: 230_000,
         date: STUB_TS,
         paymentMethod: accountRef('acc-1'),
@@ -54,23 +38,26 @@ describe('Obligaciones fijas: transiciones de estado', () => {
       const paidAccounts = [
         makeAccount({ id: 'acc-1', cachedBalance: 1_000_000 + delta.accounts['acc-1']! }),
       ];
+      const paidFixed = { ...fixed, status: 'paid' as const, paidAmount: 230_000 };
+      const after = computeDisponible({
+        accounts: paidAccounts,
+        monthFixeds: [paidFixed],
+        month,
+      });
 
-      // Saldo bajó a 770.000; ya no hay reservado → disponible real sigue en 770.000.
       expect(paidAccounts[0]!.cachedBalance).toBe(770_000);
-      expect(disponibleReal(paidAccounts, [], null)).toBe(770_000);
+      expect(after.committed).toBe(0);
+      expect(after.total).toBe(770_000);
     });
   });
 
   describe('máquina de estados (§5.2)', () => {
-    it('permite pending→allocated, allocated→paid y el atajo pending→paid', () => {
-      expect(canTransition('pending', 'allocated')).toBe(true);
-      expect(canTransition('allocated', 'paid')).toBe(true);
+    it('permite pending→paid', () => {
       expect(canTransition('pending', 'paid')).toBe(true);
     });
 
-    it('no permite retroceder ni partir de paid', () => {
-      expect(canTransition('allocated', 'pending')).toBe(false);
-      expect(canTransition('paid', 'allocated')).toBe(false);
+    it('no permite partir de paid', () => {
+      expect(canTransition('paid', 'pending')).toBe(false);
     });
   });
 
@@ -161,12 +148,12 @@ describe('Limpiezas de fijos: los pagados se conservan', () => {
   it('separa los que se pueden quitar de los pagados', () => {
     const fijos = [
       makeFixed({ id: 'pendiente', status: 'pending' }),
-      makeFixed({ id: 'destinado', status: 'allocated' }),
+      makeFixed({ id: 'no-aplica', status: 'pending', notApplicable: true }),
       makeFixed({ id: 'pagado', status: 'paid', transactionId: 'txn-1' }),
       makeFixed({ id: 'pagado-sin-mov', status: 'paid', transactionId: null }),
     ];
     const { removable, keptPaid } = splitForCleanup(fijos);
-    expect(removable.map((f) => f.id)).toEqual(['pendiente', 'destinado']);
+    expect(removable.map((f) => f.id)).toEqual(['pendiente', 'no-aplica']);
     expect(keptPaid.map((f) => f.id)).toEqual(['pagado', 'pagado-sin-mov']);
   });
 

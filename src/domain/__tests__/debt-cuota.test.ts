@@ -50,13 +50,12 @@ describe('cuotaMonthlyFor', () => {
 });
 
 describe('isCuotaPaid', () => {
-  const cuota = (status: 'pending' | 'allocated' | 'paid') =>
+  const cuota = (status: 'pending' | 'paid') =>
     makeFixed({ payKind: 'debt_payment', debtTargetId: 'card-1', status });
 
   it('true solo cuando el fijo ligado del mes está pagado', () => {
     expect(isCuotaPaid('card-1', [cuota('paid')])).toBe(true);
     expect(isCuotaPaid('card-1', [cuota('pending')])).toBe(false);
-    expect(isCuotaPaid('card-1', [cuota('allocated')])).toBe(false);
     expect(isCuotaPaid('card-1', [])).toBe(false);
   });
 });

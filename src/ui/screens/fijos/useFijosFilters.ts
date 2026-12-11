@@ -11,9 +11,9 @@ import type { useFijosData } from './useFijosData';
 import type { FixedObligationMonthly, FixedStatus } from '../../../domain/types';
 
 // Orden de lectura: lo que falta primero, lo pagado después y lo que este mes no aplica (D12) al final.
-const STATUS_ORDER: Record<FixedStatus, number> = { pending: 0, allocated: 1, paid: 2 };
+const STATUS_ORDER: Record<FixedStatus, number> = { pending: 0, paid: 1 };
 const statusRank = (f: FixedObligationMonthly): number =>
-  f.notApplicable && f.status !== 'paid' ? 3 : STATUS_ORDER[f.status];
+  f.notApplicable && f.status !== 'paid' ? 2 : STATUS_ORDER[f.status];
 
 export type FixedTab = 'gastos' | 'presupuestos';
 

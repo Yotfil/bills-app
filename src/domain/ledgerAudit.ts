@@ -7,7 +7,7 @@
 //   - Pago repetido: dos o más movimientos con el mismo `fixedMonthlyId`.
 //   - Pago suelto: un movimiento con `fixedMonthlyId` cuyo fijo no existe o no lo reconoce. Un fijo
 //     reconoce un pago solo si está PAGADO y apunta a él (`transactionId`): un fijo que volvió a
-//     pendiente o destinado desde un dispositivo con copia vieja conserva el `transactionId`, pero se ve
+//     pendiente desde un dispositivo con copia vieja conserva el `transactionId`, pero se ve
 //     sin pagar y pagarlo de nuevo lo duplicaría. Un movimiento enlazado con "Ya lo anoté"
 //     (`fixedLinkedByOwner`) es legítimo mientras su fijo lo reconozca, como cualquier otro.
 //   - Pago perdido: un fijo pagado cuyo `transactionId` apunta a un movimiento que ya no existe. Los

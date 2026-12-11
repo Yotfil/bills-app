@@ -3,7 +3,9 @@ import type { BaseDoc } from './BaseDoc';
 import type { EntityRef } from './EntityRef';
 import type { FixedPayKind } from './FixedObligationTemplate';
 
-export type FixedStatus = 'pending' | 'allocated' | 'paid'; // pendiente / destinado / pagado
+// Sin "Destinado" (Etapa 3): un fijo está pendiente o pagado. Un documento viejo en 'allocated' se lee
+// como pendiente en el converter de `fixedMonthly` (T1); el dominio nunca lo ve.
+export type FixedStatus = 'pending' | 'paid'; // pendiente / pagado
 
 export interface FixedObligationMonthly extends BaseDoc {
   month: string; // 'YYYY-MM'
@@ -24,7 +26,9 @@ export interface FixedObligationMonthly extends BaseDoc {
   // "ya estaba pagado" sin monto. Para mostrar/sumar el pagado, usar `paidAmount ?? budgetedAmount`.
   paidAmount: number | null;
   transactionId: string | null; // se llena al marcar 'paid'
-  allocatedAt: Timestamp | null;
+  // Dato viejo, de cuando existía "Destinado": cuándo se destinó. Ya no se escribe ni se usa; queda en
+  // los documentos que lo traen hasta la migración (Etapa 3, PR 7).
+  allocatedAt?: Timestamp | null;
   paidAt: Timestamp | null;
   // Día de cobro automático (snapshot de la plantilla, §5.3). null/ausente = sin auto.
   autoPayDay?: number | null;
@@ -38,7 +42,7 @@ export interface FixedObligationMonthly extends BaseDoc {
   paidByLink?: boolean;
   // "Este mes no aplica" (D12, Etapa 2, PR 5): el fijo no se cobra este mes (o lo pagó otra persona).
   // Sale de pendientes sin tocar saldos ni contar como pagado, y el auto-pago no lo toca. Es un campo
-  // aparte y no un estado nuevo: `firestore.rules` solo admite pending | allocated | paid. El estado
-  // queda en 'pending'; pagarlo después apaga la marca (al final sí aplicó).
+  // aparte y no un estado nuevo: el estado queda en 'pending'; pagarlo después apaga la marca (al final
+  // sí aplicó).
   notApplicable?: boolean;
 }

@@ -4,7 +4,7 @@ import { subscribeFixedMonthly } from '../../data/fixedMonthlyRepository';
 import type { FixedObligationMonthly } from '../../domain/types';
 
 // Suscribe a los fijos de un mes concreto (CLAUDE.md §8.3) en tiempo real. Re-suscribe al
-// cambiar de mes o de usuario. El reservado y los totales se derivan de estos datos.
+// cambiar de mes o de usuario. El disponible real y los totales se derivan de estos datos.
 export function useFixedMonthly(month: string): {
   items: FixedObligationMonthly[];
   loading: boolean;

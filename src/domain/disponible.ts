@@ -31,8 +31,8 @@ function countsInDisponible(account: Account): boolean {
 }
 
 /**
- * Lo comprometido del mes: Σ monto presupuestado de los fijos de `month` sin pagar (pendientes o
- * destinados viejos, sin "no aplica") que salen de una cuenta cuya plata está en el disponible.
+ * Lo comprometido del mes: Σ monto presupuestado de los fijos de `month` sin pagar (pendientes, sin
+ * "no aplica") que salen de una cuenta cuya plata está en el disponible.
  */
 export function committedFromAccounts(
   monthFixeds: FixedObligationMonthly[],

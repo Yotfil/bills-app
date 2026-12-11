@@ -128,14 +128,14 @@ export function budgetManuallyPaid(budget: Budget, month: string): boolean {
 }
 
 /** Estado EFECTIVO de un presupuesto de checklist en el mes: 'paid' si está lleno o marcado pagado
- * a mano; si no, 'pending' (nunca 'allocated': un tope no se "destina"). */
+ * a mano; si no, 'pending'. */
 export function budgetChecklistStatus(budget: Budget, month: string, consumed: number): FixedStatus {
   if (budgetManuallyPaid(budget, month)) return 'paid';
   return budgetFilled(consumed, budgetCapForMonth(budget, month)) ? 'paid' : 'pending';
 }
 
-/** Aporte de los presupuestos de checklist a los totales del mes (§8.3): por destinar (en curso) y
- * pagado (lleno/pagado a mano). Se SUMA a `fixedTotals` (los presupuestos nunca quedan 'allocated'). */
+/** Aporte de los presupuestos de checklist a los totales del mes (§8.3): falta por salir (en curso) y
+ * pagado (lleno/pagado a mano). Se SUMA a los totales de los fijos (`mesTotals`). */
 export interface BudgetChecklistTotals {
   pendingAmount: number;
   paidAmount: number;
@@ -172,7 +172,7 @@ export function budgetChecklistTotals(
       continue;
     }
     // Reparto GRADUAL (§5.9): lo ya gastado de la categoría cuenta como "Pagado" y lo que falta del
-    // tope como "Por destinar". Así "Por destinar" baja a medida que se gasta, sin esperar a "Lleno".
+    // tope como "Falta por salir". Así baja a medida que se gasta, sin esperar a "Lleno".
     // Gasto real (incluye sobrepaso si lo hay), sin lo que ya se cuenta como fijo pagado.
     totals.paidAmount += consumed - Math.min(paidByOwnFixedOf(budget.categoryId), consumed);
     totals.pendingAmount += Math.max(cap - consumed, 0);

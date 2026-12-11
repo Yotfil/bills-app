@@ -1,59 +1,18 @@
 // Obligaciones fijas: máquina de estados y conexión fijo→registro (CLAUDE.md §5.2, §5.3).
 // Lógica pura: decide transiciones válidas y construye la transacción que se crea al pagar.
-// Los timestamps (allocatedAt/paidAt, date) los pone la capa de datos; aquí se reciben.
+// Los timestamps (paidAt, date) los pone la capa de datos; aquí se reciben. Los totales del mes
+// viven en `mesFixeds.ts`.
 import type { FixedObligationMonthly, FixedStatus, TransactionDraft } from './types';
 import type { PayFixedOptions } from './PayFixedOptions';
-import type { FixedTotals } from './FixedTotals';
 import type { FixedCleanup } from './FixedCleanup';
 
 export type { PayFixedOptions } from './PayFixedOptions';
-export type { FixedTotals } from './FixedTotals';
 export type { FixedCleanup } from './FixedCleanup';
 
 /**
- * Totales del checklist mensual de fijos (§8.3): cuánto falta, destinado y pagado.
- *
- * `statusOf` permite usar un estado EFECTIVO en vez del guardado: los fijos respaldados por
- * presupuesto (§5.9) derivan su estado del consumo (pending mientras no se llenan, paid al
- * llenarse), así que su TOPE pasa de "Por destinar" a "Pagado" sin crear movimiento ni duplicar
- * (los totales solo suman fijos). Por defecto se usa `fixed.status`.
- */
-export function fixedTotals(
-  monthlyFixeds: FixedObligationMonthly[],
-  statusOf: (fixed: FixedObligationMonthly) => FixedStatus = (f) => f.status,
-  amountOf: (fixed: FixedObligationMonthly) => number = (f) => f.paidAmount ?? f.budgetedAmount,
-): FixedTotals {
-  // "Este mes no aplica" (D12): fuera de las cuentas, ni pendiente ni pagado ni en el total.
-  const applicable = monthlyFixeds.filter((f) => !f.notApplicable);
-  const totals: FixedTotals = {
-    pendingAmount: 0,
-    allocatedAmount: 0,
-    paidAmount: 0,
-    counts: { pending: 0, allocated: 0, paid: 0, total: applicable.length },
-  };
-  for (const fixed of applicable) {
-    const status = statusOf(fixed);
-    const amount = amountOf(fixed);
-    if (status === 'pending') {
-      totals.pendingAmount += amount;
-      totals.counts.pending += 1;
-    } else if (status === 'allocated') {
-      totals.allocatedAmount += amount;
-      totals.counts.allocated += 1;
-    } else {
-      // El total pagado refleja lo REALMENTE pagado (§5.3). Para un respaldado lleno/excedido,
-      // `amountOf` devuelve el gasto real (incluye el sobrepaso, §5.9); para uno normal, su pagado.
-      totals.paidAmount += amount;
-      totals.counts.paid += 1;
-    }
-  }
-  return totals;
-}
-
-/**
- * Suma del aporte a "Por destinar" de los gastos "apagados" (§8.3): Σ `amountOf` de los items apagados
- * que están PENDIENTES (los únicos que cuentan en `pendingAmount`). Apagar un pagado/destinado no suma
- * (su aporte a Por destinar es 0). Es un cálculo de visualización temporal; no toca saldos.
+ * Suma del aporte a "Falta por salir" de los gastos "apagados" (§8.3): Σ `amountOf` de los items
+ * apagados que están PENDIENTES (los únicos que cuentan en lo que falta). Apagar un pagado no suma (su
+ * aporte es 0). Es un cálculo de visualización temporal; no toca saldos.
  */
 export function mutedPendingTotal(
   monthlyFixeds: FixedObligationMonthly[],
@@ -68,12 +27,11 @@ export function mutedPendingTotal(
   );
 }
 
-// Transiciones permitidas (§5.2): pendiente→destinado, destinado→pagado, y el atajo
-// pendiente→pagado directo. No se permite "deshacer" hacia atrás desde aquí (editar un
-// pago se maneja como edición/eliminación de la transacción).
+// Transiciones permitidas (§5.2): pendiente→pagado. Sin "Destinado" (Etapa 3) no hay paso intermedio.
+// No se permite "deshacer" hacia atrás desde aquí (deshacer un pago es borrar o desenlazar su
+// movimiento, `revertFixedPayment`).
 const ALLOWED_TRANSITIONS: Record<FixedStatus, FixedStatus[]> = {
-  pending: ['allocated', 'paid'],
-  allocated: ['paid'],
+  pending: ['paid'],
   paid: [],
 };
 

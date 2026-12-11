@@ -6,7 +6,6 @@ import type { FixedRowProps } from './FixedRowProps';
 // Una obligación fija del mes con su estado y acciones (CLAUDE.md §8.3).
 const STATUS_BADGE: Record<FixedStatus, { label: string; className: string }> = {
   pending: { label: 'Pendiente', className: 'bg-slate-100 text-slate-500' },
-  allocated: { label: 'Destinado', className: 'bg-amber-100 text-amber-700' },
   paid: { label: 'Pagado', className: 'bg-emerald-100 text-emerald-700' },
 };
 const NOT_APPLICABLE_BADGE = { label: 'No aplica', className: 'bg-slate-100 text-slate-400' };

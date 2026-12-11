@@ -25,7 +25,6 @@ describe('isAutoPayDue', () => {
 
   it('no vence si ya no está pendiente', () => {
     expect(isAutoPayDue(makeFixed({ autoPayDay: 5, status: 'paid' }), 10)).toBe(false);
-    expect(isAutoPayDue(makeFixed({ autoPayDay: 5, status: 'allocated' }), 10)).toBe(false);
   });
 
   it('no vence si ya se auto-registró este mes (guard, persiste tras "Deshacer")', () => {

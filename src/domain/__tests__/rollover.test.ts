@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { fixedMonthlyDocId, generateMonthlyFixeds } from '../rollover';
-import { fixedTotals } from '../fixed';
+import { mesTotals } from '../mesFixeds';
 import { accountRef, makeFixed, STUB_TS } from './fixtures';
 import type { FixedObligationTemplate } from '../types';
 
@@ -58,30 +58,29 @@ describe('generateMonthlyFixeds (rollover)', () => {
   });
 });
 
-describe('fixedTotals', () => {
-  it('suma por estado: pendiente, destinado y pagado', () => {
+// Totales de los fijos del mes sin "Destinado" (Etapa 3, PR 2): pagados y sin pagar.
+describe('mesTotals', () => {
+  it('suma por estado: sin pagar y pagado', () => {
     const fixeds = [
       makeFixed({ status: 'pending', budgetedAmount: 100 }),
       makeFixed({ status: 'pending', budgetedAmount: 50 }),
-      makeFixed({ status: 'allocated', budgetedAmount: 200 }),
       makeFixed({ status: 'paid', budgetedAmount: 300 }),
     ];
-    const totals = fixedTotals(fixeds);
-    expect(totals.pendingAmount).toBe(150);
-    expect(totals.allocatedAmount).toBe(200);
+    const totals = mesTotals(fixeds);
+    expect(totals.unpaidAmount).toBe(150);
     expect(totals.paidAmount).toBe(300);
-    expect(totals.counts).toEqual({ pending: 2, allocated: 1, paid: 1, total: 4 });
+    expect(totals.counts).toEqual({ unpaid: 2, paid: 1, notApplicable: 0, total: 3 });
   });
 
   it('un fijo pagado con monto real distinto suma el real, no el presupuestado (§5.3)', () => {
     // Apple Music: presupuestado 14.000 pero Apple cobró 16.900.
     const fixeds = [makeFixed({ status: 'paid', budgetedAmount: 14_000, paidAmount: 16_900 })];
-    expect(fixedTotals(fixeds).paidAmount).toBe(16_900);
+    expect(mesTotals(fixeds).paidAmount).toBe(16_900);
   });
 
   it('un fijo pagado sin monto real (ya estaba pagado) cae al presupuestado', () => {
     const fixeds = [makeFixed({ status: 'paid', budgetedAmount: 14_000, paidAmount: null })];
-    expect(fixedTotals(fixeds).paidAmount).toBe(14_000);
+    expect(mesTotals(fixeds).paidAmount).toBe(14_000);
   });
 });
 

@@ -31,7 +31,6 @@ export interface Account extends BaseDoc, Archivable {
   color: string;
   icon: string;
   sortOrder: number;
-  // DERIVADOS (no se guardan, se calculan al leer):
-  //   reserved  = Σ fijos del mes en estado 'allocated' asignados a esta cuenta
-  //   available = cachedBalance - reserved
+  // Sin "Destinado" (Etapa 3) una cuenta ya no tiene reservado ni disponible propios: lo que falta por
+  // pagar del mes se descuenta del disponible real de todas las cuentas de uso (`disponible.ts`).
 }
