@@ -77,7 +77,11 @@ export function DashboardScreen() {
     loans.length === 0;
   // El número-héroe (disponible real) es un número de "hoy", no del periodo del selector: descuenta los
   // fijos del mes EN CURSO sin pagar que salen de cuentas (Etapa 3, D16 y D17).
-  const { summary: disponible, missingFixedsMonth } = useDisponibleReal();
+  const {
+    summary: disponible,
+    missingFixedsMonth,
+    loading: disponibleLoading,
+  } = useDisponibleReal();
   // Cuentas en divisa: su COP es la conversión en vivo con la tasa del día (decisión 2026-07-09).
   const { table } = useUsdRateTable();
   // Saldo total: TODO lo que hay, incluido lo de Ahorros y lo que está en dólares (a diferencia del
@@ -174,6 +178,7 @@ export function DashboardScreen() {
           disponible={disponible}
           total={totalBalance}
           missingFixedsMonth={missingFixedsMonth}
+          loading={disponibleLoading}
         />
         <p className="px-4 pt-2 text-center text-sm text-slate-400">
           Aún no tienes nada registrado. Empieza configurando tus cuentas, tarjetas y créditos.
@@ -200,6 +205,7 @@ export function DashboardScreen() {
         disponible={disponible}
         total={totalBalance}
         missingFixedsMonth={missingFixedsMonth}
+        loading={disponibleLoading}
       />
 
       {/* Alertas de topes: excedidos (rojo) y cerca de excederse (naranja). Arriba para máxima

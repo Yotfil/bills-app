@@ -19,7 +19,14 @@ function summary(partial: Partial<DisponibleSummary>): DisponibleSummary {
 
 describe('HeroBalance', () => {
   it('muestra el disponible y de dónde sale: en cuentas menos los fijos del mes sin pagar', () => {
-    render(<HeroBalance disponible={summary({})} total={5_000_000} missingFixedsMonth={null} />);
+    render(
+      <HeroBalance
+        disponible={summary({})}
+        total={5_000_000}
+        missingFixedsMonth={null}
+        loading={false}
+      />,
+    );
     expect(screen.getByText(/900\.000/)).toBeInTheDocument();
     expect(screen.getByText(/En cuentas/)).toHaveTextContent(
       /En cuentas \$\s1\.000\.000 − fijos del mes sin pagar \$\s100\.000/,
@@ -38,6 +45,7 @@ describe('HeroBalance', () => {
         })}
         total={1_000_000}
         missingFixedsMonth={null}
+        loading={false}
       />,
     );
     const amount = screen.getByText(/-\s?\$\s650\.000|\$\s-650\.000/);
@@ -53,6 +61,7 @@ describe('HeroBalance', () => {
         disponible={summary({ committed: 0, total: 1_000_000, fixedsGenerated: false })}
         total={1_000_000}
         missingFixedsMonth="2027-01"
+        loading={false}
       />,
     );
     expect(screen.getByText('Aún no se generan los fijos de enero')).toBeInTheDocument();
@@ -65,11 +74,25 @@ describe('HeroBalance', () => {
         disponible={summary({ committed: 1_650_000, total: -650_000, shortfall: 650_000 })}
         total={1_000_000}
         missingFixedsMonth={null}
+        loading={false}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Ocultar disponible real' }));
     expect(screen.queryByText(/650\.000/)).not.toBeInTheDocument();
     expect(screen.queryByText(/1\.650\.000/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Te faltan/)).not.toBeInTheDocument();
+  });
+
+  it('mientras cargan los datos no muestra el desglose ni lo que falta: aún no dirían la verdad', () => {
+    render(
+      <HeroBalance
+        disponible={summary({ committed: 1_650_000, total: -650_000, shortfall: 650_000 })}
+        total={1_000_000}
+        missingFixedsMonth={null}
+        loading
+      />,
+    );
+    expect(screen.queryByText(/En cuentas/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Te faltan/)).not.toBeInTheDocument();
   });
 });

@@ -12,7 +12,7 @@ const HIDDEN = '••••••';
 // tras un ojo por privacidad (el disponible se ve por defecto; el total, oculto).
 // Calma, no culpa (D31): un disponible negativo va en el color de siempre, con cuánto falta para cubrir
 // los fijos del mes.
-export function HeroBalance({ disponible, total, missingFixedsMonth }: HeroBalanceProps) {
+export function HeroBalance({ disponible, total, missingFixedsMonth, loading }: HeroBalanceProps) {
   const [showAmount, setShowAmount] = useState(true);
   const [showTotal, setShowTotal] = useState(false);
   // Ocultar el disponible oculta también los montos de la línea de abajo: dirían cuánto es.
@@ -30,13 +30,16 @@ export function HeroBalance({ disponible, total, missingFixedsMonth }: HeroBalan
           iconClassName="h-5 w-5"
         />
       </div>
-      {/* Sin los fijos del mes generados el disponible no descuenta nada: se dice en vez del desglose. */}
-      <p className="mt-1 text-xs text-slate-400">
-        {missingFixedsMonth
-          ? `Aún no se generan los fijos de ${formatMonthName(missingFixedsMonth)}`
-          : `En cuentas ${money(disponible.inAccounts)} − fijos del mes sin pagar ${money(disponible.committed)}`}
+      {/* Sin los fijos del mes generados el disponible no descuenta nada: se dice en vez del desglose.
+          Mientras cargan los datos, la línea espera: diría "$0" o un aviso que aún no aplica. */}
+      <p className="mt-1 min-h-4 text-xs text-slate-400">
+        {loading
+          ? ''
+          : missingFixedsMonth
+            ? `Aún no se generan los fijos de ${formatMonthName(missingFixedsMonth)}`
+            : `En cuentas ${money(disponible.inAccounts)} − fijos del mes sin pagar ${money(disponible.committed)}`}
       </p>
-      {showAmount && disponible.shortfall > 0 && (
+      {!loading && showAmount && disponible.shortfall > 0 && (
         <p className="mt-1 text-xs font-medium text-slate-600">
           Te faltan {formatCop(disponible.shortfall)} para cubrir los fijos del mes
         </p>

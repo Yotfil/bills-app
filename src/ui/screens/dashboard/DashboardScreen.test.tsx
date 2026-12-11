@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Timestamp } from 'firebase/firestore';
 import { DashboardScreen } from './DashboardScreen';
@@ -160,6 +160,22 @@ describe('DashboardScreen', () => {
       /En cuentas \$\s1\.000\.000 − fijos del mes sin pagar \$\s100\.000/,
     );
     expect(screen.getByText(/^\$\s900\.000$/)).toBeInTheDocument();
+  });
+
+  it('el disponible real es de hoy: no cambia con el selector de mes, el progreso de los fijos sí', () => {
+    state.fixeds = [pendingFixed()];
+    render(
+      <MemoryRouter>
+        <DashboardScreen />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/^\$\s900\.000$/)).toBeInTheDocument();
+    expect(screen.getByText('0 de 1 pagados')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mes anterior' }));
+
+    expect(screen.getByText(/^\$\s900\.000$/)).toBeInTheDocument();
+    expect(screen.queryByText('0 de 1 pagados')).not.toBeInTheDocument();
   });
 
   it('si el mes en curso aún no tiene sus fijos y hay plantillas activas, lo avisa (D31)', () => {

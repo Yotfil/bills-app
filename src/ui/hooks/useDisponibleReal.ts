@@ -17,13 +17,18 @@ export type { DisponibleRealState } from './DisponibleRealState';
  */
 export function useDisponibleReal(): DisponibleRealState {
   const month = useTodayKey().slice(0, 7);
-  const { items: accounts } = useUserCollection<Account>(subscribeAccounts);
+  const { items: accounts, loading: accountsLoading } =
+    useUserCollection<Account>(subscribeAccounts);
   const { items: monthFixeds, loading: fixedsLoading } = useFixedMonthly(month);
   const { items: templates, loading: templatesLoading } =
     useUserCollection<FixedObligationTemplate>(subscribeFixedTemplates);
 
+  // Al cambiar de mes con la app abierta, `useFixedMonthly` entrega un render con los fijos del mes
+  // anterior antes de marcar que carga: esos no son los de este mes, así que aún se está cargando.
+  const fixedsReady = !fixedsLoading && monthFixeds.every((f) => f.month === month);
+  const loading = accountsLoading || templatesLoading || !fixedsReady;
   const summary = computeDisponible({ accounts, monthFixeds, month });
-  // Mientras cargan los fijos o las plantillas no se sabe si faltan: no se avisa antes de tiempo.
-  const missing = !fixedsLoading && !templatesLoading && missingMonthFixeds(summary, templates);
-  return { summary, missingFixedsMonth: missing ? month : null };
+  // Mientras algo carga no se sabe si faltan los fijos: no se avisa antes de tiempo.
+  const missing = !loading && missingMonthFixeds(summary, templates);
+  return { summary, missingFixedsMonth: missing ? month : null, loading };
 }
