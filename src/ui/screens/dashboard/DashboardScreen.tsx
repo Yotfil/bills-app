@@ -44,6 +44,9 @@ import type {
   Transaction,
 } from '../../../domain/types';
 
+// Lista vacía estable: lo que ven el resumen y la dona mientras cargan las categorías.
+const NO_TRANSACTIONS: Transaction[] = [];
+
 // Dashboard / Inicio (CLAUDE.md §8.1). Debe entenderse en < 5 segundos: número-héroe,
 // resumen del mes, fijos y dona por categoría, con selector de periodo (mes actual).
 export function DashboardScreen() {
@@ -52,7 +55,8 @@ export function DashboardScreen() {
   const { items: cards, loading: cardsLoading } = useUserCollection<CreditCard>(subscribeCards);
   const { items: loans, loading: loansLoading } = useUserCollection<Loan>(subscribeLoans);
   const { items: transactions } = useUserCollection<Transaction>(subscribeTransactions);
-  const { items: categories } = useUserCollection<Category>(subscribeCategories);
+  const { items: categories, loading: categoriesLoading } =
+    useUserCollection<Category>(subscribeCategories);
   const { items: budgets } = useUserCollection<Budget>(subscribeBudgets);
   const [month, setMonth] = useState(currentMonthKey());
 
@@ -95,9 +99,12 @@ export function DashboardScreen() {
     () => transactions.filter((t) => transactionPeriodMonth(t) === month),
     [transactions, month],
   );
-  // Los costos del banco quedan fuera de "Gastos" y de la dona (D6).
+  // Los costos del banco quedan fuera de "Gastos" y de la dona (D6). Hasta que cargan las categorías no se
+  // sabe cuáles son: el resumen y la dona esperan (como esperan a los movimientos), para no contarlos un
+  // instante como gasto.
   const excluded = useMemo(() => spendExcludedCategoryIds(categories), [categories]);
-  const summary = useMemo(() => monthlySummary(monthTxns, excluded), [monthTxns, excluded]);
+  const reportTxns = categoriesLoading ? NO_TRANSACTIONS : monthTxns;
+  const summary = useMemo(() => monthlySummary(reportTxns, excluded), [reportTxns, excluded]);
 
   const categoryById = useMemo(() => {
     const map = new Map<string, Category>();
@@ -132,14 +139,14 @@ export function DashboardScreen() {
   );
 
   const slices = useMemo(() => {
-    const byCat = spendByCategory(monthTxns, excluded);
+    const byCat = spendByCategory(reportTxns, excluded);
     return Object.entries(byCat)
       .map(([id, value]) => {
         const cat = categoryById.get(id);
         return { id, name: cat?.name ?? 'Otros', value, color: cat?.color ?? '#94a3b8' };
       })
       .sort((a, b) => b.value - a.value);
-  }, [monthTxns, categoryById, excluded]);
+  }, [reportTxns, categoryById, excluded]);
 
   // Estado vacío (§7): mientras no haya NADA registrado, el Inicio se enfoca en una sola acción
   // —configurar los datos— y oculta el resto del dashboard (resumen, fijos, dona…), que aún no

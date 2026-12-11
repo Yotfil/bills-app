@@ -16,21 +16,27 @@ import type { TopCategoryRow } from './TopCategoriesListProps';
 const WINDOW_OPTIONS = [6, 12] as const;
 const TOP_CATEGORIES_LIMIT = 8;
 
+// Lista vacía estable: lo que ven los gráficos mientras cargan las categorías.
+const NO_TRANSACTIONS: Transaction[] = [];
+
 // Reportes / insights (CLAUDE.md §15): tendencias mes a mes, top categorías y gasto hormiga
 // histórico. Toda la agregación es pura (domain/insights); aquí solo se alimenta y se dibuja.
 export function ReportsScreen() {
   const navigate = useNavigate();
   const { items: transactions } = useUserCollection<Transaction>(subscribeTransactions);
-  const { items: categories } = useUserCollection<Category>(subscribeCategories);
+  const { items: categories, loading: categoriesLoading } =
+    useUserCollection<Category>(subscribeCategories);
   const [windowSize, setWindowSize] = useState<number>(6);
 
   const months = useMemo(() => recentMonthKeys(windowSize), [windowSize]);
 
-  // Los costos del banco no entran en las tendencias de gasto ni en el top (D6).
+  // Los costos del banco no entran en las tendencias de gasto ni en el top (D6). Hasta que cargan las
+  // categorías no se sabe cuáles son: los gráficos esperan, para no contarlos un instante como gasto.
   const excluded = useMemo(() => spendExcludedCategoryIds(categories), [categories]);
+  const reportTxns = categoriesLoading ? NO_TRANSACTIONS : transactions;
   const insights = useMemo(
-    () => monthlyInsights(transactions, months, (t) => monthKey(t.date), excluded),
-    [transactions, months, excluded],
+    () => monthlyInsights(reportTxns, months, (t) => monthKey(t.date), excluded),
+    [reportTxns, months, excluded],
   );
 
   const categoryById = useMemo(() => {
@@ -42,7 +48,7 @@ export function ReportsScreen() {
   // Top categorías sobre los movimientos del periodo (no solo del mes actual).
   const topRows = useMemo<TopCategoryRow[]>(() => {
     const monthSet = new Set(months);
-    const windowTxns = transactions.filter((t) => monthSet.has(monthKey(t.date)));
+    const windowTxns = reportTxns.filter((t) => monthSet.has(monthKey(t.date)));
     return topCategories(windowTxns, excluded, TOP_CATEGORIES_LIMIT).map((c) => {
       const cat = categoryById.get(c.categoryId);
       return {
@@ -52,7 +58,7 @@ export function ReportsScreen() {
         total: c.total,
       };
     });
-  }, [transactions, months, categoryById, excluded]);
+  }, [reportTxns, months, categoryById, excluded]);
 
   return (
     <div className="mx-auto flex max-w-md flex-col gap-4 p-4 pb-24">
