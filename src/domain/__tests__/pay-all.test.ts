@@ -50,9 +50,13 @@ describe('payAllItemProblem', () => {
     const enCero = makeFixed({ budgetedAmount: 0, paymentMethod: accountRef('nequi') });
     expect(payAllItemProblem(enCero, 0, ctx)).toBe('zero_amount');
     expect(payAllItemProblem(enCero, 50_000, ctx)).toBeNull();
-    expect(payAllItemProblem(makeFixed({ paymentMethod: accountRef('nequi') }), 1.5, ctx)).toBe(
-      'zero_amount',
-    );
+  });
+
+  it('un monto negativo, con decimales o vacío tiene su propio motivo (no es "$0")', () => {
+    const luz = makeFixed({ paymentMethod: accountRef('nequi') });
+    expect(payAllItemProblem(luz, -5_000, ctx)).toBe('invalid_amount');
+    expect(payAllItemProblem(luz, 1.5, ctx)).toBe('invalid_amount');
+    expect(payAllItemProblem(luz, Number.NaN, ctx)).toBe('invalid_amount');
   });
 
   it('no se puede pagar desde una cuenta en divisa, archivada o que no existe', () => {
