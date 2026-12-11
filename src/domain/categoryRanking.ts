@@ -16,7 +16,9 @@ export function rankCategoriesByUse<C extends RankableCategory>(
 ): C[] {
   const uses = new Map<string, number>();
   for (const txn of transactions) {
-    if (txn.type !== 'expense' || txn.fixedMonthlyId !== null || !txn.categoryId) continue;
+    // Los gastos de un cuadre tampoco: no los eligió el dueño al anotar.
+    if (txn.type !== 'expense' || txn.fixedMonthlyId !== null || !txn.categoryId || txn.cuadre)
+      continue;
     uses.set(txn.categoryId, (uses.get(txn.categoryId) ?? 0) + 1);
   }
   return [...categories].sort(

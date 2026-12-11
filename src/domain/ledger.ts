@@ -41,8 +41,11 @@ export function transactionDelta(txn: TransactionDraft): LedgerDelta {
       // Gasto: baja la cuenta, o sube la deuda de la tarjeta (no toca cuentas). Un gasto con
       // tarjeta EN DIVISA no mueve la deuda COP (`cachedDebt`): su efecto va al pool en divisa
       // (`cachedForeignDebt`, vía foreignCardDelta). La tarjeta es mixta, no monomoneda.
+      // Un gasto con origen en un CRÉDITO (D5) son intereses o seguros que atrapó un cuadre: suben lo
+      // que se debe, igual que una compra sube la deuda de la tarjeta.
       if (source?.kind === 'account') add(delta.accounts, source.id, -amount);
       else if (source?.kind === 'card' && !txn.foreignAmount) add(delta.cards, source.id, +amount);
+      else if (source?.kind === 'loan') add(delta.loans, source.id, +amount);
       break;
 
     case 'income':

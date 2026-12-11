@@ -4,6 +4,7 @@ import { formatCop } from '../../../lib/currency';
 import { loanProgress } from '../../../domain/derived';
 import { estimatePayoffMonths } from '../../../domain/loanProjection';
 import { addMonths, currentMonthKey, formatMonthLabel } from '../../../lib/date';
+import { CuadradaLabel } from '../cuadrar/CuadradaLabel';
 import type { LoanCardProps } from './LoanCardProps';
 
 // Crédito grande con barra de amortización y fecha estimada de pago (CLAUDE.md §5.6).
@@ -37,12 +38,15 @@ export function LoanCard({
   return (
     <li className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex items-start justify-between gap-2">
-        <p className="font-semibold text-slate-800">{loan.name}</p>
+        <div className="min-w-0">
+          <p className="truncate font-semibold text-slate-800">{loan.name}</p>
+          <CuadradaLabel kind="loan" cuadradaAt={loan.cuadradaAt} />
+        </div>
         <ActionMenu
           ariaLabel={`Acciones de ${loan.name}`}
           items={[
             { label: 'Editar', icon: Pencil, onSelect: onEdit },
-            { label: 'Reconciliar', icon: Scale, onSelect: onReconcile },
+            { label: 'Cuadrar', icon: Scale, onSelect: onReconcile },
             { label: 'Archivar', icon: Archive, onSelect: onArchive },
             { label: 'Eliminar', icon: Trash2, onSelect: onDelete, danger: true },
           ]}

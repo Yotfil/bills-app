@@ -41,6 +41,20 @@ describe('Efectos de transacciones sobre saldos', () => {
       expect(delta.cards['card-1'] ?? 0).toBe(0);
       expect(Object.keys(delta.accounts)).toHaveLength(0);
     });
+
+    it('con origen en un crédito (costo del banco de un cuadre, D5) → sube el saldo del crédito', () => {
+      const delta = transactionDelta(
+        makeTxn({
+          type: 'expense',
+          amount: 150_000,
+          source: loanRef('loan-1'),
+          cuadre: 'bank_cost',
+        }),
+      );
+      expect(delta.loans['loan-1']).toBe(150_000);
+      expect(Object.keys(delta.accounts)).toHaveLength(0);
+      expect(Object.keys(delta.cards)).toHaveLength(0);
+    });
   });
 
   describe('income (ingreso)', () => {

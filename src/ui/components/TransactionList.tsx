@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { formatCop } from '../../lib/currency';
 import { dayKey, formatDayLabel } from '../../lib/date';
 import { buildEntityNameLookup } from '../../lib/entityRef';
-import { totalSpend } from '../../domain/reports';
+import { spendExcludedCategoryIds, totalSpend } from '../../domain/reports';
 import { TransactionRow } from './TransactionRow';
 import type { Category, Transaction } from '../../domain/types';
 import type { TransactionListProps } from './TransactionListProps';
@@ -28,6 +28,8 @@ export function TransactionList({
     categories.forEach((c) => map.set(c.id, c));
     return map;
   }, [categories]);
+  // Los costos del banco no son "Gastos" del día (D6).
+  const excluded = useMemo(() => spendExcludedCategoryIds(categories), [categories]);
 
   // Agrupar por día conservando el orden cronológico inverso de la entrada.
   const groups = useMemo(() => {
@@ -49,7 +51,9 @@ export function TransactionList({
             <h2 className="text-xs font-semibold text-slate-400 uppercase">
               {formatDayLabel(dayTxns[0]!.date)}
             </h2>
-            <span className="text-xs text-slate-400">Gastos: {formatCop(totalSpend(dayTxns))}</span>
+            <span className="text-xs text-slate-400">
+              Gastos: {formatCop(totalSpend(dayTxns, excluded))}
+            </span>
           </div>
           <ul className="overflow-hidden rounded-xl border border-slate-200 bg-white">
             {dayTxns.map((txn) => (

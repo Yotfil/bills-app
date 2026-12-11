@@ -54,4 +54,9 @@ describe('missedEntriesOn', () => {
     const linked = on(YESTERDAY, { fixedMonthlyId: 'fx-luz', fixedLinkedByOwner: true });
     expect(missedEntriesOn([on('2026-12-01'), linked], YESTERDAY, dayOf)).toBe(false);
   });
+
+  it('lo que crea un cuadre no cuenta como anotado (PR 11)', () => {
+    const cuadre = on(YESTERDAY, { cuadre: 'unrecorded_expense' });
+    expect(missedEntriesOn([on('2026-12-01'), cuadre], YESTERDAY, dayOf)).toBe(true);
+  });
 });

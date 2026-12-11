@@ -9,7 +9,8 @@ import { BackButton } from '../components/BackButton';
 import { Pencil, Scale, Archive, Trash2, ChevronRight } from 'lucide-react';
 import { ActionMenu } from '../components/ActionMenu';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
-import { CardReconcileModal } from './CardReconcileModal';
+import { CuadrarSheet } from './cuadrar/CuadrarSheet';
+import { CuadradaLabel } from './cuadrar/CuadradaLabel';
 import { formatCop, formatForeignAmount } from '../../lib/currency';
 import { cardAvailableCredit } from '../../domain/derived';
 import { cardForeignDebtEntries } from '../../domain/foreignBalance';
@@ -42,7 +43,7 @@ export function CardsScreen() {
   const { items: monthlyFixeds } = useFixedMonthly(month);
   const [editing, setEditing] = useState<CreditCard | null>(null);
   const [deleting, setDeleting] = useState<CreditCard | null>(null);
-  // Reconciliar: el modal elige la moneda (COP o divisa) de la deuda a cuadrar.
+  // Cuadrar: la hoja elige la moneda (COP o divisa) de la deuda a cuadrar.
   const [reconciling, setReconciling] = useState<CreditCard | null>(null);
   const [creating, setCreating] = useState(false);
   const cuotaAction = useKeyedAsyncAction();
@@ -118,19 +119,22 @@ export function CardsScreen() {
           return (
             <li key={card.id} className="rounded-xl border border-slate-200 bg-white p-4">
               <div className="flex items-start justify-between">
-                <button
-                  type="button"
-                  onClick={() => navigate(`/mas/tarjetas/${card.id}/movimientos`)}
-                  className="truncate text-left font-semibold text-slate-800 hover:underline"
-                >
-                  {card.name}
-                </button>
+                <div className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/mas/tarjetas/${card.id}/movimientos`)}
+                    className="block max-w-full truncate text-left font-semibold text-slate-800 hover:underline"
+                  >
+                    {card.name}
+                  </button>
+                  <CuadradaLabel kind="card" cuadradaAt={card.cuadradaAt} />
+                </div>
                 <ActionMenu
                   ariaLabel={`Acciones de ${card.name}`}
                   items={[
                     { label: 'Editar', icon: Pencil, onSelect: () => setEditing(card) },
                     {
-                      label: 'Reconciliar deuda',
+                      label: 'Cuadrar',
                       icon: Scale,
                       onSelect: () => setReconciling(card),
                     },
@@ -250,11 +254,8 @@ export function CardsScreen() {
         onArchive={() => void handleArchiveFromModal()}
         onClose={() => setDeleting(null)}
       />
-      <CardReconcileModal
-        key={reconciling?.id ?? 'reconcile-none'}
-        open={!!reconciling}
-        card={reconciling}
-        table={table}
+      <CuadrarSheet
+        target={reconciling ? { kind: 'card', id: reconciling.id, name: reconciling.name } : null}
         onClose={() => setReconciling(null)}
       />
     </div>

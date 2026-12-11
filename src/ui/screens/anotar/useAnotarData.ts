@@ -10,6 +10,7 @@ import { buildConceptMemory, frequentConcepts } from '../../../domain/conceptMem
 import { rankCategoriesByUse } from '../../../domain/categoryRanking';
 import { buildEntryRefLists } from '../../../domain/entryRefOptions';
 import { ENTRY_TYPE_LABELS } from '../../../domain/transactionDraft';
+import { spendExcludedCategoryIds } from '../../../domain/reports';
 import { spendingLeft } from '../../../domain/spendingPlan';
 import { latestEntries } from '../../../domain/recentEntries';
 import { missedEntriesOn } from '../../../domain/entryReminder';
@@ -50,7 +51,8 @@ export function useAnotarData(): AnotarData {
   const accounts = useUserCollection<Account>(subscribeAccounts);
   const cards = useUserCollection<CreditCard>(subscribeCards);
   const loans = useUserCollection<Loan>(subscribeLoans);
-  const { items: categories } = useUserCollection<Category>(subscribeCategories);
+  const { items: categories, loading: categoriesLoading } =
+    useUserCollection<Category>(subscribeCategories);
   const { items: transactions, loading: transactionsLoading } =
     useUserCollection<Transaction>(subscribeTransactions);
   const budgets = useUserCollection<Budget>(subscribeBudgets);
@@ -76,16 +78,18 @@ export function useAnotarData(): AnotarData {
 
   // "Te queda para gastar este mes" (regla interina del dueño, ver `spendingPlan.ts`). El mes de cada
   // movimiento es su mes contable, igual que en los presupuestos. Mientras carga no se muestra nada:
-  // un $0 o un tope sin gastos serían falsos.
+  // un $0 o un tope sin gastos serían falsos. Las categorías también: sin ellas, un costo del banco
+  // contaría como gasto (D6).
   const today = fromDateInputValue(todayKey).toDate();
   const spending =
-    transactionsLoading || budgets.loading
+    transactionsLoading || budgets.loading || categoriesLoading
       ? null
       : spendingLeft({
           budgets: budgets.items,
           transactions,
           month: todayKey.slice(0, 7),
           monthOf: transactionPeriodMonth,
+          excludedCategoryIds: spendExcludedCategoryIds(categories),
           dayOfMonth: today.getDate(),
           daysInMonth: daysInMonthOf(today),
         });

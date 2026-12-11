@@ -35,9 +35,14 @@ export function normalizeConcept(text: string): string {
 /** Gasto anotado a mano (los pagos de fijos los genera la app), con su categoría. */
 type ManualExpense<T> = T & { categoryId: string };
 
-/** ¿El movimiento es un gasto que el dueño anotó a mano? */
+/**
+ * ¿El movimiento es un gasto que el dueño anotó a mano? Un gasto creado al cuadrar (`cuadre`, PR 11) no:
+ * "Gasto que no anoté" no es un concepto que Anotar deba sugerir.
+ */
 function isManualExpense<T extends TransactionDraft>(txn: T): txn is ManualExpense<T> {
-  return txn.type === 'expense' && txn.fixedMonthlyId === null && txn.categoryId !== null;
+  return (
+    txn.type === 'expense' && txn.fixedMonthlyId === null && txn.categoryId !== null && !txn.cuadre
+  );
 }
 
 /** Construye la memoria a partir de los movimientos (en cualquier orden). */

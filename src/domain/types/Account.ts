@@ -1,3 +1,4 @@
+import type { Timestamp } from 'firebase/firestore';
 import type { BaseDoc } from './BaseDoc';
 import type { Archivable } from './Archivable';
 
@@ -23,6 +24,10 @@ export interface Account extends BaseDoc, Archivable {
   // `cachedBalance` desde `initialBalance`. Las cuentas creadas antes no la traen (ausente): el primer
   // recálculo la deduce del monto actual y la guarda. null = cuenta en pesos.
   initialForeignAmount?: number | null;
+  // Cuándo se cuadró por última vez contra el banco (Cuadrar, Etapa 2, PR 11): para "Cuadrada hace N
+  // días". Lo escribe el cuadre, también uno sin diferencia (que no crea movimiento). Ausente o null =
+  // nunca se ha cuadrado con la hoja nueva.
+  cuadradaAt?: Timestamp | null;
   color: string;
   icon: string;
   sortOrder: number;

@@ -3,7 +3,13 @@
 // (capa de arriba) las alimenta y dibuja. Reutilizan la regla de oro de reportes (§5.4): el
 // gasto cuenta SOLO `expense`. Para no acoplar el dominio a `Timestamp`, el mes de cada
 // movimiento llega como una función `monthOf` (la UI pasa `(t) => monthKey(t.date)`).
-import { spendByCategory, totalHormiga, totalIncome, totalSpend } from './reports';
+import {
+  spendByCategory,
+  totalHormiga,
+  totalIncome,
+  totalSpend,
+  type SpendExclusions,
+} from './reports';
 import type { TransactionDraft } from './types';
 import type { MonthlyInsight } from './MonthlyInsight';
 import type { CategoryTotal } from './CategoryTotal';
@@ -19,6 +25,7 @@ export function monthlyInsights(
   transactions: TransactionDraft[],
   months: string[],
   monthOf: (txn: TransactionDraft) => string,
+  excluded: SpendExclusions,
 ): MonthlyInsight[] {
   const wanted = new Set(months);
   const byMonth = new Map<string, TransactionDraft[]>();
@@ -32,8 +39,8 @@ export function monthlyInsights(
     return {
       month,
       income: totalIncome(txns),
-      expense: totalSpend(txns),
-      hormiga: totalHormiga(txns),
+      expense: totalSpend(txns, excluded),
+      hormiga: totalHormiga(txns, excluded),
     };
   });
 }
@@ -42,8 +49,12 @@ export function monthlyInsights(
  * Categorías ordenadas por gasto (mayor a menor) en el conjunto de movimientos recibido. Si se
  * pasa `limit`, devuelve solo las primeras N. Las categorías sin gasto no aparecen.
  */
-export function topCategories(transactions: TransactionDraft[], limit?: number): CategoryTotal[] {
-  const byCat = spendByCategory(transactions);
+export function topCategories(
+  transactions: TransactionDraft[],
+  excluded: SpendExclusions,
+  limit?: number,
+): CategoryTotal[] {
+  const byCat = spendByCategory(transactions, excluded);
   const ranked = Object.entries(byCat)
     .map(([categoryId, total]) => ({ categoryId, total }))
     .sort((a, b) => b.total - a.total);

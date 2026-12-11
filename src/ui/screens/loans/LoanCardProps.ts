@@ -19,7 +19,7 @@ export interface LoanCardProps {
   /** Deshacer el pago de la cuota del mes (solo si está ligada y pagada). */
   onUndoCuota: () => void;
   onEdit: () => void;
-  /** Reconciliar el saldo del crédito (§5.7): intereses, desfases de pruebas, etc. */
+  /** Abrir la hoja de Cuadrar el saldo del crédito contra el banco (§5.7, D5). */
   onReconcile: () => void;
   onArchive: () => void;
   onDelete: () => void;

@@ -100,17 +100,23 @@ describe('AccountsScreen', () => {
     expect(screen.getAllByText(/100 USD/).length).toBeGreaterThanOrEqual(2);
   });
 
-  // Causa F del plan de la Etapa 2: sin tasa, reconciliar la cuenta en dólares caía a pesos.
-  it('sin la tasa del día, reconciliar una cuenta en dólares sigue en dólares y no deja confirmar', () => {
+  // Causa F del plan de la Etapa 2: sin tasa, reconciliar la cuenta en dólares caía a pesos. Con la hoja
+  // de Cuadrar (PR 11) se cuadra en dólares y sin tasa no deja confirmar, aunque se elija un motivo.
+  it('sin la tasa del día, cuadrar una cuenta en dólares sigue en dólares y no deja confirmar', () => {
     rate.available = false;
     renderScreen();
     fireEvent.click(screen.getByRole('button', { name: 'Acciones de Global66' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Reconciliar' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Cuadrar' }));
 
-    fireEvent.change(screen.getByLabelText('Saldo real de la cuenta (USD)'), {
-      target: { value: '120' },
-    });
+    expect(screen.getByText('La app dice 100 USD. ¿Cuánto hay de verdad?')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Saldo real (USD)'), { target: { value: '120' } });
     expect(screen.getByText(/Sin la tasa del día para USD/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reconciliar' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Un ingreso o rendimiento' }));
+    expect(screen.getByRole('button', { name: 'Cuadrar' })).toBeDisabled();
+  });
+
+  it('muestra cuándo se cuadró cada cuenta por última vez', () => {
+    renderScreen();
+    expect(screen.getAllByText('Sin cuadrar todavía').length).toBe(2);
   });
 });

@@ -3,7 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { useUserCollection } from '../hooks/useUserCollection';
 import { useSessionStore } from '../../store/sessionStore';
 import { AccountForm } from './AccountForm';
-import { ReconcileModal } from './ReconcileModal';
+import { CuadrarSheet } from './cuadrar/CuadrarSheet';
+import { CuadradaLabel } from './cuadrar/CuadradaLabel';
+import { UnexplainedSection } from './unexplained/UnexplainedSection';
 import { ReservedBreakdownModal } from './ReservedBreakdownModal';
 import { BackButton } from '../components/BackButton';
 import { Pencil, Scale, Archive, Trash2, ChevronRight } from 'lucide-react';
@@ -15,18 +17,10 @@ import { entityHasMovements } from '../../domain/entityUsage';
 import { archiveAccount, deleteAccount, subscribeAccounts } from '../../data/accountRepository';
 import { markFixedPending, subscribeAllocatedFixeds } from '../../data/fixedMonthlyRepository';
 import { subscribeTransactions } from '../../data/transactionRepository';
-import { reconcileAccount, reconcileAccountForeign } from '../../data/reconciliationService';
 import { useUsdRateTable } from '../hooks/useUsdRateTable';
-import { copPerUnit } from '../../domain/currencyConversion';
 import { accountBalanceCop, accountCopRate, copToForeign } from '../../domain/foreignBalance';
 import type { AccountsScreenProps } from './AccountsScreenProps';
-import type { ReconcileTarget } from './ReconcileTarget';
-import type {
-  Account,
-  AccountType,
-  FixedObligationMonthly,
-  Transaction,
-} from '../../domain/types';
+import type { Account, AccountType, FixedObligationMonthly, Transaction } from '../../domain/types';
 
 const TYPE_LABEL: Record<AccountType, string> = {
   savings: 'Ahorros',
@@ -79,38 +73,8 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
     setDeleting(null);
   }
 
-  // Una cuenta en otra moneda se reconcilia SIEMPRE EN LA DIVISA (el COP es el reflejo de la
-  // conversión). Sin la tasa del día (cargando o sin conexión) el modal avisa y no deja reconciliar:
-  // antes caía a pesos y el ajuste quedaba en pesos sobre la cuenta en dólares.
+  // Las cuentas en divisa muestran su COP con la tasa del día (decisión 2026-07-09).
   const { table } = useUsdRateTable();
-  const foreignRate =
-    reconciling?.foreignCurrency && table ? copPerUnit(table, reconciling.foreignCurrency) : null;
-
-  const reconcileTarget: ReconcileTarget | null =
-    reconciling && uid
-      ? {
-          id: reconciling.id,
-          name: reconciling.name,
-          // El registrado debe coincidir con el saldo que la pantalla muestra (COP en vivo).
-          registeredValue: accountBalanceCop(reconciling, table),
-          registeredLabel: 'Saldo registrado',
-          inputLabel: `Saldo real de la cuenta (${reconciling.foreignCurrency || 'COP'})`,
-          goodDirection: 'increase', // más saldo = verde
-          reconcile: (real, note) => reconcileAccount(uid, reconciling, real, note),
-          ...(reconciling.foreignCurrency
-            ? {
-                foreignCurrency: reconciling.foreignCurrency,
-                foreignAmount: reconciling.foreignAmount,
-                copPerUnit: foreignRate,
-                // El modal no deja confirmar sin tasa; la guarda evita escribir sin ella.
-                reconcileForeign: (realForeign: number, note: string) =>
-                  table
-                    ? reconcileAccountForeign(uid, reconciling, realForeign, table, note)
-                    : Promise.reject(new Error('Sin la tasa del día no se puede reconciliar.')),
-              }
-            : {}),
-        }
-      : null;
 
   return (
     <div className="mx-auto flex max-w-md flex-col gap-4 p-4 pb-24">
@@ -126,6 +90,9 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
           + Nueva
         </button>
       </header>
+
+      {/* Lo sin explicar del mes (D7): solo en Cuentas, no en Ahorros. */}
+      {!savingsBucket && <UnexplainedSection />}
 
       {loading && <p className="text-slate-400">Cargando…</p>}
       {!loading && accounts.length === 0 && (
@@ -154,12 +121,13 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
                     {account.name}
                   </button>
                   <p className="text-xs text-slate-400">{TYPE_LABEL[account.type]}</p>
+                  <CuadradaLabel kind="account" cuadradaAt={account.cuadradaAt} />
                 </div>
                 <ActionMenu
                   ariaLabel={`Acciones de ${account.name}`}
                   items={[
                     { label: 'Editar', icon: Pencil, onSelect: () => setEditing(account) },
-                    { label: 'Reconciliar', icon: Scale, onSelect: () => setReconciling(account) },
+                    { label: 'Cuadrar', icon: Scale, onSelect: () => setReconciling(account) },
                     { label: 'Archivar', icon: Archive, onSelect: () => handleArchive(account) },
                     {
                       label: 'Eliminar',
@@ -243,9 +211,10 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
         account={editing}
         onClose={() => setEditing(null)}
       />
-      <ReconcileModal
-        open={!!reconciling}
-        target={reconcileTarget}
+      <CuadrarSheet
+        target={
+          reconciling ? { kind: 'account', id: reconciling.id, name: reconciling.name } : null
+        }
         onClose={() => setReconciling(null)}
       />
       <ReservedBreakdownModal

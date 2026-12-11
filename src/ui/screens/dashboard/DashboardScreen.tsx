@@ -13,7 +13,13 @@ import { disponibleReal } from '../../../domain/derived';
 import { accountBalanceCop } from '../../../domain/foreignBalance';
 import { useUsdRateTable } from '../../hooks/useUsdRateTable';
 import { fixedTotals } from '../../../domain/fixed';
-import { budgetStatus, spendByCategory } from '../../../domain/reports';
+import {
+  bankCostsCategoryIds,
+  budgetStatus,
+  spendByCategory,
+  spendExcludedCategoryIds,
+  totalBankCosts,
+} from '../../../domain/reports';
 import {
   exceededChecklistBudgets,
   nearLimitChecklistBudgets,
@@ -29,6 +35,9 @@ import { HormigaCard } from './HormigaCard';
 import { MonthSummaryCard } from './MonthSummaryCard';
 import { FixedProgressCard } from './FixedProgressCard';
 import { CategoryDonut } from './CategoryDonut';
+import { BankCostsLine } from './BankCostsLine';
+import { UnexplainedLine } from './UnexplainedLine';
+import { unexplainedInMonth } from '../../../domain/unexplained';
 import { ExchangeRateNote } from './ExchangeRateNote';
 import type {
   Account,
@@ -40,6 +49,9 @@ import type {
   Transaction,
 } from '../../../domain/types';
 
+// Lista vacía estable: lo que ven el resumen y la dona mientras cargan las categorías.
+const NO_TRANSACTIONS: Transaction[] = [];
+
 // Dashboard / Inicio (CLAUDE.md §8.1). Debe entenderse en < 5 segundos: número-héroe,
 // resumen del mes, fijos y dona por categoría, con selector de periodo (mes actual).
 export function DashboardScreen() {
@@ -48,7 +60,8 @@ export function DashboardScreen() {
   const { items: cards, loading: cardsLoading } = useUserCollection<CreditCard>(subscribeCards);
   const { items: loans, loading: loansLoading } = useUserCollection<Loan>(subscribeLoans);
   const { items: transactions } = useUserCollection<Transaction>(subscribeTransactions);
-  const { items: categories } = useUserCollection<Category>(subscribeCategories);
+  const { items: categories, loading: categoriesLoading } =
+    useUserCollection<Category>(subscribeCategories);
   const { items: budgets } = useUserCollection<Budget>(subscribeBudgets);
   const [month, setMonth] = useState(currentMonthKey());
 
@@ -91,7 +104,22 @@ export function DashboardScreen() {
     () => transactions.filter((t) => transactionPeriodMonth(t) === month),
     [transactions, month],
   );
-  const summary = useMemo(() => monthlySummary(monthTxns), [monthTxns]);
+  // Los costos del banco quedan fuera de "Gastos" y de la dona (D6). Hasta que cargan las categorías no se
+  // sabe cuáles son: el resumen y la dona esperan (como esperan a los movimientos), para no contarlos un
+  // instante como gasto.
+  const excluded = useMemo(() => spendExcludedCategoryIds(categories), [categories]);
+  const reportTxns = categoriesLoading ? NO_TRANSACTIONS : monthTxns;
+  const summary = useMemo(() => monthlySummary(reportTxns, excluded), [reportTxns, excluded]);
+  // Lo que no cuenta en "Gastos" pero sí salió: costos del banco e intereses de las cuotas (D6, D13).
+  const bankCosts = useMemo(
+    () => totalBankCosts(reportTxns, bankCostsCategoryIds(categories)),
+    [reportTxns, categories],
+  );
+  // Lo sin explicar del mes del selector (D7): cuadres con "No sé", por la fecha del cuadre.
+  const unexplained = useMemo(
+    () => unexplainedInMonth(transactions, month, (t) => monthKey(t.date)).total,
+    [transactions, month],
+  );
 
   const categoryById = useMemo(() => {
     const map = new Map<string, Category>();
@@ -126,14 +154,14 @@ export function DashboardScreen() {
   );
 
   const slices = useMemo(() => {
-    const byCat = spendByCategory(monthTxns);
+    const byCat = spendByCategory(reportTxns, excluded);
     return Object.entries(byCat)
       .map(([id, value]) => {
         const cat = categoryById.get(id);
         return { id, name: cat?.name ?? 'Otros', value, color: cat?.color ?? '#94a3b8' };
       })
       .sort((a, b) => b.value - a.value);
-  }, [monthTxns, categoryById]);
+  }, [reportTxns, categoryById, excluded]);
 
   // Estado vacío (§7): mientras no haya NADA registrado, el Inicio se enfoca en una sola acción
   // —configurar los datos— y oculta el resto del dashboard (resumen, fijos, dona…), que aún no
@@ -177,6 +205,11 @@ export function DashboardScreen() {
       <HormigaCard month={month} />
 
       <MonthSummaryCard summary={summary} />
+      <BankCostsLine amount={bankCosts} />
+      <UnexplainedLine
+        amount={unexplained}
+        onOpen={month === currentMonthKey() ? () => navigate('/mas/cuentas') : undefined}
+      />
       {/* La tarjeta de fijos solo se muestra si el mes tiene fijos generados; en el mes en curso se
           conserva aunque esté vacío para ofrecer el acceso a configurarlos (§7). */}
       {(selectedFixeds.length > 0 || month === currentMonthKey()) && (

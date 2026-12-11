@@ -49,4 +49,13 @@ describe('rankCategoriesByUse', () => {
     rankCategoriesByUse(categories, [makeTxn({ categoryId: 'ocio' })]);
     expect(categories).toEqual(original);
   });
+
+  it('los gastos de un cuadre no suben su categoría (PR 11)', () => {
+    const txns = [
+      makeTxn({ categoryId: 'ocio' }),
+      makeTxn({ categoryId: 'otros', cuadre: 'unrecorded_expense' }),
+      makeTxn({ categoryId: 'otros', cuadre: 'unrecorded_expense' }),
+    ];
+    expect(rankCategoriesByUse(categories, txns)[0]!.id).toBe('ocio');
+  });
 });
