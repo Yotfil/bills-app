@@ -1,0 +1,213 @@
+import { describe, expect, it } from 'vitest';
+import { committedFromAccounts, computeDisponible } from '../disponible';
+import { accountRef, cardRef, makeAccount, makeFixed } from './fixtures';
+
+// Etapa 3, D16, D17 y D31: disponible real = Σ saldos de las cuentas de uso en pesos − los fijos del mes
+// en curso sin pagar que salen de esas cuentas. Sin "Destinado": lo no pagado se descuenta solo.
+const MONTH = '2026-12';
+
+const nequi = makeAccount({ id: 'nequi', cachedBalance: 1_000_000 });
+const ahorros = makeAccount({ id: 'ahorros', cachedBalance: 500_000 });
+const cdt = makeAccount({ id: 'cdt', cachedBalance: 9_000_000, savingsBucket: true });
+const global66 = makeAccount({
+  id: 'global66',
+  cachedBalance: 4_000_000,
+  foreignCurrency: 'USD',
+  foreignAmount: 1_000,
+});
+
+describe('computeDisponible', () => {
+  it('un fijo pendiente que sale de una cuenta descuenta; uno pagado no', () => {
+    const result = computeDisponible({
+      accounts: [nequi, ahorros],
+      monthFixeds: [
+        makeFixed({
+          id: 'luz',
+          month: MONTH,
+          budgetedAmount: 200_000,
+          paymentMethod: accountRef('nequi'),
+        }),
+        makeFixed({
+          id: 'agua',
+          month: MONTH,
+          budgetedAmount: 50_000,
+          status: 'paid',
+          paidAmount: 50_000,
+          paymentMethod: accountRef('nequi'),
+        }),
+      ],
+      month: MONTH,
+    });
+    expect(result).toEqual({
+      inAccounts: 1_500_000,
+      committed: 200_000,
+      total: 1_300_000,
+      shortfall: 0,
+      fixedsGenerated: true,
+    });
+  });
+
+  it('no descuentan: los que se pagan con tarjeta, los "no aplica" ni los de otro mes', () => {
+    const result = computeDisponible({
+      accounts: [nequi],
+      monthFixeds: [
+        makeFixed({
+          id: 'tc',
+          month: MONTH,
+          budgetedAmount: 100_000,
+          paymentMethod: cardRef('tc'),
+        }),
+        makeFixed({
+          id: 'na',
+          month: MONTH,
+          budgetedAmount: 100_000,
+          notApplicable: true,
+          paymentMethod: accountRef('nequi'),
+        }),
+        makeFixed({
+          id: 'nov',
+          month: '2026-11',
+          budgetedAmount: 100_000,
+          paymentMethod: accountRef('nequi'),
+        }),
+      ],
+      month: MONTH,
+    });
+    expect(result.committed).toBe(0);
+    expect(result.total).toBe(1_000_000);
+  });
+
+  it('un abono a deuda que sale de una cuenta descuenta, y un destinado viejo cuenta como sin pagar', () => {
+    const result = computeDisponible({
+      accounts: [nequi],
+      monthFixeds: [
+        makeFixed({
+          id: 'cuota',
+          month: MONTH,
+          payKind: 'debt_payment',
+          debtTargetId: 'loan-1',
+          budgetedAmount: 300_000,
+          paymentMethod: accountRef('nequi'),
+        }),
+        makeFixed({
+          id: 'viejo',
+          month: MONTH,
+          status: 'allocated',
+          budgetedAmount: 100_000,
+          paymentMethod: accountRef('nequi'),
+        }),
+      ],
+      month: MONTH,
+    });
+    expect(result.committed).toBe(400_000);
+  });
+
+  it('las bolsas de ahorro, las cuentas en dólares y las archivadas no suman (D17)', () => {
+    const archivada = makeAccount({ id: 'vieja', cachedBalance: 300_000, archived: true });
+    const result = computeDisponible({
+      accounts: [nequi, cdt, global66, archivada],
+      monthFixeds: [],
+      month: MONTH,
+    });
+    expect(result.inAccounts).toBe(1_000_000);
+  });
+
+  it('un fijo que sale de una bolsa de ahorro o de una cuenta en dólares no descuenta: su plata no está en la suma', () => {
+    const result = computeDisponible({
+      accounts: [nequi, cdt, global66],
+      monthFixeds: [
+        makeFixed({
+          id: 'a',
+          month: MONTH,
+          budgetedAmount: 100_000,
+          paymentMethod: accountRef('cdt'),
+        }),
+        makeFixed({
+          id: 'b',
+          month: MONTH,
+          budgetedAmount: 100_000,
+          paymentMethod: accountRef('global66'),
+        }),
+      ],
+      month: MONTH,
+    });
+    expect(result.committed).toBe(0);
+  });
+
+  it('un fijo de una cuenta archivada o que ya no existe sí descuenta: esa plata igual tiene que salir', () => {
+    const archivada = makeAccount({ id: 'vieja', cachedBalance: 300_000, archived: true });
+    const result = computeDisponible({
+      accounts: [nequi, archivada],
+      monthFixeds: [
+        makeFixed({
+          id: 'a',
+          month: MONTH,
+          budgetedAmount: 100_000,
+          paymentMethod: accountRef('vieja'),
+        }),
+        makeFixed({
+          id: 'b',
+          month: MONTH,
+          budgetedAmount: 50_000,
+          paymentMethod: accountRef('borrada'),
+        }),
+      ],
+      month: MONTH,
+    });
+    expect(result.committed).toBe(150_000);
+  });
+
+  it('disponible negativo: devuelve cuánto falta para cubrir los fijos (D31)', () => {
+    const result = computeDisponible({
+      accounts: [nequi],
+      monthFixeds: [
+        makeFixed({
+          id: 'arriendo',
+          month: MONTH,
+          budgetedAmount: 1_650_000,
+          paymentMethod: accountRef('nequi'),
+        }),
+      ],
+      month: MONTH,
+    });
+    expect(result.total).toBe(-650_000);
+    expect(result.shortfall).toBe(650_000);
+  });
+
+  it('distingue un mes sin fijos generados de un mes con todo pagado (D31)', () => {
+    const sinGenerar = computeDisponible({ accounts: [nequi], monthFixeds: [], month: MONTH });
+    expect(sinGenerar.fixedsGenerated).toBe(false);
+    expect(sinGenerar.committed).toBe(0);
+
+    // Solo hay fijos de otro mes: el mes en curso tampoco está generado.
+    const soloOtroMes = computeDisponible({
+      accounts: [nequi],
+      monthFixeds: [makeFixed({ month: '2026-11' })],
+      month: MONTH,
+    });
+    expect(soloOtroMes.fixedsGenerated).toBe(false);
+
+    const todoPagado = computeDisponible({
+      accounts: [nequi],
+      monthFixeds: [makeFixed({ month: MONTH, status: 'paid', paidAmount: 230_000 })],
+      month: MONTH,
+    });
+    expect(todoPagado.fixedsGenerated).toBe(true);
+    expect(todoPagado.committed).toBe(0);
+  });
+});
+
+describe('committedFromAccounts', () => {
+  it('es lo mismo que el comprometido del resumen', () => {
+    const monthFixeds = [
+      makeFixed({
+        id: 'luz',
+        month: MONTH,
+        budgetedAmount: 200_000,
+        paymentMethod: accountRef('nequi'),
+      }),
+      makeFixed({ id: 'tc', month: MONTH, budgetedAmount: 100_000, paymentMethod: cardRef('tc') }),
+    ];
+    expect(committedFromAccounts(monthFixeds, MONTH, [nequi])).toBe(200_000);
+  });
+});
