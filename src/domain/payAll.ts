@@ -20,10 +20,25 @@ export function payAllCandidates(
   month: string,
   dayOf: (fixed: FixedObligationMonthly) => number | null = () => null,
 ): FixedObligationMonthly[] {
-  const byDay = (fixed: FixedObligationMonthly) => dayOf(fixed) ?? Number.POSITIVE_INFINITY;
   return fixeds
     .filter((f) => f.month === month && isUnpaidFixed(f) && f.autoPayDay == null)
-    .sort((a, b) => byDay(a) - byDay(b) || a.name.localeCompare(b.name, 'es'));
+    .sort((a, b) => compareByDayThenName(a, b, dayOf));
+}
+
+/** Orden de la lista: por día (un fijo sin día va después de los que tienen) y, a igual día, por nombre. */
+function compareByDayThenName(
+  a: FixedObligationMonthly,
+  b: FixedObligationMonthly,
+  dayOf: (fixed: FixedObligationMonthly) => number | null,
+): number {
+  const dayA = dayOf(a);
+  const dayB = dayOf(b);
+  if (dayA !== dayB) {
+    if (dayA === null) return 1;
+    if (dayB === null) return -1;
+    return dayA - dayB;
+  }
+  return a.name.localeCompare(b.name, 'es');
 }
 
 /**

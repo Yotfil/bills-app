@@ -26,6 +26,12 @@ describe('payAllCandidates', () => {
     const ordered = payAllCandidates(fixeds, MONTH, (f) => days[f.id] ?? null);
     expect(ordered.map((f) => f.id)).toEqual(['viejo', 'luz', 'agua']);
   });
+
+  it('a igual día, por nombre', () => {
+    const days: Record<string, number> = { luz: 5, agua: 5, viejo: 9 };
+    const ordered = payAllCandidates(fixeds, MONTH, (f) => days[f.id] ?? null);
+    expect(ordered.map((f) => f.id)).toEqual(['agua', 'luz', 'viejo']);
+  });
 });
 
 describe('payAllItemProblem', () => {
