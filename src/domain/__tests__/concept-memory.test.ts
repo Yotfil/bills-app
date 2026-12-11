@@ -84,7 +84,7 @@ describe('buildConceptMemory', () => {
     expect(findConcept(memory, 'almuerzo')?.amount).toBe(31_000);
   });
 
-  it('solo aprende de gastos anotados a mano (no de fijos, ingresos, transferencias ni ajustes)', () => {
+  it('solo aprende de gastos anotados a mano (no de fijos, ingresos, transferencias, ajustes ni cuadres)', () => {
     const memory = buildConceptMemory(
       [
         at(1, { concept: 'Luz', fixedMonthlyId: 'fx-1' }),
@@ -102,6 +102,8 @@ describe('buildConceptMemory', () => {
           destination: accountRef('acc-2'),
         }),
         at(1, { concept: 'Desfase', type: 'adjustment', adjustmentDirection: 'decrease' }),
+        // Lo que crea un cuadre tampoco (PR 11): "Gasto que no anoté" no es un concepto del dueño.
+        at(1, { concept: 'Gasto que no anoté', cuadre: 'unrecorded_expense' }),
         at(1, { concept: 'Tienda' }),
       ],
       { timeOf },
