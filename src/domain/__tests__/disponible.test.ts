@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { committedFromAccounts, computeDisponible } from '../disponible';
-import { accountRef, cardRef, makeAccount, makeFixed } from './fixtures';
+import { committedFromAccounts, computeDisponible, missingMonthFixeds } from '../disponible';
+import { accountRef, cardRef, makeAccount, makeFixed, makeTemplate } from './fixtures';
 
 // Etapa 3, D16, D17 y D31: disponible real = Σ saldos de las cuentas de uso en pesos − los fijos del mes
 // en curso sin pagar que salen de esas cuentas. Sin "Destinado": lo no pagado se descuenta solo.
@@ -95,7 +95,7 @@ describe('computeDisponible', () => {
     expect(result.total).toBe(1_000_000);
   });
 
-  it('un abono a deuda que sale de una cuenta descuenta, y un destinado viejo cuenta como sin pagar', () => {
+  it('un abono a deuda que sale de una cuenta descuenta', () => {
     const result = computeDisponible({
       accounts: [nequi],
       monthFixeds: [
@@ -107,17 +107,10 @@ describe('computeDisponible', () => {
           budgetedAmount: 300_000,
           paymentMethod: accountRef('nequi'),
         }),
-        makeFixed({
-          id: 'viejo',
-          month: MONTH,
-          status: 'allocated',
-          budgetedAmount: 100_000,
-          paymentMethod: accountRef('nequi'),
-        }),
       ],
       month: MONTH,
     });
-    expect(result.committed).toBe(400_000);
+    expect(result.committed).toBe(300_000);
   });
 
   it('las bolsas de ahorro, las cuentas en dólares y las archivadas no suman (D17)', () => {
@@ -192,6 +185,25 @@ describe('computeDisponible', () => {
     expect(result.shortfall).toBe(650_000);
   });
 
+  it('sin fijos por pagar no falta nada para cubrirlos, aunque las cuentas estén en negativo (D31)', () => {
+    const sobregirada = makeAccount({ id: 'sobregirada', cachedBalance: -80_000 });
+    const result = computeDisponible({
+      accounts: [sobregirada],
+      monthFixeds: [
+        makeFixed({
+          id: 'luz',
+          month: MONTH,
+          status: 'paid',
+          paidAmount: 230_000,
+          paymentMethod: accountRef('sobregirada'),
+        }),
+      ],
+      month: MONTH,
+    });
+    expect(result.total).toBe(-80_000);
+    expect(result.shortfall).toBe(0);
+  });
+
   it('distingue un mes sin fijos generados de un mes con todo pagado (D31)', () => {
     const sinGenerar = computeDisponible({ accounts: [nequi], monthFixeds: [], month: MONTH });
     expect(sinGenerar.fixedsGenerated).toBe(false);
@@ -236,5 +248,34 @@ describe('committedFromAccounts', () => {
     const committed = committedFromAccounts(monthFixeds, MONTH, accounts);
     expect(committed).toBe(200_000);
     expect(committed).toBe(computeDisponible({ accounts, monthFixeds, month: MONTH }).committed);
+  });
+});
+
+describe('missingMonthFixeds', () => {
+  // "Aún no se generan los fijos de <mes>" (D31): solo si el mes en curso no tiene fijos y SÍ hay
+  // plantillas activas que los generarían. Sin plantillas no hay nada que generar.
+  const sinFijos = computeDisponible({ accounts: [nequi], monthFixeds: [], month: MONTH });
+  const conFijos = computeDisponible({
+    accounts: [nequi],
+    monthFixeds: [makeFixed({ month: MONTH, paymentMethod: accountRef('nequi') })],
+    month: MONTH,
+  });
+
+  it('avisa si el mes no tiene fijos y hay plantillas activas', () => {
+    expect(missingMonthFixeds(sinFijos, [makeTemplate()])).toBe(true);
+  });
+
+  it('no avisa si el mes ya tiene sus fijos', () => {
+    expect(missingMonthFixeds(conFijos, [makeTemplate()])).toBe(false);
+  });
+
+  it('no avisa sin plantillas, ni si todas están inactivas o archivadas', () => {
+    expect(missingMonthFixeds(sinFijos, [])).toBe(false);
+    expect(
+      missingMonthFixeds(sinFijos, [
+        makeTemplate({ id: 'inactiva', active: false }),
+        makeTemplate({ id: 'archivada', archived: true }),
+      ]),
+    ).toBe(false);
   });
 });

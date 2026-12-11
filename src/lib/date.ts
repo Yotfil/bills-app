@@ -165,6 +165,12 @@ export function formatMonthLabel(month: string): string {
   });
 }
 
+/** Solo el nombre del mes, en minúscula: "enero" a partir de 'YYYY-MM'. */
+export function formatMonthName(month: string): string {
+  const [year, m] = month.split('-').map(Number);
+  return new Date(year ?? 1970, (m ?? 1) - 1, 1).toLocaleDateString('es-CO', { month: 'long' });
+}
+
 /** Etiqueta de mes corta para ejes de gráficas: "jun" a partir de 'YYYY-MM'. */
 export function formatMonthShort(month: string): string {
   const [year, m] = month.split('-').map(Number);
