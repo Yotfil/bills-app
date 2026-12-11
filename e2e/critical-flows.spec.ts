@@ -216,29 +216,31 @@ test('pagar un fijo crea la transacción y baja el saldo', async ({ page }) => {
   await expect(page.getByText('Internet')).toBeVisible();
 });
 
-test('reconciliar una cuenta crea el movimiento de ajuste', async ({ page }) => {
+test('cuadrar una cuenta con "No sé" crea la diferencia sin explicar', async ({ page }) => {
   await signUpWithAccount(page, { name: 'Cuenta Test', balance: 1_000_000 });
 
   await openMore(page, 'Cuentas');
-  // Las acciones de la tarjeta viven en el menú ⋮ (kebab): abrir y elegir "Reconciliar".
+  await expect(page.getByText('Sin cuadrar todavía')).toBeVisible();
+  // Las acciones de la cuenta viven en el menú ⋮ (kebab): abrir y elegir "Cuadrar".
   await page.getByRole('button', { name: 'Acciones de Cuenta Test' }).click();
-  await page.getByRole('menuitem', { name: 'Reconciliar' }).click();
-  await page.getByLabel('Saldo real de la cuenta (COP)').fill('1200000');
-  // Vista previa del ajuste por el desfase (+200.000).
-  await expect(page.getByText(/Se creará un ajuste/)).toBeVisible();
-  // El menú ya se cerró; el único "Reconciliar" visible es el submit del modal.
-  await page.getByRole('button', { name: 'Reconciliar' }).click();
-  // El modal se cierra al terminar (su campo desaparece): evita que su overlay intercepte el
-  // siguiente clic de navegación.
-  await expect(page.getByLabel('Saldo real de la cuenta (COP)')).toBeHidden();
+  await page.getByRole('menuitem', { name: 'Cuadrar' }).click();
+  await page.getByLabel('Saldo real (COP)').fill('1200000');
+  // La hoja dice cuánto sobra y pregunta a qué se debió (D5).
+  await expect(page.getByText(/Sobran/)).toBeVisible();
+  await page.getByRole('radio', { name: 'No sé' }).click();
+  await page.getByRole('button', { name: 'Cuadrar' }).click();
+  // La hoja se cierra al terminar (su campo desaparece) y avisa lo sin explicar.
+  await expect(page.getByLabel('Saldo real (COP)')).toBeHidden();
+  await expect(page.getByText(/sin explicar/)).toBeVisible();
 
-  // El saldo quedó en 1.200.000 (el ajuste lo subió por el desfase exacto). El monto aparece
-  // en Saldo y en Disponible (no hay reservado), así que basta con la primera coincidencia.
+  // El saldo quedó en 1.200.000 (el ajuste lo subió por la diferencia exacta) y la cuenta quedó
+  // cuadrada hoy. El monto aparece en Saldo y en Disponible, así que basta la primera coincidencia.
   await expect(page.getByText(copDigits(1_200_000)).first()).toBeVisible();
+  await expect(page.getByText('Cuadrada hoy')).toBeVisible();
 
-  // Y se creó el movimiento de ajuste (aparece en el registro con su concepto de sistema).
+  // Y se creó el movimiento (aparece en el registro con su concepto).
   await tab(page, /Registro/).click();
-  await expect(page.getByText('Ajuste por reconciliación')).toBeVisible();
+  await expect(page.getByText('Diferencia sin explicar')).toBeVisible();
 });
 
 test('el tope de un presupuesto se ajusta por mes sin afectar la base ni otros meses', async ({

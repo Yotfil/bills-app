@@ -37,7 +37,6 @@ vi.mock('../../../data/fixedMonthlyRepository', () => ({
   syncMonthlyAmount: vi.fn(),
 }));
 vi.mock('../../../data/cuotaService', () => ({ payLinkedCuota: data.payLinkedCuota }));
-vi.mock('../../../data/reconciliationService', () => ({ reconcileLoan: vi.fn() }));
 vi.mock('../../hooks/useUserCollection', () => ({
   useUserCollection: (subscribe: { name: string }) =>
     collections[subscribe.name] ?? { items: [], loading: false },

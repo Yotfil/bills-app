@@ -1,3 +1,4 @@
+import type { Timestamp } from 'firebase/firestore';
 import type { BaseDoc } from './BaseDoc';
 import type { Archivable } from './Archivable';
 
@@ -8,6 +9,10 @@ export interface CreditCard extends BaseDoc, Archivable {
   // guardarla no la traen (ausente): el primer recálculo la deduce de la deuda actual y la guarda.
   initialDebt?: number;
   cachedDebt: number; // deuda actual (caché derivada de los movimientos)
+  // Cuándo se cuadró por última vez contra el banco (Cuadrar, Etapa 2, PR 11): para "Cuadrada hace N
+  // días". Lo escribe el cuadre, también uno sin diferencia (que no crea movimiento). Ausente o null =
+  // nunca se ha cuadrado con la hoja nueva.
+  cuadradaAt?: Timestamp | null;
   color: string;
   icon: string;
   sortOrder: number;

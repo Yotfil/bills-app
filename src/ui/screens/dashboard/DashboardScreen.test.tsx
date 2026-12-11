@@ -21,9 +21,19 @@ const category = {
   isSystem: false,
   archived: false,
 } as unknown as Category;
+// Categoría de sistema fuera de los reportes de gasto (D6): sus gastos se ven aparte.
+const bankCosts = {
+  id: 'c-banco',
+  name: 'Costos del banco',
+  color: '#78716c',
+  isSystem: true,
+  includeInSpendReports: false,
+  archived: false,
+} as unknown as Category;
 const txns = [
   { id: 't1', type: 'income', amount: 3_000_000, date: now, categoryId: null, tags: [] },
   { id: 't2', type: 'expense', amount: 200_000, date: now, categoryId: 'c1', tags: [] },
+  { id: 't3', type: 'expense', amount: 4_200, date: now, categoryId: 'c-banco', tags: [] },
 ] as unknown as Transaction[];
 
 vi.mock('../../../data/accountRepository', () => ({
@@ -46,7 +56,7 @@ vi.mock('../../../data/loanRepository', () => ({
 }));
 vi.mock('../../../data/categoryRepository', () => ({
   subscribeCategories: (_uid: string, cb: (i: Category[]) => void) => {
-    cb([category]);
+    cb([category, bankCosts]);
     return () => {};
   },
 }));
@@ -104,6 +114,18 @@ describe('DashboardScreen', () => {
     );
     expect(screen.getByText('¿En qué se me va?')).toBeInTheDocument();
     expect(screen.getByText('Comidas')).toBeInTheDocument();
+  });
+
+  it('los costos del banco no cuentan en Gastos ni en la dona: se ven en su propia línea', () => {
+    render(
+      <MemoryRouter>
+        <DashboardScreen />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/Costos del banco este mes/)).toHaveTextContent(/4\.200/);
+    expect(screen.queryByText('Costos del banco')).not.toBeInTheDocument(); // no es una tajada
+    expect(screen.getAllByText(/200\.000/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/204\.200/)).not.toBeInTheDocument();
   });
 
   it('oculta el acceso al onboarding cuando ya hay algo registrado (hay una cuenta)', () => {

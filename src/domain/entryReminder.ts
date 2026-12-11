@@ -4,11 +4,12 @@ import type { TransactionDraft } from './types';
 
 /**
  * ¿Lo anotó el dueño? Los pagos de fijos (incluidos los que se cobran solos) y los ajustes de
- * reconciliación los genera la app: no cuentan como "anotar". Un movimiento que el dueño anotó y luego
+ * reconciliación los genera la app, y los movimientos de un cuadre tampoco: no cuentan como "anotar". Un movimiento que el dueño anotó y luego
  * enlazó a un fijo con "Ya lo anoté" (`fixedLinkedByOwner`) sí cuenta: lo escribió él.
  */
 function isManualEntry(txn: TransactionDraft): boolean {
-  if (txn.type === 'adjustment') return false;
+  // Cuadrar no es anotar (decisión del dueño, PR 11): lo que crea un cuadre no apaga el aviso.
+  if (txn.type === 'adjustment' || txn.cuadre) return false;
   return txn.fixedMonthlyId === null || txn.fixedLinkedByOwner === true;
 }
 
