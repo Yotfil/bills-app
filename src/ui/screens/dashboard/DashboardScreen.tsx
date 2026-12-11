@@ -2,17 +2,16 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useUserCollection } from '../../hooks/useUserCollection';
 import { useFixedMonthly } from '../../hooks/useFixedMonthly';
+import { useDisponibleReal } from '../../hooks/useDisponibleReal';
 import { subscribeAccounts } from '../../../data/accountRepository';
 import { subscribeCards } from '../../../data/cardRepository';
 import { subscribeLoans } from '../../../data/loanRepository';
 import { subscribeCategories } from '../../../data/categoryRepository';
 import { subscribeTransactions } from '../../../data/transactionRepository';
 import { subscribeBudgets } from '../../../data/budgetRepository';
-import { subscribeAllocatedFixeds } from '../../../data/fixedMonthlyRepository';
-import { disponibleReal } from '../../../domain/derived';
 import { accountBalanceCop } from '../../../domain/foreignBalance';
 import { useUsdRateTable } from '../../hooks/useUsdRateTable';
-import { fixedTotals } from '../../../domain/fixed';
+import { mesTotals } from '../../../domain/mesFixeds';
 import {
   bankCostsCategoryIds,
   budgetStatus,
@@ -44,7 +43,6 @@ import type {
   Budget,
   Category,
   CreditCard,
-  FixedObligationMonthly,
   Loan,
   Transaction,
 } from '../../../domain/types';
@@ -77,21 +75,19 @@ export function DashboardScreen() {
     accounts.length === 0 &&
     cards.length === 0 &&
     loans.length === 0;
-  // El número-héroe (disponible real) es un número de "hoy", no del periodo del selector. Su
-  // reservado = TODO lo destinado y no pagado, de cualquier mes (§5.1, §5.2): así destinar un mes
-  // futuro baja ya el disponible (el dinero está apartado aunque el fijo se pague después).
-  const { items: allocatedFixeds } =
-    useUserCollection<FixedObligationMonthly>(subscribeAllocatedFixeds);
+  // El número-héroe (disponible real) es un número de "hoy", no del periodo del selector: descuenta los
+  // fijos del mes EN CURSO sin pagar que salen de cuentas (Etapa 3, D16 y D17).
+  const { summary: disponible, missingFixedsMonth } = useDisponibleReal();
   // Cuentas en divisa: su COP es la conversión en vivo con la tasa del día (decisión 2026-07-09).
   const { table } = useUsdRateTable();
-  const available = disponibleReal(activeAccounts, allocatedFixeds, table);
-  // Saldo total: TODO lo que hay, incluido lo de Ahorros (a diferencia del disponible real).
+  // Saldo total: TODO lo que hay, incluido lo de Ahorros y lo que está en dólares (a diferencia del
+  // disponible real).
   const totalBalance = activeAccounts.reduce((sum, a) => sum + accountBalanceCop(a, table), 0);
   // Los fijos del Inicio (progreso y alertas) SÍ siguen el mes del selector: cada mes tiene su
   // propia instancia de fijos. Si el mes no tiene fijos generados (sin plantilla aplicada aún), la
   // tarjeta de progreso se oculta (no se muestra nada del feature para ese mes).
   const { items: selectedFixeds } = useFixedMonthly(month);
-  const ft = fixedTotals(selectedFixeds);
+  const ft = mesTotals(selectedFixeds);
 
   // Caja del mes (resumen y dona): por FECHA real del movimiento (cuándo entró/salió la plata).
   const monthTxns = useMemo(
@@ -174,7 +170,11 @@ export function DashboardScreen() {
           onPrev={() => setMonth(addMonths(month, -1))}
           onNext={() => setMonth(addMonths(month, 1))}
         />
-        <HeroBalance amount={available} total={totalBalance} />
+        <HeroBalance
+          disponible={disponible}
+          total={totalBalance}
+          missingFixedsMonth={missingFixedsMonth}
+        />
         <p className="px-4 pt-2 text-center text-sm text-slate-400">
           Aún no tienes nada registrado. Empieza configurando tus cuentas, tarjetas y créditos.
         </p>
@@ -196,7 +196,11 @@ export function DashboardScreen() {
         onNext={() => setMonth(addMonths(month, 1))}
       />
 
-      <HeroBalance amount={available} total={totalBalance} />
+      <HeroBalance
+        disponible={disponible}
+        total={totalBalance}
+        missingFixedsMonth={missingFixedsMonth}
+      />
 
       {/* Alertas de topes: excedidos (rojo) y cerca de excederse (naranja). Arriba para máxima
           visibilidad; cada una solo aparece si tiene ítems. */}
@@ -215,8 +219,7 @@ export function DashboardScreen() {
       {(selectedFixeds.length > 0 || month === currentMonthKey()) && (
         <FixedProgressCard
           paid={ft.counts.paid}
-          allocated={ft.counts.allocated}
-          pending={ft.counts.pending}
+          unpaid={ft.counts.unpaid}
           total={ft.counts.total}
         />
       )}

@@ -4,7 +4,14 @@ import { MemoryRouter } from 'react-router-dom';
 import { Timestamp } from 'firebase/firestore';
 import { DashboardScreen } from './DashboardScreen';
 import { useSessionStore } from '../../../store/sessionStore';
-import type { Account, Category, Transaction } from '../../../domain/types';
+import { currentMonthKey, formatMonthName } from '../../../lib/date';
+import type {
+  Account,
+  Category,
+  FixedObligationMonthly,
+  FixedObligationTemplate,
+  Transaction,
+} from '../../../domain/types';
 
 const now = Timestamp.fromDate(new Date());
 
@@ -77,13 +84,21 @@ vi.mock('../../../data/transactionRepository', () => ({
     return () => {};
   },
 }));
+// Fijos y plantillas que ve cada prueba (por defecto, ninguno). `vi.hoisted` los deja listos antes de
+// que corran las factories de vi.mock, que se suben al tope del archivo.
+const state = vi.hoisted(() => ({
+  fixeds: [] as unknown[],
+  templates: [] as unknown[],
+}));
 vi.mock('../../../data/fixedMonthlyRepository', () => ({
-  subscribeFixedMonthly: (_uid: string, _month: string, cb: (i: unknown[]) => void) => {
-    cb([]);
+  subscribeFixedMonthly: (_uid: string, month: string, cb: (i: unknown[]) => void) => {
+    cb(state.fixeds.filter((f) => (f as { month: string }).month === month));
     return () => {};
   },
-  subscribeAllocatedFixeds: (_uid: string, cb: (i: unknown[]) => void) => {
-    cb([]);
+}));
+vi.mock('../../../data/fixedTemplateRepository', () => ({
+  subscribeFixedTemplates: (_uid: string, cb: (i: unknown[]) => void) => {
+    cb(state.templates);
     return () => {};
   },
 }));
@@ -99,7 +114,23 @@ vi.mock('../../../data/exchangeRate/exchangeRateService', () => ({
     }),
 }));
 
+/** Un fijo del mes en curso sin pagar que sale de la cuenta 'a'. */
+function pendingFixed(partial: Partial<FixedObligationMonthly> = {}): FixedObligationMonthly {
+  return {
+    id: 'internet',
+    month: currentMonthKey(),
+    name: 'Internet',
+    budgetedAmount: 100_000,
+    paymentMethod: { kind: 'account', id: 'a' },
+    status: 'pending',
+    paidAmount: null,
+    ...partial,
+  } as FixedObligationMonthly;
+}
+
 beforeEach(() => {
+  state.fixeds = [];
+  state.templates = [];
   useSessionStore.setState({
     user: { uid: 'u1', email: 'a@b.co', displayName: null },
     status: 'authenticated',
@@ -114,7 +145,50 @@ describe('DashboardScreen', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('Disponible real')).toBeInTheDocument();
-    expect(screen.getByText(/1\.000\.000/)).toBeInTheDocument();
+    // Sin fijos sin pagar, el disponible es el saldo de la cuenta.
+    expect(screen.getByText(/^\$\s1\.000\.000$/)).toBeInTheDocument();
+  });
+
+  it('el disponible real descuenta los fijos del mes sin pagar que salen de cuentas (D16)', () => {
+    state.fixeds = [pendingFixed()];
+    render(
+      <MemoryRouter>
+        <DashboardScreen />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/En cuentas/)).toHaveTextContent(
+      /En cuentas \$\s1\.000\.000 − fijos del mes sin pagar \$\s100\.000/,
+    );
+    expect(screen.getByText(/^\$\s900\.000$/)).toBeInTheDocument();
+  });
+
+  it('si el mes en curso aún no tiene sus fijos y hay plantillas activas, lo avisa (D31)', () => {
+    state.templates = [
+      { id: 'tpl', active: true, archived: false } as unknown as FixedObligationTemplate,
+    ];
+    render(
+      <MemoryRouter>
+        <DashboardScreen />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByText(`Aún no se generan los fijos de ${formatMonthName(currentMonthKey())}`),
+    ).toBeInTheDocument();
+  });
+
+  it('el progreso de los fijos cuenta pendientes y pagados, sin destinados', () => {
+    state.fixeds = [
+      pendingFixed(),
+      pendingFixed({ id: 'luz', status: 'paid', paidAmount: 230_000 }),
+    ];
+    render(
+      <MemoryRouter>
+        <DashboardScreen />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('1 de 2 pagados')).toBeInTheDocument();
+    expect(screen.getByText('1 pendientes · 1 pagados')).toBeInTheDocument();
+    expect(screen.queryByText(/destinados/)).not.toBeInTheDocument();
   });
 
   it('muestra el desglose por categoría del gasto del mes', () => {
