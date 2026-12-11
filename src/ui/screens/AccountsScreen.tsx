@@ -143,8 +143,9 @@ export function AccountsScreen({ savingsBucket = false }: AccountsScreenProps) {
                       {formatForeignAmount(account.foreignAmount)} {account.foreignCurrency}
                     </p>
                   )}
-                  {/* Los dólares hay que pasarlos a pesos antes de gastarlos (D17). */}
-                  {account.foreignCurrency && (
+                  {/* Los dólares hay que pasarlos a pesos antes de gastarlos (D17). En Ahorros no se
+                      dice: ninguna bolsa suma al disponible. */}
+                  {account.foreignCurrency && !savingsBucket && (
                     <p className="text-[11px] text-slate-400">No suma al disponible</p>
                   )}
                 </dd>

@@ -36,6 +36,20 @@ const usdAccount = {
   foreignAmount: 100,
 } as unknown as Account;
 
+// Bolsa de ahorro en dólares: solo aparece en la pantalla Ahorros.
+const usdSavings = {
+  id: 'acc-usd-ahorro',
+  name: 'Ahorro USD',
+  type: 'term_deposit',
+  cachedBalance: 0,
+  initialBalance: 0,
+  archived: false,
+  sortOrder: 2,
+  savingsBucket: true,
+  foreignCurrency: 'USD',
+  foreignAmount: 50,
+} as unknown as Account;
+
 // Tabla del día fija: 1 USD = 4.000 COP (sin red en tests). `rate.available = false` simula que la
 // tasa aún carga o no hay conexión.
 const rate = vi.hoisted(() => ({ available: true }));
@@ -50,7 +64,7 @@ vi.mock('../hooks/useUsdRateTable', () => ({
 
 vi.mock('../../data/accountRepository', () => ({
   subscribeAccounts: (_uid: string, cb: (items: Account[]) => void) => {
-    cb([sampleAccount, usdAccount]);
+    cb([sampleAccount, usdAccount, usdSavings]);
     return () => {};
   },
   archiveAccount: vi.fn(),
@@ -110,6 +124,17 @@ describe('AccountsScreen', () => {
     expect(screen.getByText(/Sin la tasa del día para USD/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Un ingreso o rendimiento' }));
     expect(screen.getByRole('button', { name: 'Cuadrar' })).toBeDisabled();
+  });
+
+  // En Ahorros ninguna bolsa suma al disponible: decirlo solo en las de dólares confundiría.
+  it('en Ahorros una bolsa en dólares no repite que no suma al disponible', () => {
+    render(
+      <MemoryRouter>
+        <AccountsScreen savingsBucket />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Ahorro USD')).toBeInTheDocument();
+    expect(screen.queryByText('No suma al disponible')).not.toBeInTheDocument();
   });
 
   it('muestra cuándo se cuadró cada cuenta por última vez', () => {
