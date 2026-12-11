@@ -14,9 +14,11 @@ import { makeBudget, makeTxn } from './fixtures';
 // demás" recoge el gasto variable de las categorías sin presupuesto propio; sin tope, no entra en el plan.
 const MONTH = '2026-12';
 const NO_EXCLUSIONS: ReadonlySet<string> = new Set();
-// El mes de cada movimiento llega como `monthOf`; en los tests va en `note`.
-const monthOf = (t: { note: string | null }) => t.note ?? '';
-const inMonth = (partial = {}) => makeTxn({ note: MONTH, ...partial });
+// El plan recibe el mes contable de cada movimiento como `monthOf`. La app pasa `transactionPeriodMonth`
+// (`periodMonth`, o el mes de la fecha si no lo trae); aquí la fecha es un stub, así que el mes va en
+// `periodMonth`.
+const monthOf = (t: { periodMonth: string | null }) => t.periodMonth ?? '';
+const inMonth = (partial = {}) => makeTxn({ periodMonth: MONTH, ...partial });
 
 const mercado = makeBudget({ id: 'b-mercado', categoryId: 'mercado', monthlyLimit: 1_000_000 });
 const comidas = makeBudget({ id: 'b-comidas', categoryId: 'comidas', monthlyLimit: 400_000 });
@@ -57,7 +59,7 @@ describe('monthBudgetPlan', () => {
         inMonth({ categoryId: 'mercado', amount: 300_000 }),
         inMonth({ categoryId: 'mercado', amount: 1_600_000, fixedMonthlyId: 'fx-mercado' }),
         inMonth({ categoryId: 'comidas', amount: 50_000 }),
-        makeTxn({ note: '2026-11', categoryId: 'comidas', amount: 999_000 }),
+        makeTxn({ periodMonth: '2026-11', categoryId: 'comidas', amount: 999_000 }),
         inMonth({ categoryId: 'salud', amount: 80_000 }),
         inMonth({ categoryId: 'otros', amount: 20_000 }),
       ],

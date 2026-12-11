@@ -216,7 +216,8 @@ describe('computeDisponible', () => {
 });
 
 describe('committedFromAccounts', () => {
-  it('es lo mismo que el comprometido del resumen', () => {
+  it('da lo mismo que el comprometido de computeDisponible con los mismos datos', () => {
+    const accounts = [nequi, cdt];
     const monthFixeds = [
       makeFixed({
         id: 'luz',
@@ -225,7 +226,15 @@ describe('committedFromAccounts', () => {
         paymentMethod: accountRef('nequi'),
       }),
       makeFixed({ id: 'tc', month: MONTH, budgetedAmount: 100_000, paymentMethod: cardRef('tc') }),
+      makeFixed({
+        id: 'cdt',
+        month: MONTH,
+        budgetedAmount: 70_000,
+        paymentMethod: accountRef('cdt'),
+      }),
     ];
-    expect(committedFromAccounts(monthFixeds, MONTH, [nequi])).toBe(200_000);
+    const committed = committedFromAccounts(monthFixeds, MONTH, accounts);
+    expect(committed).toBe(200_000);
+    expect(committed).toBe(computeDisponible({ accounts, monthFixeds, month: MONTH }).committed);
   });
 });
