@@ -144,6 +144,25 @@ describe('monthBudgetPlan', () => {
     expect(enCero.spentInPlan).toBe(0);
   });
 
+  it('dos presupuestos activos de la misma categoría: cuenta solo el primero, sin sumar dos topes', () => {
+    // La app no deja crear dos, pero dos dispositivos sin señal podrían.
+    const repetido = makeBudget({
+      id: 'b-mercado-2',
+      categoryId: 'mercado',
+      monthlyLimit: 500_000,
+    });
+    const plan = monthBudgetPlan({
+      budgets: [mercado, repetido],
+      transactions: [inMonth({ categoryId: 'mercado', amount: 300_000 })],
+      month: MONTH,
+      monthOf,
+      excludedCategoryIds: NO_EXCLUSIONS,
+    });
+    expect(plan.items.map((i) => [i.budget.id, i.spent])).toEqual([['b-mercado', 300_000]]);
+    expect(plan.planned).toBe(1_000_000);
+    expect(plan.spentInPlan).toBe(300_000);
+  });
+
   it('un presupuesto excedido queda con lo que le falta en negativo', () => {
     const plan = monthBudgetPlan({
       budgets: [comidas],

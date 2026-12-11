@@ -76,15 +76,16 @@ export function monthBudgetPlan({
   excludedCategoryIds,
 }: MonthBudgetPlanInput): MonthBudgetPlan {
   const usable = budgets.filter(isUsable);
-  const categoryBudgets = usable.filter((b) => !isRestBudget(b));
   const restBudget = usable.find(isRestBudget) ?? null;
 
-  // Categoría → su presupuesto. La app permite uno por categoría; si hubiera dos, gana el primero.
+  // Categoría → su presupuesto. La app permite uno por categoría. Si hubiera dos activos (p. ej. creados
+  // en dos dispositivos sin señal), cuenta solo el primero: el otro no recibe gasto ni suma su tope.
+  const categoryBudgets: PlanBudget[] = [];
   const budgetOfCategory = new Map<string, string>();
-  for (const b of categoryBudgets) {
-    if (b.categoryId !== null && !budgetOfCategory.has(b.categoryId)) {
-      budgetOfCategory.set(b.categoryId, b.id);
-    }
+  for (const b of usable) {
+    if (isRestBudget(b) || b.categoryId === null || budgetOfCategory.has(b.categoryId)) continue;
+    budgetOfCategory.set(b.categoryId, b.id);
+    categoryBudgets.push(b);
   }
 
   const spentByBudget = new Map<string, number>();
