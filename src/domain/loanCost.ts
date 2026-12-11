@@ -53,8 +53,8 @@ export function isLoanPayment(txn: Pick<TransactionDraft, 'type' | 'destination'
 
 /**
  * Intereses y seguros pagados dentro de las cuotas de los créditos (D13): lo que los reportes suman a
- * "Costos del banco". Esa categoría y su reporte llegan en el PR 10; aquí queda el cálculo. Solo
- * cuenta abonos a crédito (en otro movimiento el campo no es válido).
+ * "Costos del banco" (`reports.totalBankCosts`). Solo cuenta abonos a crédito (en otro movimiento el
+ * campo no es válido).
  */
 export function totalFinanceCost(transactions: TransactionDraft[]): number {
   return transactions

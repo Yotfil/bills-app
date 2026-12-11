@@ -12,6 +12,20 @@ export type TransactionType =
 
 export type AdjustmentDirection = 'increase' | 'decrease';
 
+// Motivo de un cuadre (Cuadrar, D5; Etapa 2, PR 10): a qué se debió la diferencia contra el banco. Cada
+// motivo crea un movimiento distinto (domain/cuadrar.ts):
+//   'unrecorded_expense' → gasto real que no se anotó (con su categoría);
+//   'bank_cost'          → gasto en "Costos del banco" (4x1000, comisiones, intereses, seguros);
+//   'income'             → ingreso o rendimiento que llegó a una cuenta;
+//   'card_refund'        → devolución o cashback que bajó la deuda de una tarjeta;
+//   'unknown'            → "No sé": ajuste que queda "sin explicar" (domain/unexplained.ts).
+export type CuadreReason =
+  | 'unrecorded_expense'
+  | 'bank_cost'
+  | 'income'
+  | 'card_refund'
+  | 'unknown';
+
 export interface Transaction extends BaseDoc {
   date: Timestamp;
   concept: string;
@@ -59,6 +73,10 @@ export interface Transaction extends BaseDoc {
   // el capital (`amount − financeCost`, domain/loanCost.loanPrincipal). Entero COP, 0 ≤ costo ≤ amount,
   // solo en `debt_payment` a un crédito. Ausente o null = todo el abono es capital (como antes).
   financeCost?: number | null;
+  // El movimiento lo creó un cuadre (D5; Etapa 2, PR 10) y este es su motivo. Solo los 'unknown' suman a
+  // lo "sin explicar" (D7). Ausente o null = no viene de un cuadre (o es un ajuste de antes del PR 10,
+  // que no cuenta como sin explicar).
+  cuadre?: CuadreReason | null;
 }
 
 /**

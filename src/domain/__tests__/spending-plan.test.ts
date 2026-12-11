@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { spendingLeft } from '../spendingPlan';
 import { accountRef, makeBudget, makeTxn } from './fixtures';
 
+// Sin categorías excluidas de los reportes de gasto (D6).
+const NO_EXCLUSIONS: ReadonlySet<string> = new Set();
+
 // CLAUDE.md §16.1 — "Te queda para gastar este mes" (decisión 2026-12-05, interina hasta que exista
 // "Todo lo demás"): Σ topes de los presupuestos activos del mes − el gasto que cuenta contra ese plan
 // (todo gasto anotado a mano + lo pagado por fijos en categorías con presupuesto). El mes de cada
@@ -32,6 +35,7 @@ describe('spendingLeft', () => {
       transactions: [inMonth({ categoryId: 'mercado', amount: 300_000 })],
       month: MONTH,
       monthOf,
+      excludedCategoryIds: NO_EXCLUSIONS,
       ...DAY_5_OF_31,
     });
     expect(result.planned).toBe(1_500_000);
@@ -40,12 +44,28 @@ describe('spendingLeft', () => {
     expect(result.hasPlan).toBe(true);
   });
 
+  it('los costos del banco no descuentan del plan (D6)', () => {
+    const result = spendingLeft({
+      budgets,
+      transactions: [
+        inMonth({ categoryId: 'mercado', amount: 100_000 }),
+        inMonth({ categoryId: 'banco', amount: 40_000, cuadre: 'bank_cost' }),
+      ],
+      month: MONTH,
+      monthOf,
+      excludedCategoryIds: new Set(['banco']),
+      ...DAY_5_OF_31,
+    });
+    expect(result.spent).toBe(100_000);
+  });
+
   it('el gasto anotado a mano cuenta aunque su categoría no tenga presupuesto', () => {
     const result = spendingLeft({
       budgets,
       transactions: [inMonth({ categoryId: 'ocio', amount: 64_000 })],
       month: MONTH,
       monthOf,
+      excludedCategoryIds: NO_EXCLUSIONS,
       ...DAY_5_OF_31,
     });
     expect(result.spent).toBe(64_000);
@@ -60,6 +80,7 @@ describe('spendingLeft', () => {
       ],
       month: MONTH,
       monthOf,
+      excludedCategoryIds: NO_EXCLUSIONS,
       ...DAY_5_OF_31,
     });
     expect(result.spent).toBe(120_000);
@@ -93,6 +114,7 @@ describe('spendingLeft', () => {
       ],
       month: MONTH,
       monthOf,
+      excludedCategoryIds: NO_EXCLUSIONS,
       ...DAY_5_OF_31,
     });
     expect(result.spent).toBe(0);
@@ -111,6 +133,7 @@ describe('spendingLeft', () => {
       ],
       month: MONTH,
       monthOf,
+      excludedCategoryIds: NO_EXCLUSIONS,
       ...DAY_5_OF_31,
     });
     expect(result.planned).toBe(1_400_000);
@@ -130,6 +153,7 @@ describe('spendingLeft', () => {
       transactions: [inMonth({ categoryId: 'mercado', amount: 200_000 })],
       month: MONTH,
       monthOf,
+      excludedCategoryIds: NO_EXCLUSIONS,
       ...DAY_5_OF_31,
     });
     // Gastó 200.000 con movimientos; los 800.000 restantes del tope también se dan por gastados.
@@ -150,6 +174,7 @@ describe('spendingLeft', () => {
       transactions: [inMonth({ categoryId: 'mercado', amount: 1_200_000 })],
       month: MONTH,
       monthOf,
+      excludedCategoryIds: NO_EXCLUSIONS,
       ...DAY_5_OF_31,
     });
     expect(result.spent).toBe(1_200_000);
@@ -170,6 +195,7 @@ describe('spendingLeft', () => {
       transactions: [inMonth({ categoryId: 'mercado', amount: 200_000 })],
       month: MONTH,
       monthOf,
+      excludedCategoryIds: NO_EXCLUSIONS,
       ...DAY_5_OF_31,
     });
     expect(result.spent).toBe(200_000);
@@ -182,6 +208,7 @@ describe('spendingLeft', () => {
       transactions: [inMonth({ categoryId: 'mercado', amount: 100_000 })],
       month: MONTH,
       monthOf,
+      excludedCategoryIds: NO_EXCLUSIONS,
       dayOfMonth: 18,
       daysInMonth: 31,
     });
@@ -196,6 +223,7 @@ describe('spendingLeft', () => {
       transactions: [inMonth({ categoryId: 'mercado', amount: 1_600_000 })],
       month: MONTH,
       monthOf,
+      excludedCategoryIds: NO_EXCLUSIONS,
       ...DAY_5_OF_31,
     });
     expect(result.left).toBe(-200_000);
@@ -208,6 +236,7 @@ describe('spendingLeft', () => {
       transactions: [],
       month: MONTH,
       monthOf,
+      excludedCategoryIds: NO_EXCLUSIONS,
       ...DAY_5_OF_31,
     });
     expect(result.hasPlan).toBe(false);

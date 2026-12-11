@@ -48,6 +48,101 @@ describe('Validación de transacciones (§11)', () => {
         validateTransaction(makeTxn({ type: 'expense', destination: accountRef('b') })),
       ).toContain('expense_forbids_destination');
     });
+
+    describe('con origen en un crédito (D5, PR 10)', () => {
+      it('acepta un costo del banco que atrapó un cuadre', () => {
+        expect(
+          validateTransaction(makeTxn({ type: 'expense', source: loanRef('l'), cuadre: 'bank_cost' })),
+        ).toEqual([]);
+      });
+
+      it('rechaza un gasto suelto o de otro motivo', () => {
+        expect(validateTransaction(makeTxn({ type: 'expense', source: loanRef('l') }))).toEqual([
+          'expense_from_loan_requires_bank_cost',
+        ]);
+        expect(
+          validateTransaction(
+            makeTxn({ type: 'expense', source: loanRef('l'), cuadre: 'unrecorded_expense' }),
+          ),
+        ).toContain('expense_from_loan_requires_bank_cost');
+      });
+
+      it('rechaza un gasto en divisa desde un crédito (los créditos son en pesos)', () => {
+        expect(
+          validateTransaction(
+            makeTxn({
+              type: 'expense',
+              source: loanRef('l'),
+              cuadre: 'bank_cost',
+              foreignCurrency: 'USD',
+              foreignAmount: 10,
+            }),
+          ),
+        ).toContain('foreign_requires_account_side');
+      });
+    });
+  });
+
+  describe('motivo del cuadre (cuadre, D5)', () => {
+    it('acepta cada motivo con su tipo de movimiento', () => {
+      const ok: TransactionDraft[] = [
+        makeTxn({ type: 'expense', cuadre: 'unrecorded_expense' }),
+        makeTxn({ type: 'expense', cuadre: 'bank_cost' }),
+        makeTxn({
+          type: 'income',
+          source: null,
+          destination: accountRef('a'),
+          categoryId: null,
+          cuadre: 'income',
+        }),
+        makeTxn({
+          type: 'income',
+          source: null,
+          destination: cardRef('c'),
+          categoryId: null,
+          cuadre: 'card_refund',
+        }),
+        makeTxn({
+          type: 'adjustment',
+          categoryId: 'ajuste',
+          adjustmentDirection: 'decrease',
+          cuadre: 'unknown',
+        }),
+      ];
+      for (const txn of ok) expect(validateTransaction(txn)).toEqual([]);
+    });
+
+    it('rechaza un motivo que no corresponde al movimiento', () => {
+      expect(validateTransaction(makeTxn({ type: 'expense', cuadre: 'unknown' }))).toContain(
+        'cuadre_reason_mismatch',
+      );
+      expect(
+        validateTransaction(
+          makeTxn({
+            type: 'income',
+            source: null,
+            destination: accountRef('a'),
+            categoryId: null,
+            cuadre: 'card_refund',
+          }),
+        ),
+      ).toContain('cuadre_reason_mismatch');
+      expect(
+        validateTransaction(
+          makeTxn({
+            type: 'income',
+            source: null,
+            destination: cardRef('c'),
+            categoryId: null,
+            cuadre: 'income',
+          }),
+        ),
+      ).toContain('cuadre_reason_mismatch');
+    });
+
+    it('sin motivo (null o ausente) no estorba', () => {
+      expect(validateTransaction(makeTxn({ cuadre: null }))).toEqual([]);
+    });
   });
 
   describe('income', () => {

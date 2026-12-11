@@ -1,6 +1,8 @@
-// Repositorio de categorías (CLAUDE.md §6, §8.4). Incluye el SET BASE de 14 categorías más la
-// categoría de sistema "Ajuste / Reconciliación", la siembra inicial y el CRUD del usuario.
-import { categoriesCol } from './collections';
+// Repositorio de categorías (CLAUDE.md §6, §8.4). Incluye el SET BASE de 14 categorías más las
+// categorías de sistema ("Ajuste / Reconciliación" y "Costos del banco"), la siembra inicial, el
+// "asegurar" de las de sistema y el CRUD del usuario.
+import { doc, runTransaction, serverTimestamp, type WithFieldValue } from 'firebase/firestore';
+import { categoriesCol, CURRENT_SCHEMA_VERSION } from './collections';
 import {
   archive,
   create,
@@ -13,6 +15,7 @@ import {
   type CreateInput,
   type UpdateInput,
 } from './crud';
+import { BANK_COSTS_CATEGORY_NAME } from '../domain/reports';
 import type { Category } from '../domain/types';
 import type { NewCategory } from './NewCategory';
 
@@ -20,6 +23,10 @@ export type { NewCategory } from './NewCategory';
 
 /** Id estable de la categoría de sistema de ajustes, útil para la reconciliación (§5.7). */
 export const ADJUSTMENT_CATEGORY_NAME = 'Ajuste / Reconciliación';
+
+// Categoría de sistema de los costos del banco (D6; Etapa 2, PR 10). El nombre vive en el dominio, que
+// la reconoce en los reportes (`reports.bankCostsCategoryIds`, `totalBankCosts`).
+export { BANK_COSTS_CATEGORY_NAME };
 
 /** Nombre de la categoría base que agrupa las suscripciones (§6), usado por el módulo §15. */
 export const SUBSCRIPTIONS_CATEGORY_NAME = 'Suscripciones';
@@ -71,7 +78,26 @@ const SYSTEM_CATEGORIES: Array<Omit<SeedCategory, 'archived' | 'archivedAt' | 's
     isSystem: true,
     includeInSpendReports: false,
   },
+  // Tampoco entra (D6): no es gasto que el dueño decida. Se ve aparte con su propio total.
+  {
+    name: BANK_COSTS_CATEGORY_NAME,
+    icon: '🏦',
+    color: '#78716c',
+    isSystem: true,
+    includeInSpendReports: false,
+  },
 ];
+
+// Id fijo de cada categoría de sistema cuando la crea `ensureSystemCategories`: dos dispositivos que la
+// creen a la vez escriben el MISMO documento y no la duplican. (Las que sembró `seedBaseCategories`
+// tienen id aleatorio; se reconocen por su nombre.)
+const SYSTEM_CATEGORY_IDS: Record<string, string> = {
+  [ADJUSTMENT_CATEGORY_NAME]: 'system-adjustment',
+  [BANK_COSTS_CATEGORY_NAME]: 'system-bank-costs',
+};
+
+// Las de sistema van al final de la lista de categorías.
+const SYSTEM_SORT_ORDER_START = 1000;
 
 export const subscribeCategories = (uid: string, onChange: (items: Category[]) => void) =>
   subscribeAll(categoriesCol(uid), onChange);
@@ -91,6 +117,56 @@ export async function seedBaseCategories(uid: string): Promise<void> {
     categoriesCol(uid),
     all.map((cat, index) => ({ ...cat, sortOrder: index, archived: false, archivedAt: null })),
   );
+}
+
+/**
+ * Las categorías de sistema que le faltan al usuario (función pura), con el id fijo con que se crean.
+ * Una de sistema con el mismo nombre ya cuenta, aunque esté archivada: no se duplica.
+ */
+export function missingSystemCategories(
+  existing: Pick<Category, 'name' | 'isSystem'>[],
+): Array<{ id: string; data: CreateInput<Category> }> {
+  const present = new Set(existing.filter((c) => c.isSystem).map((c) => c.name));
+  return SYSTEM_CATEGORIES.map((cat, index) => ({ cat, index }))
+    .filter(({ cat }) => !present.has(cat.name))
+    .map(({ cat, index }) => ({
+      id: SYSTEM_CATEGORY_IDS[cat.name]!,
+      data: {
+        ...cat,
+        sortOrder: SYSTEM_SORT_ORDER_START + index,
+        archived: false,
+        archivedAt: null,
+      },
+    }));
+}
+
+/**
+ * Crea las categorías de sistema que falten (D6). `seedBaseCategories` no hace nada si el usuario ya
+ * tiene categorías, así que a quien empezó antes del PR 10 no le aparecería "Costos del banco". Cada una
+ * se crea en una transacción con su id fijo: si otro dispositivo ya la creó, no la toca. Necesita
+ * conexión (las transacciones leen del servidor). Devuelve cuántas creó.
+ */
+export async function ensureSystemCategories(uid: string): Promise<number> {
+  const col = categoriesCol(uid);
+  const missing = missingSystemCategories(await listAll(col));
+  if (missing.length === 0) return 0;
+  return runTransaction(col.firestore, async (tx) => {
+    const refs = missing.map(({ id }) => doc(col, id));
+    const snaps = await Promise.all(refs.map((ref) => tx.get(ref))); // lecturas antes de escribir
+    let created = 0;
+    missing.forEach(({ data }, i) => {
+      if (snaps[i]!.exists()) return;
+      const payload = {
+        ...data,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      } as unknown as WithFieldValue<Category>;
+      tx.set(refs[i]!, payload);
+      created += 1;
+    });
+    return created;
+  });
 }
 
 /** Construye el documento a crear (función pura). Las del usuario sí cuentan en reportes (§6). */

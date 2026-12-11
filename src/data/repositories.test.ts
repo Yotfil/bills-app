@@ -4,6 +4,11 @@ import { buildCardCreateInput } from './cardRepository';
 import { buildFixedTemplateCreateInput } from './fixedTemplateRepository';
 import { buildBudgetCreateInput } from './budgetRepository';
 import { buildLoanCreateInput } from './loanRepository';
+import {
+  ADJUSTMENT_CATEGORY_NAME,
+  BANK_COSTS_CATEGORY_NAME,
+  missingSystemCategories,
+} from './categoryRepository';
 
 // Los repositorios arman el documento a crear con defaults sensatos (parte pura, testeable).
 
@@ -107,5 +112,44 @@ describe('buildLoanCreateInput', () => {
       30_000,
     );
     expect(buildLoanCreateInput(base).monthlyInsurance).toBe(0);
+  });
+});
+
+// Etapa 2, PR 10 (D6): las categorías de sistema se aseguran aunque el usuario ya tenga categorías.
+describe('missingSystemCategories', () => {
+  it('a quien no tiene ninguna le faltan las dos, con id fijo y fuera de los reportes', () => {
+    const missing = missingSystemCategories([]);
+    expect(missing.map((m) => m.id)).toEqual(['system-adjustment', 'system-bank-costs']);
+    for (const { data } of missing) {
+      expect(data.isSystem).toBe(true);
+      expect(data.includeInSpendReports).toBe(false);
+      expect(data.archived).toBe(false);
+    }
+    expect(missing[1]!.data.name).toBe(BANK_COSTS_CATEGORY_NAME);
+  });
+
+  it('a quien ya tiene el Ajuste (sembrado antes) solo le falta "Costos del banco"', () => {
+    const missing = missingSystemCategories([
+      { name: 'Comidas', isSystem: false },
+      { name: ADJUSTMENT_CATEGORY_NAME, isSystem: true },
+    ]);
+    expect(missing.map((m) => m.data.name)).toEqual([BANK_COSTS_CATEGORY_NAME]);
+  });
+
+  it('una categoría del usuario con el mismo nombre no cuenta como la de sistema', () => {
+    const missing = missingSystemCategories([
+      { name: ADJUSTMENT_CATEGORY_NAME, isSystem: true },
+      { name: BANK_COSTS_CATEGORY_NAME, isSystem: false },
+    ]);
+    expect(missing.map((m) => m.data.name)).toEqual([BANK_COSTS_CATEGORY_NAME]);
+  });
+
+  it('con las dos ya creadas no falta nada', () => {
+    expect(
+      missingSystemCategories([
+        { name: ADJUSTMENT_CATEGORY_NAME, isSystem: true },
+        { name: BANK_COSTS_CATEGORY_NAME, isSystem: true },
+      ]),
+    ).toEqual([]);
   });
 });

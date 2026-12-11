@@ -3,6 +3,9 @@ import { monthlyInsights, topCategories } from '../insights';
 import { HORMIGA_TAG } from '../types';
 import { accountRef, cardRef, makeTxn } from './fixtures';
 
+// Sin categorías excluidas de los reportes de gasto (D6).
+const NO_EXCLUSIONS: ReadonlySet<string> = new Set();
+
 // CLAUDE.md §15 — Reportes/insights: tendencias mes a mes, top categorías, hormiga histórico.
 // El mes de cada movimiento llega como `monthOf`; en los tests lo guardamos en `note`.
 const monthOf = (t: { note: string | null }) => t.note ?? '';
@@ -30,7 +33,7 @@ describe('monthlyInsights (tendencia mes a mes)', () => {
         destination: cardRef('tc-1'),
       }),
     ];
-    const result = monthlyInsights(txns, ['2026-05', '2026-06'], monthOf);
+    const result = monthlyInsights(txns, ['2026-05', '2026-06'], monthOf, NO_EXCLUSIONS);
 
     expect(result).toHaveLength(2);
     expect(result[0]).toEqual({ month: '2026-05', income: 0, expense: 30_000, hormiga: 0 });
@@ -38,13 +41,13 @@ describe('monthlyInsights (tendencia mes a mes)', () => {
   });
 
   it('los meses sin movimientos quedan en cero (serie completa, sin huecos)', () => {
-    const result = monthlyInsights([inMonth('2026-06', { amount: 5_000 })], ['2026-04', '2026-05', '2026-06'], monthOf);
+    const result = monthlyInsights([inMonth('2026-06', { amount: 5_000 })], ['2026-04', '2026-05', '2026-06'], monthOf, NO_EXCLUSIONS);
     expect(result.map((r) => r.expense)).toEqual([0, 0, 5_000]);
   });
 
   it('ignora movimientos fuera de la ventana pedida', () => {
     const txns = [inMonth('2026-01', { amount: 99_000 }), inMonth('2026-06', { amount: 5_000 })];
-    const result = monthlyInsights(txns, ['2026-06'], monthOf);
+    const result = monthlyInsights(txns, ['2026-06'], monthOf, NO_EXCLUSIONS);
     expect(result).toEqual([{ month: '2026-06', income: 0, expense: 5_000, hormiga: 0 }]);
   });
 
@@ -54,7 +57,7 @@ describe('monthlyInsights (tendencia mes a mes)', () => {
       inMonth('2026-06', { type: 'transfer', amount: 100_000, categoryId: null, destination: accountRef('acc-2') }),
       inMonth('2026-06', { type: 'debt_payment', amount: 80_000, categoryId: null, destination: { kind: 'card', id: 'c1' } }),
     ];
-    expect(monthlyInsights(txns, ['2026-06'], monthOf)[0]!.expense).toBe(20_000);
+    expect(monthlyInsights(txns, ['2026-06'], monthOf, NO_EXCLUSIONS)[0]!.expense).toBe(20_000);
   });
 });
 
@@ -66,7 +69,7 @@ describe('topCategories', () => {
       makeTxn({ categoryId: 'comidas', amount: 10_000 }),
       makeTxn({ categoryId: 'ocio', amount: 5_000 }),
     ];
-    expect(topCategories(txns)).toEqual([
+    expect(topCategories(txns, NO_EXCLUSIONS)).toEqual([
       { categoryId: 'transporte', total: 80_000 },
       { categoryId: 'comidas', total: 40_000 },
       { categoryId: 'ocio', total: 5_000 },
@@ -79,7 +82,7 @@ describe('topCategories', () => {
       makeTxn({ categoryId: 'b', amount: 20 }),
       makeTxn({ categoryId: 'c', amount: 30 }),
     ];
-    expect(topCategories(txns, 2)).toEqual([
+    expect(topCategories(txns, NO_EXCLUSIONS, 2)).toEqual([
       { categoryId: 'c', total: 30 },
       { categoryId: 'b', total: 20 },
     ]);

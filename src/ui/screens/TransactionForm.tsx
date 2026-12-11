@@ -24,6 +24,7 @@ import {
 } from '../../domain/transactionDraft';
 import { validateTransaction, validationErrorMessage } from '../../domain/validation';
 import { cardPaymentCurrencies } from '../../domain/cardDebtPayment';
+import { cuadreAfterEdit } from '../../domain/cuadrar';
 import { CARD_REFUND_CONCEPT, isCardRefund } from '../../domain/cardRefund';
 import {
   accountCurrencyErrorMessage,
@@ -608,6 +609,10 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
       const financeCost = Math.round(Number(financeCostText) || 0);
       if (paysLoan && financeCost > 0) draft.financeCost = financeCost;
     }
+
+    // Un movimiento que creó Cuadrar conserva su motivo al editarlo mientras todavía le corresponda (D5);
+    // si ya no (p. ej. pasó a otro tipo), lo pierde. Un movimiento nuevo no lo lleva.
+    if (existing?.cuadre) draft.cuadre = cuadreAfterEdit(existing.cuadre, draft);
 
     // Para la métrica: ¿se guardó con la cuenta que se ofreció por defecto para este tipo? En un
     // ingreso la cuenta que importa es el destino; en los demás, el origen.
