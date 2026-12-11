@@ -26,8 +26,8 @@ export interface FixedObligationMonthly extends BaseDoc {
   // "ya estaba pagado" sin monto. Para mostrar/sumar el pagado, usar `paidAmount ?? budgetedAmount`.
   paidAmount: number | null;
   transactionId: string | null; // se llena al marcar 'paid'
-  // Dato viejo, de cuando existía "Destinado": cuándo se destinó. Ya no se escribe ni se usa; queda en
-  // los documentos que lo traen hasta la migración (Etapa 3, PR 7).
+  // Dato viejo, de cuando existía "Destinado": cuándo se destinó. Ya no se usa; solo se limpia (null) al
+  // marcar "Este mes no aplica", y queda en los demás documentos hasta la migración (Etapa 3, PR 7).
   allocatedAt?: Timestamp | null;
   paidAt: Timestamp | null;
   // Día de cobro automático (snapshot de la plantilla, §5.3). null/ausente = sin auto.

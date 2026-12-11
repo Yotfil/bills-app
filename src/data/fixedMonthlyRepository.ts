@@ -192,8 +192,9 @@ export async function updateMonthlyFromTemplate(
 /**
  * "Este mes no aplica" (D12, Etapa 2, PR 5): el fijo no se cobra este mes (o lo pagó otra persona). Sale
  * de pendientes sin tocar saldos ni contar como pagado, y el auto-pago no lo toca. El estado queda en
- * 'pending': si un documento viejo decía 'allocated' (destinado), la base queda en 'pending' también.
- * Solo para fijos sin pagar: sobre uno ya pagado no hace nada.
+ * 'pending': si un documento viejo decía 'allocated' (destinado), la base queda en 'pending' y sin su
+ * fecha de destinado, como la dejaría la migración. Solo para fijos sin pagar: sobre uno ya pagado no
+ * hace nada.
  */
 export async function markFixedNotApplicable(uid: string, id: string): Promise<void> {
   // Se relee antes de escribir (sin red: de la caché): la pantalla pudo quedarse con una copia vieja y
@@ -204,6 +205,7 @@ export async function markFixedNotApplicable(uid: string, id: string): Promise<v
   await updateDoc(rawDoc(uid, id), {
     notApplicable: true,
     status: 'pending',
+    allocatedAt: null,
     updatedAt: serverTimestamp(),
   });
 }

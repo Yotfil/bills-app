@@ -114,6 +114,8 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
   const markLegacyAllocated = (id: string) =>
     updateDoc(rawFixedRef(id), { status: 'allocated', allocatedAt: serverTimestamp() });
   const rawStatusOf = async (id: string) => (await getDoc(rawFixedRef(id))).data()?.status;
+  const rawAllocatedAtOf = async (id: string) =>
+    (await getDoc(rawFixedRef(id))).data()?.allocatedAt;
 
   const balanceOf = async (accId: string): Promise<number> => {
     const snap = await getDoc(doc(accountsCol(uid), accId));
@@ -693,6 +695,7 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     const skipped = await getById(fixedMonthlyCol(uid), fixed.id);
     expect(skipped?.notApplicable).toBe(true);
     expect(await rawStatusOf(fixed.id)).toBe('pending'); // la base ya no dice 'allocated'
+    expect(await rawAllocatedAtOf(fixed.id)).toBeNull(); // ni guarda cuándo se destinó
 
     await markFixedApplicable(uid, fixed.id);
     expect((await getById(fixedMonthlyCol(uid), fixed.id))?.notApplicable).toBe(false);
