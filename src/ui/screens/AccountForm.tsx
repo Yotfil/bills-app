@@ -139,7 +139,7 @@ export function AccountForm({ open, account, defaultSavingsBucket, onClose }: Ac
               {formatForeignAmount(account.foreignAmount ?? 0)} {account.foreignCurrency}
             </p>
             <p className="text-xs text-slate-400">
-              El monto en {account.foreignCurrency} se corrige reconciliando la cuenta (§5.7).
+              El monto en {account.foreignCurrency} se corrige con Cuadrar (§5.7).
             </p>
           </div>
         )}
@@ -167,7 +167,7 @@ export function AccountForm({ open, account, defaultSavingsBucket, onClose }: Ac
           <p className="text-xs text-slate-400">
             El monto en {foreignCurrency} es la fuente de verdad: el saldo en pesos{' '}
             <span className="font-medium">se calcula en vivo con la tasa del día</span>. Para
-            corregirlo, reconcilia la cuenta en {foreignCurrency}.
+            corregirlo, cuadra la cuenta en {foreignCurrency}.
           </p>
         ) : (
           <p className="text-xs text-slate-400">
@@ -177,7 +177,7 @@ export function AccountForm({ open, account, defaultSavingsBucket, onClose }: Ac
         )}
         {isEdit && (
           <p className="text-xs text-slate-400">
-            El saldo no se edita aquí: se corrige reconciliando la cuenta (§5.7).
+            El saldo no se edita aquí: se corrige con Cuadrar (§5.7).
           </p>
         )}
         {error && (
