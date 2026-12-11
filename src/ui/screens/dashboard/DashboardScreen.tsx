@@ -36,6 +36,8 @@ import { MonthSummaryCard } from './MonthSummaryCard';
 import { FixedProgressCard } from './FixedProgressCard';
 import { CategoryDonut } from './CategoryDonut';
 import { BankCostsLine } from './BankCostsLine';
+import { UnexplainedLine } from './UnexplainedLine';
+import { unexplainedInMonth } from '../../../domain/unexplained';
 import { ExchangeRateNote } from './ExchangeRateNote';
 import type {
   Account,
@@ -112,6 +114,11 @@ export function DashboardScreen() {
   const bankCosts = useMemo(
     () => totalBankCosts(reportTxns, bankCostsCategoryIds(categories)),
     [reportTxns, categories],
+  );
+  // Lo sin explicar del mes del selector (D7): cuadres con "No sé", por la fecha del cuadre.
+  const unexplained = useMemo(
+    () => unexplainedInMonth(transactions, month, (t) => monthKey(t.date)).total,
+    [transactions, month],
   );
 
   const categoryById = useMemo(() => {
@@ -199,6 +206,7 @@ export function DashboardScreen() {
 
       <MonthSummaryCard summary={summary} />
       <BankCostsLine amount={bankCosts} />
+      <UnexplainedLine amount={unexplained} onOpen={() => navigate('/mas/cuentas')} />
       {/* La tarjeta de fijos solo se muestra si el mes tiene fijos generados; en el mes en curso se
           conserva aunque esté vacío para ofrecer el acceso a configurarlos (§7). */}
       {(selectedFixeds.length > 0 || month === currentMonthKey()) && (
