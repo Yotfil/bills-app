@@ -159,6 +159,23 @@ describe('CuadrarSheet', () => {
     expect(toast?.undo).toBeTypeOf('function');
   });
 
+  it('Deshacer desde el aviso deshace el cuadre y lo confirma, sin errores', async () => {
+    service.undoCuadre.mockResolvedValue({ synced: Promise.resolve() });
+    renderSheet({ kind: 'account', id: 'acc-1', name: 'Nequi' });
+    typeAmount('Saldo real (COP)', '795800');
+    fireEvent.click(screen.getByRole('radio', { name: 'No sé' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cuadrar' }));
+    await waitFor(() => expect(useToastStore.getState().toast?.undo).toBeTypeOf('function'));
+
+    useToastStore.getState().toast!.undo!();
+    await waitFor(() => expect(useToastStore.getState().toast?.text).toBe('Cuadre deshecho'));
+    expect(service.undoCuadre).toHaveBeenCalledWith(
+      'u1',
+      expect.objectContaining({ transactionId: 't1' }),
+    );
+    expect(useToastStore.getState().error).toBeNull();
+  });
+
   it('"Un gasto que no anoté" pide la categoría, con Otros por defecto', async () => {
     renderSheet({ kind: 'account', id: 'acc-1', name: 'Nequi' });
     typeAmount('Saldo real (COP)', '790000');

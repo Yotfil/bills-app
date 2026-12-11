@@ -28,7 +28,7 @@ export function useCuadreSave() {
   function undo(uid: string, queued: QueuedCuadre) {
     track('reconcile_undo', { withMovement: queued.transactionId !== null });
     undoCuadre(uid, queued)
-      .then((synced) => {
+      .then(({ synced }) => {
         watchSync(synced, 'undo');
         show('Cuadre deshecho');
       })

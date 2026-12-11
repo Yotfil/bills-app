@@ -94,11 +94,65 @@ describe.skipIf(!ENABLED)('Cuadrar (integración con emulador)', () => {
       cuadre: 'bank_cost',
     });
 
-    await undoCuadre(uid, queued);
+    await (
+      await undoCuadre(uid, queued)
+    ).synced;
     const undone = await serverAccount(accId);
     expect(undone.cachedBalance).toBe(800_000);
     expect(undone.cuadradaAt ?? null).toBeNull();
     expect(await serverTxn(queued.transactionId!)).toBeUndefined();
+  });
+
+  it('una cuenta en dólares se cuadra en dólares y mueve su saldo en divisa y su referencia en pesos', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Global66',
+      type: 'savings',
+      initialBalance: 400_000,
+      foreignCurrency: 'USD',
+      foreignAmount: 100,
+    });
+    const entity = { kind: 'account' as const, id: accId };
+    const queued = await queueCuadre(
+      uid,
+      request({
+        entity,
+        currency: 'USD',
+        shownRegistered: 100,
+        real: 102.5,
+        reason: 'income',
+        rateToCop: 4_000,
+      }),
+    );
+    await queued.synced;
+    const after = await serverAccount(accId);
+    expect(after.foreignAmount).toBe(102.5);
+    expect(after.cachedBalance).toBe(410_000);
+  });
+
+  it('Deshacer el segundo cuadre devuelve la fecha del primero', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Daviplata',
+      type: 'savings',
+      initialBalance: 10_000,
+    });
+    const entity = { kind: 'account' as const, id: accId };
+    const first = await queueCuadre(
+      uid,
+      request({ entity, shownRegistered: 10_000, real: 10_000 }),
+    );
+    await first.synced;
+    const firstAt = (await serverAccount(accId)).cuadradaAt;
+    const second = await queueCuadre(
+      uid,
+      request({ entity, shownRegistered: 10_000, real: 9_000, reason: 'unknown' }),
+    );
+    await second.synced;
+    await (
+      await undoCuadre(uid, second)
+    ).synced;
+    const undone = await serverAccount(accId);
+    expect(undone.cachedBalance).toBe(10_000);
+    expect(undone.cuadradaAt?.toMillis()).toBe(firstAt?.toMillis());
   });
 
   it('sin diferencia solo marca la fecha del cuadre', async () => {

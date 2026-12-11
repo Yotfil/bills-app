@@ -23,6 +23,7 @@ import { roundForeign } from '../domain/foreignLedger';
 import type { EntityRef } from '../domain/types';
 import type { CuadreRequest } from './CuadreRequest';
 import type { QueuedCuadre } from './QueuedCuadre';
+import type { QueuedWrite } from './QueuedWrite';
 
 export type { CuadreRequest } from './CuadreRequest';
 export type { QueuedCuadre } from './QueuedCuadre';
@@ -127,17 +128,19 @@ export async function queueCuadre(uid: string, request: CuadreRequest): Promise<
 
 /**
  * Deshace un cuadre recién hecho: borra su movimiento (revirtiendo su efecto, como el Deshacer de
- * Anotar) y devuelve la fecha del cuadre anterior. Tampoco espera al servidor.
+ * Anotar) y devuelve la fecha del cuadre anterior. Tampoco espera al servidor: resuelve cuando ya está
+ * aplicado en el dispositivo, y `synced` avisa cuando el servidor lo confirma.
+ *
+ * Son dos escrituras, no una: el borrado reusa `queueTransactionDelete` (con su protección contra borrar
+ * dos veces) y la fecha va aparte. Si el borrado fallara en el servidor, la fecha igual volvería a la
+ * anterior; los saldos no se dañan, porque solo los mueve el borrado.
  */
-export async function undoCuadre(
-  uid: string,
-  queued: QueuedCuadre,
-): Promise<QueuedCuadre['synced']> {
+export async function undoCuadre(uid: string, queued: QueuedCuadre): Promise<QueuedWrite> {
   const removal = queued.transactionId
     ? (await queueTransactionDelete(uid, queued.transactionId)).synced
     : Promise.resolve();
   const batch = writeBatch(requireDb());
   batch.update(rawEntityDoc(uid, queued.entity), { cuadradaAt: queued.previousCuadradaAt });
   const restored = batch.commit();
-  return Promise.all([removal, restored]).then(() => undefined);
+  return { synced: Promise.all([removal, restored]).then(() => undefined) };
 }
