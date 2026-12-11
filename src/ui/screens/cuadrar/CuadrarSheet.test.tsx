@@ -47,9 +47,12 @@ vi.mock('../../../data/cuadreService', () => {
   return { ...service, CuadreStaleError };
 });
 vi.mock('../../../data/usageTracker', () => ({ track: vi.fn() }));
+const rateTable = vi.hoisted(() => ({ available: true }));
 vi.mock('../../hooks/useUsdRateTable', () => ({
   useUsdRateTable: () => ({
-    table: { rates: { USD: 1, COP: 4000 }, date: '2026-12-10', source: 'test' },
+    table: rateTable.available
+      ? { rates: { USD: 1, COP: 4000 }, date: '2026-12-10', source: 'test' }
+      : null,
     loading: false,
   }),
 }));
@@ -95,6 +98,7 @@ const typeAmount = (label: string, value: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  rateTable.available = true;
   data.lists.accounts = [account];
   data.lists.cards = [card];
   data.lists.loans = [loan];
@@ -212,6 +216,24 @@ describe('CuadrarSheet', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(service.queueCuadre.mock.calls[0]![1]).toMatchObject({ reason: null, real: 800_000 });
     expect(useToastStore.getState().toast?.text).toBe('Nequi cuadrada');
+  });
+
+  it('sin la tasa del día, una cuenta en dólares que cuadra perfecto se confirma igual', async () => {
+    rateTable.available = false;
+    data.lists.accounts = [
+      { ...account, id: 'usd', name: 'Global66', foreignCurrency: 'USD', foreignAmount: 100 },
+    ];
+    renderSheet({ kind: 'account', id: 'usd', name: 'Global66' });
+    typeAmount('Saldo real (USD)', '100');
+    expect(screen.getByText('Cuadra perfecto ✓')).toBeInTheDocument();
+    expect(screen.queryByText(/Sin la tasa del día/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Listo' })).toBeEnabled();
+
+    // Con diferencia sí hace falta la tasa: avisa y no deja confirmar.
+    typeAmount('Saldo real (USD)', '90');
+    fireEvent.click(screen.getByRole('radio', { name: 'No sé' }));
+    expect(screen.getByText(/Sin la tasa del día para USD/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cuadrar' })).toBeDisabled();
   });
 
   it('en una tarjeta habla de deuda y ofrece devolución si debes menos', () => {

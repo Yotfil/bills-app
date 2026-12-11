@@ -101,7 +101,6 @@ export function CuadrarForm({ target, onClose }: CuadrarFormProps) {
   const kind = subject.kind;
   const registered = cuadreRegisteredValue(subject, currency);
   const rate = currency && table ? copPerUnit(table, currency) : null;
-  const missingRate = currency !== null && rate === null;
 
   const real = currency
     ? parseDecimal(realValue)
@@ -109,6 +108,9 @@ export function CuadrarForm({ target, onClose }: CuadrarFormProps) {
       ? null
       : Math.round(Number(realValue) || 0);
   const direction = real === null ? null : cuadreDirection(registered, real);
+  // La tasa del día solo hace falta si hay diferencia (el movimiento lleva su COP). "Cuadra perfecto"
+  // se confirma igual sin conexión.
+  const missingRate = direction !== null && currency !== null && rate === null;
   const difference = real === null ? 0 : Math.abs(roundForeign(real - registered));
   const differenceCop = currency && rate ? Math.max(1, foreignToCop(difference, rate)) : difference;
 
