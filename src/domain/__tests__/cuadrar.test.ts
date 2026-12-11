@@ -12,7 +12,7 @@ import { foreignCardDelta } from '../foreignCardLedger';
 import { planRecalculation } from '../recalculation';
 import { validateTransaction } from '../validation';
 import type { BuildCuadreInput } from '../cuadrar';
-import { accountRef, cardRef, loanRef, makeAccount, makeTxn, STUB_TS } from './fixtures';
+import { accountRef, cardRef, loanRef, makeAccount, makeCard, makeTxn, STUB_TS } from './fixtures';
 
 // Etapa 2, PR 10 (D5, D15): a qué se debió la diferencia de un cuadre y qué movimiento crea cada motivo.
 
@@ -356,8 +356,43 @@ describe('Contra qué se calcula el cuadre (D15)', () => {
       loans: [],
       transactions: [makeTxn({ amount: 5_000, source: accountRef('acc-1') })],
     });
-    expect(cuadreNeedsRecalculation(plan, accountRef('acc-1'))).toBe(true);
-    expect(cuadreNeedsRecalculation(plan, accountRef('otra'))).toBe(false);
+    expect(cuadreNeedsRecalculation(plan, accountRef('acc-1'), null)).toBe(true);
+    expect(cuadreNeedsRecalculation(plan, accountRef('otra'), null)).toBe(false);
+  });
+
+  it('en una cuenta en divisa solo mira su saldo en esa moneda, no la referencia en pesos', () => {
+    const usd = makeAccount({
+      id: 'usd',
+      foreignCurrency: 'USD',
+      initialBalance: 400_000,
+      cachedBalance: 380_000, // referencia en pesos desfasada
+      initialForeignAmount: 100,
+      foreignAmount: 100, // el saldo en dólares está al día
+    });
+    const plan = planRecalculation({ accounts: [usd], cards: [], loans: [], transactions: [] });
+    expect(plan.changes.map((c) => c.measure)).toEqual(['cop_reference']);
+    expect(cuadreNeedsRecalculation(plan, accountRef('usd'), 'USD')).toBe(false);
+
+    const behind = planRecalculation({
+      accounts: [{ ...usd, foreignAmount: 90 }],
+      cards: [],
+      loans: [],
+      transactions: [],
+    });
+    expect(cuadreNeedsRecalculation(behind, accountRef('usd'), 'USD')).toBe(true);
+  });
+
+  it('en una tarjeta separa la deuda en pesos de la deuda en dólares', () => {
+    const card = makeCard({
+      id: 'tc',
+      initialDebt: 0,
+      cachedDebt: 0,
+      initialForeignDebts: { USD: 0 },
+      foreignDebts: { USD: 25 }, // la deuda en dólares está desfasada
+    });
+    const plan = planRecalculation({ accounts: [], cards: [card], loans: [], transactions: [] });
+    expect(cuadreNeedsRecalculation(plan, cardRef('tc'), null)).toBe(false);
+    expect(cuadreNeedsRecalculation(plan, cardRef('tc'), 'USD')).toBe(true);
   });
 
   it('con la caché al día no pide nada', () => {
@@ -368,7 +403,7 @@ describe('Contra qué se calcula el cuadre (D15)', () => {
       loans: [],
       transactions: [makeTxn({ amount: 5_000, source: accountRef('acc-1') })],
     });
-    expect(cuadreNeedsRecalculation(plan, accountRef('acc-1'))).toBe(false);
+    expect(cuadreNeedsRecalculation(plan, accountRef('acc-1'), null)).toBe(false);
   });
 });
 

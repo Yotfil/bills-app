@@ -184,11 +184,24 @@ export function cuadreAfterEdit(
 
 /**
  * ¿Hay que recalcular antes de cuadrar esta entidad (D15)? Sí cuando la vista previa de Recalcular trae
- * algún cambio para ella: su caché no coincide con sus movimientos, y cuadrar contra esa caché dejaría
- * como diferencia un desfase que no es del banco.
+ * un cambio para el MISMO valor que se cuadra: su caché no coincide con sus movimientos, y cuadrar contra
+ * esa caché dejaría como diferencia un desfase que no es del banco.
+ *
+ * `currency` es la moneda en que se cuadra: null en pesos, 'USD' para una cuenta en dólares o la deuda en
+ * dólares de una tarjeta. Un desfase en otro valor de la entidad no estorba: la referencia en pesos de
+ * una cuenta en divisa (`cop_reference`) no entra en su cuadre en divisa, ni la deuda en dólares de una
+ * tarjeta en el cuadre de su deuda en pesos.
  */
-export function cuadreNeedsRecalculation(plan: RecalculationPlan, entity: EntityRef): boolean {
+export function cuadreNeedsRecalculation(
+  plan: RecalculationPlan,
+  entity: EntityRef,
+  currency: string | null,
+): boolean {
   return plan.changes.some(
-    (change) => change.entity.kind === entity.kind && change.entity.id === entity.id,
+    (change) =>
+      change.entity.kind === entity.kind &&
+      change.entity.id === entity.id &&
+      change.currency === currency &&
+      change.measure !== 'cop_reference',
   );
 }
