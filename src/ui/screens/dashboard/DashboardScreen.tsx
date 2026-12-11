@@ -206,7 +206,10 @@ export function DashboardScreen() {
 
       <MonthSummaryCard summary={summary} />
       <BankCostsLine amount={bankCosts} />
-      <UnexplainedLine amount={unexplained} onOpen={() => navigate('/mas/cuentas')} />
+      <UnexplainedLine
+        amount={unexplained}
+        onOpen={month === currentMonthKey() ? () => navigate('/mas/cuentas') : undefined}
+      />
       {/* La tarjeta de fijos solo se muestra si el mes tiene fijos generados; en el mes en curso se
           conserva aunque esté vacío para ofrecer el acceso a configurarlos (§7). */}
       {(selectedFixeds.length > 0 || month === currentMonthKey()) && (
