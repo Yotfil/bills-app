@@ -555,6 +555,9 @@ describe('TransactionForm', () => {
     expect(screen.getByText('Categoría: Costos del banco')).toBeInTheDocument();
     expect(screen.getByText('Crédito carro')).toBeInTheDocument();
     expect(screen.queryByLabelText('Medio de pago')).not.toBeInTheDocument();
+    // Tampoco el concepto ni la marca de antojo: solo monto, fecha y nota.
+    expect(screen.queryByPlaceholderText('Concepto (opcional)')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Marcar como antojo/)).not.toBeInTheDocument();
 
     fillAmount('120000');
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
@@ -566,7 +569,51 @@ describe('TransactionForm', () => {
       categoryId: 'cat-banco',
       source: { kind: 'loan', id: 'carro' },
       cuadre: 'bank_cost',
+      concept: 'Costos del banco',
+      tags: [],
     });
+  });
+
+  it('editar un "Gasto que no anoté" de un cuadre deja cambiar su categoría', async () => {
+    const unrecorded = {
+      ...luzPayment,
+      id: 'txn-cuadre-2',
+      concept: 'Gasto que no anoté',
+      fixedMonthlyId: null,
+      periodMonth: null,
+      categoryId: 'cat-otro',
+      cuadre: 'unrecorded_expense',
+    } as unknown as Transaction;
+    render(<TransactionForm existing={unrecorded} onDone={vi.fn()} />);
+    expect(screen.getByText('Cuadre · Un gasto que no anoté')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(sampleCategory.name) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    const mockedEdit = vi.mocked(queueTransactionEdit);
+    await vi.waitFor(() => expect(mockedEdit).toHaveBeenCalledTimes(1));
+    expect(mockedEdit.mock.calls[0]![2]).toMatchObject({
+      categoryId: sampleCategory.id,
+      concept: 'Gasto que no anoté',
+      cuadre: 'unrecorded_expense',
+    });
+  });
+
+  it('editar un ingreso de un cuadre muestra a qué cuenta entra, sin selector', () => {
+    const income = {
+      ...luzPayment,
+      id: 'txn-cuadre-3',
+      type: 'income',
+      concept: 'Ingreso o rendimiento',
+      categoryId: null,
+      source: null,
+      destination: { kind: 'account', id: sampleAccount.id },
+      fixedMonthlyId: null,
+      periodMonth: null,
+      cuadre: 'income',
+    } as unknown as Transaction;
+    render(<TransactionForm existing={income} onDone={vi.fn()} />);
+    expect(screen.getByText('Cuadre · Un ingreso o rendimiento')).toBeInTheDocument();
+    expect(screen.getByText(sampleAccount.name)).toBeInTheDocument();
+    expect(screen.queryByText('Entra a', { selector: 'span' })).not.toBeInTheDocument();
   });
 
   it('editar sin red un gasto no bloquea el formulario', async () => {

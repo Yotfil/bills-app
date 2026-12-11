@@ -621,7 +621,12 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
 
     // Un movimiento que creó Cuadrar conserva su motivo al editarlo mientras todavía le corresponda (D5);
     // si ya no (p. ej. pasó a otro tipo), lo pierde. Un movimiento nuevo no lo lleva.
-    if (existing?.cuadre) draft.cuadre = cuadreAfterEdit(existing.cuadre, draft);
+    // Su concepto y sus etiquetas tampoco se editan (solo monto, fecha y nota; decisión del dueño).
+    if (existing?.cuadre) {
+      draft.cuadre = cuadreAfterEdit(existing.cuadre, draft);
+      draft.concept = existing.concept;
+      draft.tags = existing.tags;
+    }
 
     // Para la métrica: ¿se guardó con la cuenta que se ofreció por defecto para este tipo? En un
     // ingreso la cuenta que importa es el destino; en los demás, el origen.
@@ -749,7 +754,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
           {foreignAdjustment && existing && (
             <p className="-mt-2 text-xs text-slate-400">
               Este ajuste es en divisa ({formatForeignAmount(existing.foreignAmount ?? 0)}{' '}
-              {existing.foreignCurrency}): su monto no se edita aquí; re-reconcilia la cuenta.
+              {existing.foreignCurrency}): su monto no se edita aquí; cuadra la cuenta otra vez.
             </p>
           )}
           {entryCurrency &&
@@ -1024,20 +1029,22 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
         />
       )}
 
-      {type === 'expense' && (
+      {type === 'expense' && !isCuadre && (
         <label data-field="hormiga" className="flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={hormiga} onChange={(e) => setHormiga(e.target.checked)} />
           Marcar como antojo 🐜
         </label>
       )}
 
-      <input
-        data-field="concept"
-        placeholder="Concepto (opcional)"
-        value={concept}
-        onChange={(e) => setConcept(e.target.value)}
-        className="rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-slate-500"
-      />
+      {!isCuadre && (
+        <input
+          data-field="concept"
+          placeholder="Concepto (opcional)"
+          value={concept}
+          onChange={(e) => setConcept(e.target.value)}
+          className="rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-slate-500"
+        />
+      )}
       <input
         data-field="date"
         type="date"
