@@ -571,7 +571,9 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(month.find((f) => f.id === fixed.id)?.status).toBe('pending');
   });
 
-  it('pagar un fijo destinado viejo lo deja pagado y baja el saldo', async () => {
+  // Pagar y enlazar no releen el estado: estos dos prueban que las reglas dejan pasar un documento de
+  // 'allocated' a pagado. El converter lo cubren "se lee pendiente" y el auto-pago de un destinado viejo.
+  it('las reglas dejan pagar un fijo guardado como destinado: queda pagado y baja el saldo', async () => {
     const accId = await createAccount(uid, {
       name: 'Pago destinado viejo',
       type: 'savings',
@@ -587,7 +589,7 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(await balanceOf(accId)).toBe(770_000);
   });
 
-  it('enlazar un fijo destinado viejo lo deja pagado', async () => {
+  it('las reglas dejan enlazar un fijo guardado como destinado: queda pagado', async () => {
     const accId = await createAccount(uid, {
       name: 'Enlace destinado',
       type: 'savings',
