@@ -36,7 +36,9 @@ export type ValidationError =
   | 'foreign_debt_payment_requires_card'
   | 'finance_cost_must_be_non_negative_integer'
   | 'finance_cost_exceeds_amount'
-  | 'finance_cost_only_on_loan_payment';
+  | 'finance_cost_only_on_loan_payment'
+  | 'expense_from_loan_requires_bank_cost'
+  | 'cuadre_reason_mismatch';
 
 /** El monto se guarda como entero de pesos, SIEMPRE positivo (CLAUDE.md §3, §11). */
 function isPositiveIntegerAmount(amount: number): boolean {
@@ -53,7 +55,11 @@ export function validateTransaction(txn: TransactionDraft): ValidationError[] {
 
   switch (txn.type) {
     case 'expense': {
-      if (txn.source?.kind !== 'account' && txn.source?.kind !== 'card') {
+      // Un gasto sale de una cuenta o de una tarjeta. De un CRÉDITO solo sale un costo del banco que
+      // atrapó un cuadre (intereses o seguros, D5): un gasto suelto no sube la deuda de un crédito.
+      if (txn.source?.kind === 'loan') {
+        if (txn.cuadre !== 'bank_cost') errors.push('expense_from_loan_requires_bank_cost');
+      } else if (txn.source?.kind !== 'account' && txn.source?.kind !== 'card') {
         errors.push('expense_requires_account_or_card_source');
       }
       if (!txn.categoryId) {
@@ -221,7 +227,31 @@ export function validateTransaction(txn: TransactionDraft): ValidationError[] {
     }
   }
 
+  // Motivo de un cuadre (D5): cada motivo crea un tipo de movimiento. Uno que no le corresponde (un
+  // "No sé" que no es ajuste, una devolución que no llega a una tarjeta) se rechaza, para que lo "sin
+  // explicar" y los reportes no cuenten de más ni de menos.
+  if (txn.cuadre && !cuadreMatchesMovement(txn)) {
+    errors.push('cuadre_reason_mismatch');
+  }
+
   return errors;
+}
+
+/** ¿El motivo del cuadre corresponde al tipo y las patas del movimiento (D5)? */
+function cuadreMatchesMovement(txn: TransactionDraft): boolean {
+  switch (txn.cuadre) {
+    case 'unrecorded_expense':
+    case 'bank_cost':
+      return txn.type === 'expense';
+    case 'income':
+      return txn.type === 'income' && txn.destination?.kind === 'account';
+    case 'card_refund':
+      return txn.type === 'income' && txn.destination?.kind === 'card';
+    case 'unknown':
+      return txn.type === 'adjustment';
+    default:
+      return true;
+  }
 }
 
 /**
@@ -268,6 +298,9 @@ export function validationErrorMessage(error: ValidationError): string {
     return 'Los intereses y el seguro no pueden superar el abono.';
   if (error === 'finance_cost_only_on_loan_payment')
     return 'Los intereses y el seguro solo se separan en un abono a un crédito.';
+  if (error === 'expense_from_loan_requires_bank_cost')
+    return 'De un crédito solo se anotan intereses y seguros, desde Cuadrar.';
+  if (error === 'cuadre_reason_mismatch') return 'El motivo del cuadre no corresponde al movimiento.';
   if (error === 'budget_boosts_forbidden_on_card_refund')
     return 'Una devolución a la tarjeta no sube presupuestos.';
   if (error.includes('source')) return 'Elige el medio de pago.';
