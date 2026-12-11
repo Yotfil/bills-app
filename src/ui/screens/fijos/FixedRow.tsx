@@ -83,8 +83,8 @@ export function FixedRow({
       )}
 
       {fixed.status !== 'paid' && !notApplicable && (
-        // Sin "Destinado" (Etapa 3): lo que falta por pagar ya está descontado del disponible, así que
-        // la única acción principal es pagarlo.
+        // Sin "Destinado" (Etapa 3) no hay que apartar la plata antes: la única acción principal es
+        // pagarlo.
         <button
           data-track="fijo_pagar"
           type="button"

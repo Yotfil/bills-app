@@ -20,9 +20,10 @@ export function accountCopRate(
 }
 
 /**
- * Saldo en COP de una cuenta, para mostrar y derivar (disponible, totales): en cuentas COP es
- * `cachedBalance`; en cuentas en divisa es `foreignAmount × tasa del día`. Degradado: sin tasa
- * (offline sin caché) o sin monto en divisa, cae a `cachedBalance` (el mejor valor conocido).
+ * Saldo en COP de una cuenta, para mostrar y sumar al saldo total (el disponible real ya no suma las
+ * cuentas en divisa, D17): en cuentas COP es `cachedBalance`; en cuentas en divisa es
+ * `foreignAmount × tasa del día`. Degradado: sin tasa (offline sin caché) o sin monto en divisa, cae
+ * a `cachedBalance` (el mejor valor conocido).
  */
 export function accountBalanceCop(
   account: BalanceAccount,
@@ -32,14 +33,6 @@ export function accountBalanceCop(
   const rate = accountCopRate(account, table);
   if (rate === null) return account.cachedBalance;
   return foreignToCop(account.foreignAmount, rate);
-}
-
-/**
- * Equivalente en divisa de un valor COP (solo display, p.ej. el disponible de una cuenta USD).
- * Redondeado a 2 decimales; los montos COP del dominio siguen siendo enteros (§3).
- */
-export function copToForeign(cop: number, rateToCop: number): number {
-  return Math.round((cop / rateToCop) * 100) / 100;
 }
 
 type DebtCard = Pick<CreditCard, 'cachedDebt' | 'foreignDebts'>;

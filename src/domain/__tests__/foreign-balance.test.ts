@@ -4,7 +4,6 @@ import {
   accountCopRate,
   cardForeignDebtEntries,
   cardTotalDebtCop,
-  copToForeign,
 } from '../foreignBalance';
 import { cardAvailableCredit } from '../derived';
 import { computeDisponible } from '../disponible';
@@ -76,14 +75,6 @@ describe('el disponible real y las cuentas en divisa', () => {
     expect(
       computeDisponible({ accounts: [cop, usd], monthFixeds: [], month: '2026-07' }).total,
     ).toBe(1_000_000);
-  });
-});
-
-describe('copToForeign', () => {
-  it('convierte COP a divisa con 2 decimales para display', () => {
-    expect(copToForeign(51_128_000, 4000)).toBe(12782);
-    expect(copToForeign(402_000, 4000)).toBe(100.5);
-    expect(copToForeign(1000, 3999)).toBe(0.25); // 0.25006... → 0.25
   });
 });
 
