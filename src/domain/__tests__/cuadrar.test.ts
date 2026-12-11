@@ -140,6 +140,26 @@ describe('Movimiento que crea cada motivo (D5)', () => {
     expect(transactionDelta(txn).accounts['acc-1']).toBe(-40_000);
   });
 
+  // CLAUDE.md §12.1 (reconciliación): el ajuste lleva el desfase exacto en la dirección que corresponde.
+  it('"No sé" con el saldo real MAYOR crea un ajuste increase por el desfase exacto', () => {
+    const txn = buildCuadreMovement(
+      input({ registered: 800_000, real: 850_000, reason: 'unknown' }),
+    )!;
+    expect(txn).toMatchObject({ adjustmentDirection: 'increase', amount: 50_000 });
+    expect(transactionDelta(txn).accounts['acc-1']).toBe(50_000);
+  });
+
+  it('"No sé" en una tarjeta o un crédito ajusta su deuda o su saldo', () => {
+    const card = buildCuadreMovement(
+      input({ entity: cardRef('c'), registered: 100, real: 70, reason: 'unknown' }),
+    )!;
+    expect(transactionDelta(card).cards['c']).toBe(-30);
+    const loan = buildCuadreMovement(
+      input({ entity: loanRef('l'), registered: 100, real: 130, reason: 'unknown' }),
+    )!;
+    expect(transactionDelta(loan).loans['l']).toBe(30);
+  });
+
   it('"Gasto que no anoté" en una cuenta crea un gasto real con la categoría elegida', () => {
     const txn = buildCuadreMovement(
       input({ reason: 'unrecorded_expense', expenseCategoryId: 'cat-otros' }),
