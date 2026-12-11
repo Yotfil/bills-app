@@ -22,7 +22,6 @@ vi.mock('../../../data/fixedMonthlyRepository', () => ({
   clearFixedMonthly: repo.clearFixedMonthly,
   deleteFixedMonthly: repo.deleteFixedMonthly,
   generateFixedMonthly: repo.generateFixedMonthly,
-  markFixedAllocated: vi.fn(),
   payFixed: vi.fn(),
   revertFixedPayment: vi.fn(),
   updateMonthlyFromTemplate: repo.updateMonthlyFromTemplate,
@@ -79,7 +78,7 @@ afterEach(() => {
 
 describe('Eliminar por selección', () => {
   it('con varios sin pagar, la confirmación habla en plural', async () => {
-    const otro = makeFixed({ id: 'otro', status: 'allocated', month: MONTH });
+    const otro = makeFixed({ id: 'otro', status: 'pending', month: MONTH });
     const { result } = renderActions([pendiente, otro], [pendiente, otro]);
     await act(() => result.current.handleBulkDelete());
     expect(String(confirmSpy.mock.calls[0]?.[0])).toContain('¿Eliminar 2 fijos de este mes?');

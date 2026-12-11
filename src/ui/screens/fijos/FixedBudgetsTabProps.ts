@@ -11,6 +11,6 @@ export interface FixedBudgetsTabProps {
   onEditCap: (budget: Budget) => void;
   onBudgetMarkPaid: (budget: Budget) => void;
   onBudgetUndoPaid: (budget: Budget) => void;
-  // Props de una fila de fijo (incluye los callbacks de pago/destinar). Para los ítems anidados.
+  // Props de una fila de fijo (incluye los callbacks de pago). Para los ítems anidados.
   rowProps: (fixed: FixedObligationMonthly, opts?: { nested?: boolean }) => FixedRowProps;
 }

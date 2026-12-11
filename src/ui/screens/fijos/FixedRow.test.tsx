@@ -7,8 +7,6 @@ import type { FixedObligationMonthly } from '../../../domain/types';
 // Fila de un fijo del mes (§8.3). Etapa 2, PR 5: "Ya lo anoté" (D2) y "Este mes no aplica" (D12).
 function renderRow(fixed: FixedObligationMonthly) {
   const handlers = {
-    onAllocate: vi.fn(),
-    onUnallocate: vi.fn(),
     onPay: vi.fn(),
     onLink: vi.fn(),
     onNotApplicable: vi.fn(),
@@ -34,6 +32,13 @@ describe('FixedRow', () => {
     expect(handlers.onLink).toHaveBeenCalledTimes(1);
     expect(handlers.onNotApplicable).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/sin movimiento/)).not.toBeInTheDocument();
+  });
+
+  it('sin "Destinado": un fijo pendiente no ofrece destinarlo (Etapa 3, PR 2)', () => {
+    renderRow(makeFixed({ status: 'pending' }));
+    expect(screen.getByText('Pendiente')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Destinar' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/estinad/)).not.toBeInTheDocument();
   });
 
   it('un fijo que no aplica este mes lo muestra y solo ofrece deshacerlo', () => {

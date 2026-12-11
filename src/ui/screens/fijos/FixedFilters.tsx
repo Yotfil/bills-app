@@ -27,7 +27,6 @@ export function FixedFilters({
           onChange={(v) => onChange({ ...filter, status: fromSel(v) as FixedStatus | 'all' })}
           options={[
             { value: 'pending', label: 'Pendiente' },
-            { value: 'allocated', label: 'Destinado' },
             { value: 'paid', label: 'Pagado' },
           ]}
           placeholder="Todos"

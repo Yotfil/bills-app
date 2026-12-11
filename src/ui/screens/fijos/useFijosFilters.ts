@@ -51,7 +51,7 @@ export function useFijosFilters(data: FijosDataForFilters) {
   const [gastoFilter, setGastoFilter] = useState<FixedFilter>(EMPTY_FIXED_FILTER);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
 
-  // "Apagar" gastos (§8.3): selección EFÍMERA (no se guarda) para el cálculo temporal de Por destinar.
+  // "Apagar" gastos (§8.3): selección EFÍMERA (no se guarda) para el cálculo temporal de Falta por salir.
   const [mutedIds, setMutedIds] = useState<Set<string>>(new Set());
   const toggleMute = (id: string) =>
     setMutedIds((prev) => {
@@ -62,7 +62,7 @@ export function useFijosFilters(data: FijosDataForFilters) {
     });
   // El "apagar" es temporal: al cambiar de mes se resetea (cada mes empieza sin apagados).
   const resetMuted = () => setMutedIds(new Set());
-  // "Apagados": aporte a Por destinar de los gastos apagados (§8.3). Cálculo temporal.
+  // "Apagados": aporte a Falta por salir de los gastos apagados (§8.3). Cálculo temporal.
   const apagados = mutedPendingTotal(gastosItems, (id) => mutedIds.has(id));
 
   const checklistBudgetsShown = inChecklistBudgets

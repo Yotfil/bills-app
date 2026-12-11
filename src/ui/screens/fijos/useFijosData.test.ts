@@ -129,6 +129,31 @@ describe('useFijosData — totales', () => {
     };
     const { result } = renderHook(() => useFijosData(MONTH));
     expect(result.current.totals.paidAmount).toBe(120_000); // antes: 240.000
-    expect(result.current.totals.pendingAmount).toBe(1_480_000); // lo que le queda al tope
+    expect(result.current.totals.unpaidAmount).toBe(1_480_000); // lo que le queda al tope
+  });
+
+  it('sin "Destinado": falta por salir = los sin pagar; "no aplica" queda fuera del total', () => {
+    collections = {};
+    monthly = {
+      items: [
+        makeFixed({ id: 'fx-luz', month: MONTH, budgetedAmount: 230_000 }),
+        makeFixed({ id: 'fx-agua', month: MONTH, budgetedAmount: 45_000, notApplicable: true }),
+        makeFixed({
+          id: 'fx-gas',
+          month: MONTH,
+          budgetedAmount: 80_000,
+          status: 'paid',
+          paidAmount: 78_000,
+          transactionId: 'txn-gas',
+        }),
+      ],
+      loading: false,
+    };
+    const { result } = renderHook(() => useFijosData(MONTH));
+    expect(result.current.totals).toEqual({
+      unpaidAmount: 230_000,
+      paidAmount: 78_000,
+      counts: { unpaid: 1, paid: 1, notApplicable: 1, total: 2 },
+    });
   });
 });

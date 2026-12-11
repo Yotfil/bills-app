@@ -7,7 +7,6 @@ import {
   deleteFixedMonthly,
   generateFixedMonthly,
   linkFixedToTransaction,
-  markFixedAllocated,
   payFixed,
   revertFixedPayment,
   updateMonthlyFromTemplate,
@@ -16,7 +15,7 @@ import type { PayFixedInput } from '../../../data/PayFixedInput';
 import type { FixedSyncSelection } from './FixedSyncModalProps';
 import type { useFijosData } from './useFijosData';
 import type { useFijosFilters } from './useFijosFilters';
-import type { Budget, EntityRef, FixedObligationMonthly, Transaction } from '../../../domain/types';
+import type { Budget, FixedObligationMonthly, Transaction } from '../../../domain/types';
 import { splitForCleanup } from '../../../domain/fixed';
 import { useToastStore } from '../../../store/toastStore';
 import { describeError } from '../../../lib/firebaseError';
@@ -44,7 +43,7 @@ type FijosActionsDeps = Pick<
   };
 
 /**
- * Capa de ACCIONES de la pantalla de Fijos (§8.3): estado de los modales (pagar/destinar/editar
+ * Capa de ACCIONES de la pantalla de Fijos (§8.3): estado de los modales (pagar/enlazar/editar
  * tope), el banner de sincronización plantilla→mes y todos los handlers que escriben en Firestore.
  * Los datos y la selección llegan de `useFijosData` / `useFijosFilters`; aquí solo se orquesta.
  */
@@ -62,7 +61,6 @@ export function useFijosActions(deps: FijosActionsDeps) {
   } = deps;
 
   const [paying, setPaying] = useState<FixedObligationMonthly | null>(null);
-  const [allocating, setAllocating] = useState<FixedObligationMonthly | null>(null);
   // "Ya lo anoté" (D2): fijo que se está enlazando con un movimiento ya anotado.
   const [linking, setLinking] = useState<FixedObligationMonthly | null>(null);
   // Presupuesto cuyo tope de ESTE mes se está editando (override por mes). El tope vive en el `Budget`.
@@ -170,12 +168,6 @@ export function useFijosActions(deps: FijosActionsDeps) {
     track('fijo_link');
   }
 
-  // Destinar eligiendo la cuenta de la que se reserva (§5.2): fija el medio y marca 'allocated'.
-  async function handleAllocate(account: EntityRef) {
-    if (!uid || !allocating) return;
-    await markFixedAllocated(uid, allocating.id, account);
-  }
-
   // Editar el tope de un presupuesto para ESTE mes (override): no toca la base ni otros meses.
   async function handleEditBudgetCap(amount: number) {
     if (!uid || !editingBudgetCap) return;
@@ -232,9 +224,6 @@ export function useFijosActions(deps: FijosActionsDeps) {
     linking,
     setLinking,
     handleLink,
-    allocating,
-    setAllocating,
-    handleAllocate,
     editingBudgetCap,
     setEditingBudgetCap,
     handleEditBudgetCap,

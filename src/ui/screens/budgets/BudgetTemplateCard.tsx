@@ -31,7 +31,7 @@ export function BudgetTemplateCard({
         />
       </div>
       {/* "Mostrar en Fijos": el presupuesto aparece en el checklist mensual y su tope cuenta en
-          "Por destinar"/"Pagado" (§5.9). */}
+          "Falta por salir"/"Pagado" (§5.9). */}
       <label className="mt-3 flex items-center gap-2 text-xs text-slate-500">
         <input
           type="checkbox"
