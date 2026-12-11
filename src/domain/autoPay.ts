@@ -1,7 +1,7 @@
 // Auto-registro de gastos fijos en su día de cobro (CLAUDE.md §5.3). Lógica PURA. Sin servidor, el
 // disparo ocurre al ABRIR la app: un fijo del mes en curso se auto-paga si tiene día configurado, hoy
-// ya llegó o pasó ese día, sigue pendiente y no se auto-pagó ya este mes (guard `autoPaidAt`, que
-// persiste tras "Deshacer pago" para no volver a dispararlo).
+// ya llegó o pasó ese día, sigue pendiente sin movimiento y no se auto-pagó ya este mes (guard
+// `autoPaidAt`, que persiste tras "Deshacer pago" para no volver a dispararlo).
 import type { EntityRef, FixedObligationMonthly } from './types';
 import type { AutoPayContext } from './AutoPayContext';
 import type { AutoPaySkip, AutoPaySkipReason } from './AutoPaySkip';
@@ -18,6 +18,9 @@ export function isAutoPayDue(
   if (fixed.status !== 'pending') return false;
   if (fixed.notApplicable) return false; // "Este mes no aplica" (D12): no se cobra este mes
   if (fixed.autoPaidAt) return false; // ya se auto-registró este mes (aunque se haya deshecho)
+  // Ya tiene su movimiento: un pendiente así solo sale de una escritura a ciegas (un dispositivo con la
+  // versión vieja que destinó un fijo ya pagado; sin "Destinado" se lee pendiente). Pagarlo lo duplicaría.
+  if (fixed.transactionId) return false;
   // En meses cortos (p.ej. día 31 en febrero) se dispara el último día del mes.
   const effectiveDay = Math.min(fixed.autoPayDay, daysInMonth);
   return todayDay >= effectiveDay;

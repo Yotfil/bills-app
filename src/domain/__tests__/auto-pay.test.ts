@@ -27,6 +27,14 @@ describe('isAutoPayDue', () => {
     expect(isAutoPayDue(makeFixed({ autoPayDay: 5, status: 'paid' }), 10)).toBe(false);
   });
 
+  // Un pendiente que conserva su movimiento solo sale de una escritura a ciegas (p.ej. un dispositivo con
+  // la versión vieja que destinó un fijo que otro ya había pagado; sin "Destinado" se lee pendiente).
+  // Pagarlo de nuevo crearía un segundo movimiento.
+  it('no vence si el fijo ya tiene su movimiento aunque figure pendiente', () => {
+    const f = makeFixed({ autoPayDay: 5, status: 'pending', transactionId: 'txn-1' });
+    expect(isAutoPayDue(f, 10)).toBe(false);
+  });
+
   it('no vence si ya se auto-registró este mes (guard, persiste tras "Deshacer")', () => {
     const f = makeFixed({ autoPayDay: 5, status: 'pending', autoPaidAt: Timestamp.now() });
     expect(isAutoPayDue(f, 10)).toBe(false);
