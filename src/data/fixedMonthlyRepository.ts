@@ -69,18 +69,25 @@ export function subscribeFixedMonthly(
 }
 
 /**
- * Se suscribe a los fijos SIN PAGAR de cualquier mes (Etapa 3, D16): con `unpaidFromPastMonths` arman el
- * aviso de Mes de los meses pasados. La consulta va por el estado guardado, así que nombra también
- * 'allocated': un destinado viejo se lee como pendiente (T1), pero en la base sigue diciendo 'allocated'
- * hasta la migración. Trae además los "no aplica" (su estado es 'pending'): quien la usa los descarta con
- * `isUnpaidFixed`.
+ * Consulta de los fijos SIN PAGAR de cualquier mes (Etapa 3, D16). Va por el estado guardado, así que
+ * nombra también 'allocated': un destinado viejo se lee como pendiente (T1), pero en la base sigue
+ * diciendo 'allocated' hasta la migración (al quitarlo de las reglas, PR 10, se quita de aquí). Trae
+ * además los "no aplica" (su estado es 'pending'): quien la usa los descarta con `isUnpaidFixed`. No
+ * filtra por mes en el servidor: estado + mes pediría un índice compuesto, y son pocos documentos.
+ */
+export function unpaidFixedsQuery(uid: string) {
+  return query(fixedMonthlyCol(uid), where('status', 'in', ['pending', 'allocated']));
+}
+
+/**
+ * Se suscribe a los fijos sin pagar de cualquier mes: con `unpaidFromPastMonths` arman el aviso de Mes
+ * de los meses pasados (D16).
  */
 export function subscribeUnpaidFixeds(
   uid: string,
   onChange: (items: FixedObligationMonthly[]) => void,
 ): () => void {
-  const q = query(fixedMonthlyCol(uid), where('status', 'in', ['pending', 'allocated']));
-  return onSnapshot(q, (snap) => onChange(snap.docs.map((d) => d.data())));
+  return onSnapshot(unpaidFixedsQuery(uid), (snap) => onChange(snap.docs.map((d) => d.data())));
 }
 
 /** Lee de una sola vez los fijos de un mes (sin suscripción). Útil en orquestaciones. */
