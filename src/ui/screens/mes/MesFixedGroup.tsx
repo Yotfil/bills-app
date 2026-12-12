@@ -10,6 +10,7 @@ export function MesFixedGroup({
   total,
   headerAction,
   collapsed = false,
+  showAutoPay = true,
   methodLabel,
   onOpen,
   children,
@@ -22,10 +23,12 @@ export function MesFixedGroup({
         <h2 className="text-sm font-semibold text-slate-600">
           {title} ({fixeds.length})
         </h2>
-        {total !== undefined && (
-          <span className="text-sm font-semibold text-slate-600">{formatCop(total)}</span>
-        )}
-        {headerAction}
+        <div className="flex items-baseline gap-3">
+          {total !== undefined && (
+            <span className="text-sm font-semibold text-slate-600">{formatCop(total)}</span>
+          )}
+          {headerAction}
+        </div>
       </div>
       {!collapsed && (
         <ul className="divide-y divide-slate-100 rounded-2xl bg-white px-4 shadow-sm">
@@ -34,6 +37,7 @@ export function MesFixedGroup({
               key={fixed.id}
               fixed={fixed}
               methodLabel={methodLabel(fixed.paymentMethod)}
+              showAutoPay={showAutoPay}
               onOpen={() => onOpen(fixed)}
             />
           ))}

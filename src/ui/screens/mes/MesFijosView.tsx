@@ -13,11 +13,8 @@ import { useMesFijosData } from './useMesFijosData';
 import { useMesFijosActions } from './useMesFijosActions';
 import { useSessionStore } from '../../../store/sessionStore';
 import { formatMonthLabel } from '../../../lib/date';
-import type { FixedObligationMonthly } from '../../../domain/types';
+import { budgetedTotal } from '../../../domain/mesFixeds';
 import type { MesOutletContext } from './MesOutletContext';
-
-const sumBudgeted = (fixeds: FixedObligationMonthly[]) =>
-  fixeds.reduce((sum, f) => sum + f.budgetedAmount, 0);
 
 // Vista Fijos de Mes (CLAUDE.md §8.3; Etapa 3, PR 3): los fijos del mes agrupados por quién los paga y
 // ordenados por día. Sin búsqueda, filtros, orden, "apagar", selección ni "Vaciar mes" (D21): cada fijo
@@ -31,9 +28,8 @@ export function MesFijosView() {
   const [showPaid, setShowPaid] = useState(false);
 
   const { groups } = data;
+  const { selected } = actions;
   const groupProps = { methodLabel: data.methodLabel, onOpen: actions.openSheet };
-  // El fijo de la hoja sale de los datos vivos: si alguien lo pagó o lo quitó, la hoja lo refleja.
-  const selected = data.fijos.find((f) => f.id === actions.selectedId) ?? null;
 
   return (
     <>
@@ -45,7 +41,8 @@ export function MesFijosView() {
 
       {data.loading && <p className="text-slate-400">Cargando…</p>}
 
-      {!data.loading && data.fijos.length === 0 && (
+      {/* Hasta que cargan los fijos configurados no se sabe si hay algo que generar. */}
+      {!data.loading && !data.templatesLoading && data.fijos.length === 0 && (
         <MesEmptyState
           templateCount={data.activeTemplates.length}
           generating={actions.generating}
@@ -71,23 +68,26 @@ export function MesFijosView() {
               data-track="fijos_sincronizar"
               type="button"
               onClick={() => actions.setSyncOpen(true)}
-              className="self-end text-xs text-amber-700 underline"
+              className="self-end px-1 py-2 text-sm text-amber-700 underline"
             >
               Actualizar fijos del mes ({data.syncCount}{' '}
               {data.syncCount === 1 ? 'cambio' : 'cambios'})
             </button>
           )}
 
+          {/* Incluye los que tienen día de cobro pero ya no se van a cobrar solos (pago deshecho, mes
+              pasado): por eso aquí la fila no dice "se cobra solo". */}
           <MesFixedGroup
             title="Los pagas tú"
             fixeds={groups.manual}
-            total={sumBudgeted(groups.manual)}
+            total={budgetedTotal(groups.manual)}
+            showAutoPay={false}
             {...groupProps}
           />
           <MesFixedGroup
             title="Se cobran solos"
             fixeds={groups.auto}
-            total={sumBudgeted(groups.auto)}
+            total={budgetedTotal(groups.auto)}
             {...groupProps}
           >
             <p className="px-1 text-xs text-slate-400">
@@ -112,6 +112,7 @@ export function MesFijosView() {
           <MesFixedGroup
             title="Pagados"
             fixeds={groups.paid}
+            total={data.totals.paidAmount}
             collapsed={!showPaid}
             headerAction={
               <button
@@ -119,7 +120,7 @@ export function MesFijosView() {
                 type="button"
                 onClick={() => setShowPaid((shown) => !shown)}
                 aria-expanded={showPaid}
-                className="text-xs font-semibold tracking-wide text-slate-500"
+                className="-my-2 px-1 py-2 text-xs font-semibold tracking-wide text-slate-500"
               >
                 {showPaid ? 'OCULTAR' : 'VER'}
               </button>

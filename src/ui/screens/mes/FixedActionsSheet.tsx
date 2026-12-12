@@ -1,5 +1,6 @@
 import { Modal } from '../../components/Modal';
 import { formatCop } from '../../../lib/currency';
+import { fixedShownAmount, isUnpaidFixed } from '../../../domain/mesFixeds';
 import type { FixedActionsSheetProps } from './FixedActionsSheetProps';
 
 const secondaryClass = 'w-full rounded-xl border border-slate-300 py-2.5 text-sm text-slate-600';
@@ -22,18 +23,15 @@ export function FixedActionsSheet({
   if (!fixed) return null;
 
   const paid = fixed.status === 'paid';
+  const unpaid = isUnpaidFixed(fixed);
   // "Este mes no aplica" guarda el estado en 'pending', pero ya no está pendiente.
-  const notApplicable = !!fixed.notApplicable && !paid;
-  const unpaid = !paid && !notApplicable;
+  const notApplicable = !paid && !unpaid;
   const state = paid ? 'Pagado' : notApplicable ? 'No aplica este mes' : 'Sin pagar';
 
   return (
     <Modal open title={fixed.name} onClose={onClose}>
       <div className="flex flex-col gap-2">
-        <p className="text-2xl font-bold text-slate-800">
-          {/* Si se pagó con un monto distinto al presupuestado, se muestra el real (§5.3). */}
-          {formatCop(paid ? (fixed.paidAmount ?? fixed.budgetedAmount) : fixed.budgetedAmount)}
-        </p>
+        <p className="text-2xl font-bold text-slate-800">{formatCop(fixedShownAmount(fixed))}</p>
         <p className="mb-2 text-sm text-slate-500">
           {state} · {methodLabel}
         </p>

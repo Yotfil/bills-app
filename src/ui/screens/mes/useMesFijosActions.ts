@@ -15,6 +15,7 @@ import type { PayFixedInput } from '../../../data/PayFixedInput';
 import type { FixedSyncSelection } from '../fijos/FixedSyncModalProps';
 import type { useMesFijosData } from './useMesFijosData';
 import type { FixedObligationMonthly, Transaction } from '../../../domain/types';
+import { isUnpaidFixed } from '../../../domain/mesFixeds';
 import { useToastStore } from '../../../store/toastStore';
 import { describeError } from '../../../lib/firebaseError';
 import { describeFixedDeleteError } from '../fijos/fixedDeleteError';
@@ -23,7 +24,7 @@ import { track } from '../../../data/usageTracker';
 // Lo que este hook necesita de la capa de datos (Pick para no re-declarar tipos, DRY).
 type MesFijosActionsDeps = Pick<
   ReturnType<typeof useMesFijosData>,
-  'syncDiff' | 'syncReady' | 'hasSyncChanges'
+  'loading' | 'fijos' | 'syncDiff' | 'syncReady' | 'hasSyncChanges'
 > & {
   uid: string | undefined;
   month: string;
@@ -47,12 +48,17 @@ function revertQuestion(fixed: FixedObligationMonthly): string {
  * Los datos llegan de `useMesFijosData`; aquí solo se orquesta.
  */
 export function useMesFijosActions(deps: MesFijosActionsDeps) {
-  const { uid, month, syncDiff, syncReady, hasSyncChanges } = deps;
+  const { uid, month, loading, fijos, syncDiff, syncReady, hasSyncChanges } = deps;
 
   // Fijo cuya hoja de acciones está abierta (al tocarlo en la lista). Se guarda su id y no el objeto:
-  // la vista lo busca en los datos vivos, así la hoja no ofrece "Pagar" sobre una copia vieja si el
+  // la hoja muestra el fijo de los datos vivos, así no ofrece "Pagar" sobre una copia vieja si el
   // auto-pago u otro dispositivo lo pagó mientras estaba abierta.
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = fijos.find((f) => f.id === selectedId) ?? null;
+  // Si el fijo ya no está en el mes (otro dispositivo lo quitó), la hoja se cierra de verdad: sin esto
+  // el id quedaría guardado y la hoja se reabriría sola si el fijo vuelve con la sincronización. Es un
+  // ajuste de estado durante el render (el patrón que recomienda React en vez de un efecto).
+  if (selectedId && !loading && !selected) setSelectedId(null);
   const [paying, setPaying] = useState<FixedObligationMonthly | null>(null);
   // "Ya lo anoté" (D2): fijo que se está enlazando con un movimiento ya anotado.
   const [linking, setLinking] = useState<FixedObligationMonthly | null>(null);
@@ -141,7 +147,16 @@ export function useMesFijosActions(deps: MesFijosActionsDeps) {
 
   async function handlePay(input: PayFixedInput) {
     if (!uid || !paying) return;
-    await payFixed(uid, paying, input);
+    // El modal guarda el fijo con que se abrió. Antes de pagar se mira la copia viva: si el auto-pago u
+    // otro dispositivo ya lo pagó (o lo quitó del mes) mientras el modal estaba abierto, pagarlo otra vez
+    // crearía un segundo movimiento. El modal muestra este aviso.
+    const live = fijos.find((f) => f.id === paying.id);
+    if (!live || !isUnpaidFixed(live)) {
+      throw new Error(
+        'Este fijo ya no está pendiente: se pagó o cambió mientras lo tenías abierto.',
+      );
+    }
+    await payFixed(uid, live, input);
   }
 
   // "Ya lo anoté" (D2): el fijo queda pagado con el movimiento que el dueño ya anotó, sin crear otro.
@@ -174,7 +189,7 @@ export function useMesFijosActions(deps: MesFijosActionsDeps) {
   }
 
   return {
-    selectedId,
+    selected,
     openSheet: (fixed: FixedObligationMonthly) => setSelectedId(fixed.id),
     closeSheet: () => setSelectedId(null),
     openPay,

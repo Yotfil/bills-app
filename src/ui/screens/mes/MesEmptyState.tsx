@@ -16,7 +16,7 @@ export function MesEmptyState({ templateCount, generating, onGenerate }: MesEmpt
             disabled={generating}
             className="mt-3 rounded-xl bg-slate-800 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
           >
-            Generar {templateCount} fijos del mes
+            Generar {templateCount} {templateCount === 1 ? 'fijo' : 'fijos'} del mes
           </button>
           <Link
             data-track="mes_configurar_fijos"

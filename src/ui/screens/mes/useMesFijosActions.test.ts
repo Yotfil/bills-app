@@ -10,6 +10,7 @@ import { useFixedSyncStore } from '../../../store/fixedSyncStore';
 // hoja de acciones en sí (qué ofrece cada fijo) se prueba en `MesFijosView.test.tsx`.
 const repo = vi.hoisted(() => ({
   deleteFixedMonthly: vi.fn(async () => {}),
+  payFixed: vi.fn(async () => {}),
   revertFixedPayment: vi.fn(async () => {}),
   generateFixedMonthly: vi.fn(),
   addFixedMonthlyFromTemplates: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock('../../../data/fixedMonthlyRepository', () => ({
   linkFixedToTransaction: vi.fn(),
   markFixedApplicable: vi.fn(),
   markFixedNotApplicable: vi.fn(),
-  payFixed: vi.fn(),
+  payFixed: repo.payFixed,
   revertFixedPayment: repo.revertFixedPayment,
   updateMonthlyFromTemplate: repo.updateMonthlyFromTemplate,
 }));
@@ -32,18 +33,22 @@ const MONTH = '2026-12';
 const pendiente = makeFixed({ id: 'pendiente', status: 'pending', month: MONTH });
 
 type Deps = Parameters<typeof useMesFijosActions>[0];
+type State = Partial<Pick<Deps, 'loading' | 'fijos' | 'syncReady' | 'syncDiff'>>;
 
-function renderActions(state: { syncReady?: boolean; syncDiff?: Deps['syncDiff'] } = {}) {
-  const { result } = renderHook(() =>
-    useMesFijosActions({
-      uid: 'uid-1',
-      month: MONTH,
-      syncReady: state.syncReady ?? true,
-      syncDiff: state.syncDiff ?? { toAdd: [], toUpdate: [], toRemove: [] },
-      hasSyncChanges: false,
-    }),
-  );
-  return { result };
+const depsFor = (state: State): Deps => ({
+  uid: 'uid-1',
+  month: MONTH,
+  loading: state.loading ?? false,
+  fijos: state.fijos ?? [pendiente],
+  syncReady: state.syncReady ?? true,
+  syncDiff: state.syncDiff ?? { toAdd: [], toUpdate: [], toRemove: [] },
+  hasSyncChanges: false,
+});
+
+function renderActions(state: State = {}) {
+  return renderHook((current: State) => useMesFijosActions(depsFor(current)), {
+    initialProps: state,
+  });
 }
 
 let confirmSpy: ReturnType<typeof vi.spyOn>;
@@ -99,6 +104,77 @@ describe('El servidor rechaza borrar un fijo que ya se pagó en otro dispositivo
     await expect(act(() => result.current.handleApplySync(selection))).rejects.toThrow(
       paidElsewhere,
     );
+  });
+});
+
+// La hoja y el modal de pago se abren con el fijo que había en pantalla. Si mientras están abiertos lo
+// paga el auto-pago u otro dispositivo, no se debe pagar otra vez ni dejar la hoja colgada.
+describe('El fijo cambia mientras su hoja o su pago están abiertos', () => {
+  const input = { amount: 230_000, paymentMethod: pendiente.paymentMethod };
+  const yaPagado = { ...pendiente, status: 'paid' as const, transactionId: 'txn-auto' };
+
+  it('pagar usa la copia viva del fijo', async () => {
+    const actualizado = { ...pendiente, budgetedAmount: 999 };
+    const { result, rerender } = renderActions();
+    act(() => result.current.openPay(pendiente));
+    rerender({ fijos: [actualizado] });
+
+    await act(() => result.current.handlePay(input));
+
+    expect(repo.payFixed).toHaveBeenCalledWith('uid-1', actualizado, input);
+  });
+
+  it('si ya lo pagaron mientras el modal estaba abierto, no lo paga otra vez y lo avisa', async () => {
+    const { result, rerender } = renderActions();
+    act(() => result.current.openPay(pendiente));
+    rerender({ fijos: [yaPagado] });
+
+    await expect(act(() => result.current.handlePay(input))).rejects.toThrow(
+      /ya no está pendiente/,
+    );
+
+    expect(repo.payFixed).not.toHaveBeenCalled();
+  });
+
+  it('si lo quitaron del mes mientras el modal estaba abierto, tampoco lo paga', async () => {
+    const { result, rerender } = renderActions();
+    act(() => result.current.openPay(pendiente));
+    rerender({ fijos: [] });
+
+    await expect(act(() => result.current.handlePay(input))).rejects.toThrow(
+      /ya no está pendiente/,
+    );
+
+    expect(repo.payFixed).not.toHaveBeenCalled();
+  });
+
+  it('la hoja muestra la copia viva del fijo', () => {
+    const { result, rerender } = renderActions();
+    act(() => result.current.openSheet(pendiente));
+    expect(result.current.selected).toBe(pendiente);
+
+    rerender({ fijos: [yaPagado] });
+    expect(result.current.selected).toBe(yaPagado);
+  });
+
+  it('si el fijo desaparece la hoja se cierra, y no se reabre sola si vuelve', () => {
+    const { result, rerender } = renderActions();
+    act(() => result.current.openSheet(pendiente));
+
+    rerender({ fijos: [] });
+    expect(result.current.selected).toBeNull();
+
+    rerender({ fijos: [pendiente] }); // vuelve con la sincronización (mismo id)
+    expect(result.current.selected).toBeNull();
+  });
+
+  it('mientras carga el mes no da la hoja por cerrada', () => {
+    const { result, rerender } = renderActions();
+    act(() => result.current.openSheet(pendiente));
+
+    rerender({ loading: true, fijos: [] });
+    rerender({ fijos: [pendiente] });
+    expect(result.current.selected).toBe(pendiente);
   });
 });
 

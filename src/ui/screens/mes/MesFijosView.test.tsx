@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { MesScreen } from './MesScreen';
 import { MesFijosView } from './MesFijosView';
 import {
+  STUB_TS,
   accountRef,
   cardRef,
   makeAccount,
@@ -22,6 +23,7 @@ import type { FixedObligationMonthly } from '../../../domain/types';
 type Collection = { items: unknown[]; loading: boolean };
 let collections: Record<string, Collection> = {};
 let monthly: Record<string, FixedObligationMonthly[]> = {};
+let monthlyLoading = false;
 
 const repo = vi.hoisted(() => ({
   markFixedNotApplicable: vi.fn(async () => {}),
@@ -59,7 +61,7 @@ vi.mock('../../hooks/useUserCollection', () => ({
     collections[subscribe.name] ?? { items: [], loading: false },
 }));
 vi.mock('../../hooks/useFixedMonthly', () => ({
-  useFixedMonthly: (month: string) => ({ items: monthly[month] ?? [], loading: false }),
+  useFixedMonthly: (month: string) => ({ items: monthly[month] ?? [], loading: monthlyLoading }),
 }));
 vi.mock('../../hooks/useTodayKey', () => ({ useTodayKey: () => '2026-12-18' }));
 vi.mock('../../../data/usageTracker', () => ({ track: vi.fn() }));
@@ -133,6 +135,7 @@ beforeEach(() => {
     subscribeCards: { items: [tc], loading: false },
   };
   monthly = { [MONTH]: [luz, agua, netflix, cursor, gas, arriendo] };
+  monthlyLoading = false;
   useSessionStore.setState({ user: { uid: 'uid-1', email: 'a@test.com' } as never });
   useToastStore.setState({ toast: null, error: null });
   useFixedSyncStore.setState({ dismissedMonths: {} });
@@ -160,6 +163,41 @@ describe('Mes › Fijos: grupos', () => {
     expect(rowNames('No aplican este mes')).toEqual([expect.stringContaining('Gas')]);
   });
 
+  it('ordena por día antes que por nombre', () => {
+    // "Zeta" se cobra el 5 y "Alfa" el 19: por nombre irían al revés.
+    monthly[MONTH] = [
+      fx({ id: 'alfa', name: 'Alfa', autoPayDay: 19 }),
+      fx({ id: 'zeta', name: 'Zeta', autoPayDay: 5 }),
+    ];
+    renderMes();
+    expect(rowNames('Se cobran solos')).toEqual([
+      expect.stringContaining('Zeta'),
+      expect.stringContaining('Alfa'),
+    ]);
+  });
+
+  it('un fijo con día de cobro cuyo pago se deshizo ya no se cobra solo: va con los que pagas tú', () => {
+    monthly[MONTH] = [
+      fx({ id: 'nx', name: 'Netflix', autoPayDay: 5, autoPaidAt: STUB_TS }),
+      fx({ id: 'cursor', name: 'Cursor', autoPayDay: 24 }),
+    ];
+    renderMes();
+    const manual = group('Los pagas tú');
+    expect(within(manual).getByText('Netflix')).toBeInTheDocument();
+    // Ahí no se anuncia un cobro automático que no va a ocurrir.
+    expect(within(manual).queryByText(/se cobra solo/)).not.toBeInTheDocument();
+    expect(rowNames('Se cobran solos')).toEqual([expect.stringContaining('Cursor')]);
+  });
+
+  it('en un mes pasado, lo que quedó sin pagar lo pagas tú aunque tenga día de cobro', () => {
+    monthly['2026-11'] = [fx({ id: 'nov-nx', name: 'Netflix', month: '2026-11', autoPayDay: 28 })];
+    renderMes();
+    fireEvent.click(screen.getByRole('button', { name: 'Mes anterior' }));
+    expect(within(group('Los pagas tú')).getByText('Netflix')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Se cobran solos' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Se registran solos/)).not.toBeInTheDocument();
+  });
+
   it('cada fijo muestra su medio de pago, y si es un abono a una deuda', () => {
     monthly[MONTH] = [
       luz,
@@ -178,11 +216,14 @@ describe('Mes › Fijos: grupos', () => {
     renderMes();
     expect(screen.getByText('Pagados (1)')).toBeInTheDocument();
     expect(screen.queryByText('Arriendo')).not.toBeInTheDocument();
+    // Plegado, el encabezado ya dice cuánto se ha pagado (lo real, no lo presupuestado).
+    expect(within(group('Pagados')).getByText(cop(1_600_000))).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'VER' }));
     // Un pagado muestra lo que de verdad se pagó (§5.3), no lo presupuestado.
     expect(within(group('Pagados')).getByText('Arriendo')).toBeInTheDocument();
-    expect(within(group('Pagados')).getByText(cop(1_600_000))).toBeInTheDocument();
+    // Encabezado y fila.
+    expect(within(group('Pagados')).getAllByText(cop(1_600_000))).toHaveLength(2);
 
     fireEvent.click(screen.getByRole('button', { name: 'OCULTAR' }));
     expect(screen.queryByText('Arriendo')).not.toBeInTheDocument();
@@ -289,7 +330,8 @@ describe('Mes › Fijos: aviso de meses pasados (D16)', () => {
 
 describe('Mes › Fijos: hoja de acciones (D21)', () => {
   const openSheet = (name: string) => {
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
+    const row = screen.getAllByRole('listitem').find((li) => within(li).queryByText(name));
+    fireEvent.click(within(row!).getByRole('button'));
     return screen.getByRole('dialog', { name });
   };
 
@@ -302,11 +344,35 @@ describe('Mes › Fijos: hoja de acciones (D21)', () => {
     expect(within(sheet).queryByRole('button', { name: 'Deshacer pago' })).not.toBeInTheDocument();
   });
 
-  it('"Pagar" abre la confirmación del pago con el monto del fijo', () => {
+  it('"Pagar" abre la confirmación y confirmar paga ESE fijo con su monto y su medio', async () => {
     renderMes();
     fireEvent.click(within(openSheet('Luz')).getByRole('button', { name: 'Pagar' }));
-    expect(screen.getByRole('button', { name: 'Confirmar pago' })).toBeInTheDocument();
+    // La hoja se cerró y quedó la confirmación del pago.
     expect(screen.queryByRole('button', { name: 'Este mes no aplica' })).not.toBeInTheDocument();
+    const modal = screen.getByRole('dialog', { name: 'Pagar: Luz' });
+
+    fireEvent.click(within(modal).getByRole('button', { name: 'Confirmar pago' }));
+
+    await waitFor(() =>
+      expect(repo.payFixed).toHaveBeenCalledWith(
+        'uid-1',
+        luz,
+        expect.objectContaining({ amount: 200_000, paymentMethod: accountRef('nequi') }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('"Ya lo anoté" abre el enlace con un movimiento ya anotado', () => {
+    renderMes();
+    fireEvent.click(within(openSheet('Luz')).getByRole('button', { name: 'Ya lo anoté' }));
+    expect(screen.getByRole('dialog', { name: 'Ya lo anoté: Luz' })).toBeInTheDocument();
+  });
+
+  it('un fijo que se cobra solo también abre su hoja', () => {
+    renderMes();
+    const sheet = openSheet('Netflix');
+    expect(within(sheet).getByRole('button', { name: 'Pagar' })).toBeInTheDocument();
   });
 
   it('"Este mes no aplica" lo marca y cierra la hoja', async () => {
@@ -389,7 +455,52 @@ describe('Mes › Fijos: hoja de acciones (D21)', () => {
   });
 });
 
+describe('Mes › Fijos: carga y aviso de sincronizar', () => {
+  it('mientras carga el mes lo dice, sin grupos ni invitación a generar', () => {
+    monthlyLoading = true;
+    renderMes();
+    expect(screen.getByText('Cargando…')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Fijos del mes' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/No has generado/)).not.toBeInTheDocument();
+  });
+
+  it('si los fijos configurados cambiaron, lo avisa; cerrado el aviso queda un acceso corto', () => {
+    // Solo Luz sigue configurado: los demás fijos del mes sobran y el aviso propone quitarlos.
+    collections.subscribeFixedTemplates = {
+      items: [makeTemplate({ id: 'tpl-luz', name: 'Luz', budgetedAmount: 200_000 })],
+      loading: false,
+    };
+    monthly[MONTH] = [luz, agua];
+    renderMes();
+    expect(screen.getByText('1 cambio de la plantilla para este mes')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar aviso' }));
+    expect(screen.queryByText(/de la plantilla para este mes/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar fijos del mes (1 cambio)' }));
+    expect(screen.getByRole('dialog', { name: 'Actualizar fijos del mes' })).toBeInTheDocument();
+  });
+});
+
 describe('Mes › Fijos: mes sin fijos', () => {
+  it('con un solo fijo configurado lo dice en singular', () => {
+    monthly = {};
+    collections.subscribeFixedTemplates = {
+      items: [makeTemplate({ id: 'tpl-a' })],
+      loading: false,
+    };
+    renderMes();
+    expect(screen.getByRole('button', { name: 'Generar 1 fijo del mes' })).toBeInTheDocument();
+  });
+
+  it('mientras cargan los fijos configurados no invita a configurarlos ni a generar', () => {
+    monthly = {};
+    collections.subscribeFixedTemplates = { items: [], loading: true };
+    renderMes();
+    expect(screen.queryByText(/Aún no tienes fijos configurados/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Generar/ })).not.toBeInTheDocument();
+  });
+
   it('con fijos configurados ofrece generar los del mes', () => {
     monthly = {};
     collections.subscribeFixedTemplates = {
