@@ -34,6 +34,7 @@ import {
   markFixedNotApplicable,
   payFixed,
   revertFixedPayment,
+  subscribeUnpaidFixeds,
 } from '../fixedMonthlyRepository';
 import { createTransaction, deleteTransaction, editTransaction } from '../transactionService';
 import { fromDateInputValue, toDateInputValue } from '../../lib/date';
@@ -552,6 +553,34 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     const after = await getById(fixedMonthlyCol(uid), fixed.id);
     expect(after?.status).toBe('pending');
     expect(after?.paymentMethod).toEqual({ kind: 'account', id: pesosId });
+  });
+
+  // Etapa 3, D16: el aviso de Mes de los meses pasados lee los fijos sin pagar de cualquier mes.
+  it('la suscripción a los sin pagar trae pendientes y destinados viejos de cualquier mes, no los pagados', async () => {
+    const accId = await createAccount(uid, {
+      name: 'Sin pagar',
+      type: 'savings',
+      initialBalance: 1_000_000,
+    });
+    const pending = await seedFixed(accId, 10_000, '2026-03');
+    const legacy = await seedFixed(accId, 20_000, '2026-04');
+    await markLegacyAllocated(legacy.id);
+    const toPay = await seedFixed(accId, 30_000, '2026-04');
+    await payFixed(uid, toPay, { amount: 30_000, paymentMethod: toPay.paymentMethod });
+
+    const items = await new Promise<FixedObligationMonthly[]>((resolve) => {
+      let stop = () => {};
+      stop = subscribeUnpaidFixeds(uid, (data) => {
+        stop();
+        resolve(data);
+      });
+    });
+
+    const byId = new Map(items.map((f) => [f.id, f]));
+    expect(byId.get(pending.id)?.month).toBe('2026-03');
+    // El destinado viejo llega como pendiente (lo traduce el converter, T1).
+    expect(byId.get(legacy.id)?.status).toBe('pending');
+    expect(byId.has(toPay.id)).toBe(false);
   });
 
   // Sin "Destinado" (Etapa 3, T1): un documento viejo en 'allocated' se lee pendiente y se paga, enlaza o
