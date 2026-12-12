@@ -179,6 +179,10 @@ describe.skipIf(!ENABLED)('transactionService (integración con emulador)', () =
       updatedAt: serverTimestamp(),
     });
     const created = createBatch.commit();
+    // El servidor rechaza este alta mientras `queueTransactionDelete` sigue corriendo. Sin alguien
+    // escuchando ya, Node lo cuenta como un rechazo sin atrapar y la corrida termina con error aunque
+    // todos los tests pasen. El resultado se comprueba abajo, con `allSettled`.
+    created.catch(() => {});
 
     const { synced } = await queueTransactionDelete(uid, txnRef.id); // "Deshacer" enseguida
     const [createResult, undoResult] = await Promise.allSettled([created, synced]);
