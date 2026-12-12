@@ -26,7 +26,6 @@ import { createAccount } from '../accountRepository';
 import { create, getById } from '../crud';
 import {
   autoPayFixed,
-  clearFixedMonthly,
   deleteFixedMonthly,
   linkFixedToTransaction,
   listFixedMonthlyForMonth,
@@ -172,30 +171,8 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(await balanceOf(accId)).toBe(785_000);
   });
 
-  // D11 (plan Etapa 2): las limpiezas no tocan los pagados. Antes, "Vaciar mes" y "Eliminar"
-  // borraban el fijo pagado Y su movimiento, devolviendo la plata a la cuenta.
-  it('vaciar el mes quita los no pagados y conserva el pagado con su movimiento', async () => {
-    const month = '2026-08';
-    const accId = await createAccount(uid, {
-      name: 'Vaciar',
-      type: 'savings',
-      initialBalance: 1_000_000,
-    });
-    const pending = await seedFixed(accId, 50_000, month);
-    const toPay = await seedFixed(accId, 200_000, month);
-    await payFixed(uid, toPay, { amount: 200_000, paymentMethod: toPay.paymentMethod });
-
-    const removed = await clearFixedMonthly(uid, month);
-
-    expect(removed).toBe(1);
-    expect(await getById(fixedMonthlyCol(uid), pending.id)).toBeNull();
-    const paid = await getById(fixedMonthlyCol(uid), toPay.id);
-    expect(paid?.status).toBe('paid');
-    const txnSnap = await getDoc(doc(transactionsCol(uid), paid!.transactionId!));
-    expect(txnSnap.exists()).toBe(true);
-    expect(await balanceOf(accId)).toBe(800_000); // el pago sigue descontado
-  });
-
+  // D11 (plan Etapa 2): un fijo pagado no se quita del mes. Antes, "Vaciar mes" y "Eliminar" borraban el
+  // fijo pagado Y su movimiento, devolviendo la plata a la cuenta.
   it('eliminar un fijo pagado se rechaza y no toca su movimiento ni el saldo', async () => {
     const accId = await createAccount(uid, {
       name: 'Eliminar pagado',

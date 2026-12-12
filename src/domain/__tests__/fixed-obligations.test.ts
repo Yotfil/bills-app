@@ -1,10 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  buildTransactionFromFixed,
-  canTransition,
-  splitForCleanup,
-  stillPaysFixed,
-} from '../fixed';
+import { buildTransactionFromFixed, canTransition, stillPaysFixed } from '../fixed';
 import { computeDisponible } from '../disponible';
 import { transactionDelta } from '../ledger';
 import { accountRef, cardRef, loanRef, makeAccount, makeFixed, STUB_TS } from './fixtures';
@@ -142,29 +137,27 @@ describe('Obligaciones fijas: transiciones de estado', () => {
   });
 });
 
-// D11 (plan Etapa 2): "Eliminar" por selección y "Vaciar mes" no tocan los fijos PAGADOS. Un pago
-// se deshace desde el pago; una limpieza que lo borrara también borraría su movimiento.
-describe('Limpiezas de fijos: los pagados se conservan', () => {
-  it('separa los que se pueden quitar de los pagados', () => {
-    const fijos = [
-      makeFixed({ id: 'pendiente', status: 'pending' }),
-      makeFixed({ id: 'no-aplica', status: 'pending', notApplicable: true }),
-      makeFixed({ id: 'pagado', status: 'paid', transactionId: 'txn-1' }),
-      makeFixed({ id: 'pagado-sin-mov', status: 'paid', transactionId: null }),
-    ];
-    const { removable, keptPaid } = splitForCleanup(fijos);
-    expect(removable.map((f) => f.id)).toEqual(['pendiente', 'no-aplica']);
-    expect(keptPaid.map((f) => f.id)).toEqual(['pagado', 'pagado-sin-mov']);
-  });
-
-  it('sin fijos no hay nada que quitar ni conservar', () => {
-    expect(splitForCleanup([])).toEqual({ removable: [], keptPaid: [] });
+describe('Pago de un fijo: pertenece al mes del fijo (periodMonth)', () => {
+  it('el movimiento generado lleva periodMonth = el mes del fijo, no el de la fecha de pago', () => {
+    // Fijo de julio pagado con fecha de hoy (STUB): cuenta en julio, que es su mes contable.
+    const fixed = makeFixed({ month: '2026-07', name: 'Agua mamá', consumesBudget: true });
+    const draft = buildTransactionFromFixed(fixed, {
+      amount: 30_000,
+      date: STUB_TS,
+      paymentMethod: accountRef('acc-1'),
+      debtTarget: null,
+    });
+    expect(draft.periodMonth).toBe('2026-07');
   });
 });
 
 describe('Editar el movimiento que paga un fijo', () => {
   const luz = makeFixed({ id: 'luz', payKind: 'expense' });
-  const cuotaCarro = makeFixed({ id: 'carro', payKind: 'debt_payment', debtTargetId: 'loan-carro' });
+  const cuotaCarro = makeFixed({
+    id: 'carro',
+    payKind: 'debt_payment',
+    debtTargetId: 'loan-carro',
+  });
 
   it('un fijo de gasto sigue pagado mientras el movimiento sea un gasto', () => {
     expect(stillPaysFixed(luz, { type: 'expense', destination: null })).toBe(true);

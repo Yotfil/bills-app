@@ -28,7 +28,7 @@ import {
 import { hardDelete, listAll } from './crud';
 import { addTransactionToWriter, deleteTransaction } from './transactionService';
 import { fixedMonthlyDocId, generateMonthlyFixeds } from '../domain/rollover';
-import { buildTransactionFromFixed, splitForCleanup } from '../domain/fixed';
+import { buildTransactionFromFixed } from '../domain/fixed';
 import { fromDateInputValue, nowTimestamp } from '../lib/date';
 import {
   autoPayDateInput,
@@ -486,17 +486,6 @@ export async function deleteFixedMonthly(
     throw new Error('Un fijo pagado no se elimina: primero deshaz su pago.');
   }
   await hardDelete(fixedMonthlyCol(uid), fixed.id);
-}
-
-/**
- * Vacía un mes: elimina las instancias NO pagadas de ese mes (gastos e ítems de bolsa). Los pagados
- * se conservan con su movimiento (D11). No toca la plantilla ni los presupuestos; lo quitado se puede
- * volver a agregar con la sincronización. Devuelve cuántos eliminó.
- */
-export async function clearFixedMonthly(uid: string, month: string): Promise<number> {
-  const { removable } = splitForCleanup(await listFixedMonthlyForMonth(uid, month));
-  await Promise.all(removable.map((f) => deleteFixedMonthly(uid, f)));
-  return removable.length;
 }
 
 /**
