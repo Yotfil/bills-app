@@ -1,7 +1,7 @@
 // "Pagar los del mes" (Etapa 3, D20). Lógica PURA: qué fijos entran premarcados en la hoja y por qué uno no
 // se puede pagar. El pago en sí (una transacción por fijo que lo relee, T4) va en la capa de datos (PR 5).
 import { autoPaySkipReason } from './autoPay';
-import { compareByDayThenName, isAutoPay, isUnpaidFixed } from './mesFixeds';
+import { compareByDayThenName, fixedDay, isAutoPay, isUnpaidFixed } from './mesFixeds';
 import type { FixedObligationMonthly } from './types';
 import type { AutoPayContext } from './AutoPayContext';
 import type { AutoPaySkipReason } from './AutoPaySkip';
@@ -13,12 +13,12 @@ export type PayAllProblem = AutoPaySkipReason | 'invalid_amount';
 /**
  * Los fijos que entran en "Pagar los del mes": los de `month` sin pagar que paga el dueño (sin día de
  * cobro automático) y que aplican este mes. Ordenados por día (los sin día al final) y luego por nombre.
- * El día llega como función: hoy un fijo que paga el dueño no tiene día; el PR 6 pasa `fixedDay` (T11).
+ * El día sale de `fixedDay` (T11): hoy un fijo que paga el dueño no tiene día; el PR 6 se lo da.
  */
 export function payAllCandidates(
   fixeds: FixedObligationMonthly[],
   month: string,
-  dayOf: (fixed: FixedObligationMonthly) => number | null = () => null,
+  dayOf: (fixed: FixedObligationMonthly) => number | null = fixedDay,
 ): FixedObligationMonthly[] {
   return fixeds
     .filter((f) => f.month === month && isUnpaidFixed(f) && !isAutoPay(f))

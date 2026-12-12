@@ -97,9 +97,8 @@ describe('useMesFijosData — qué fijos entran', () => {
     collections = {};
   });
 
-  it('al cambiar de mes, los fijos del mes anterior que aún llegan no se muestran: está cargando', () => {
-    // `useFixedMonthly` entrega un render con los del mes anterior antes de marcar que carga.
-    monthly = { items: [makeFixed({ id: 'nov-luz', month: '2026-11' })], loading: false };
+  it('mientras carga el mes no muestra fijos: al cambiar de mes, los que hay son del anterior', () => {
+    monthly = { items: [makeFixed({ id: 'nov-luz', month: '2026-11' })], loading: true };
     const { result } = renderHook(() => useMesFijosData(MONTH));
     expect(result.current.loading).toBe(true);
     expect(result.current.fijos).toEqual([]);
@@ -173,6 +172,43 @@ describe('useMesFijosData — nota y aviso de meses pasados', () => {
       hasCard: true,
     });
     expect(result.current.pastUnpaid).toEqual([{ month: '2026-11', count: 1 }]);
+  });
+
+  it('mientras cargan las cuentas no hay nota: sin ellas no se sabe qué descuenta el disponible', () => {
+    // Con las cuentas sin cargar, un fijo que sale de una bolsa de ahorro parecería descontado.
+    const cdt = makeAccount({ id: 'cdt', savingsBucket: true });
+    const fromSavings = makeFixed({
+      id: 'cdt-fijo',
+      month: MONTH,
+      paymentMethod: accountRef('cdt'),
+    });
+    monthly = { items: [fromSavings], loading: false };
+
+    collections.subscribeAccounts = { items: [], loading: true };
+    expect(renderHook(() => useMesFijosData(MONTH)).result.current.note).toBeNull();
+
+    collections.subscribeAccounts = { items: [cdt], loading: false };
+    expect(renderHook(() => useMesFijosData(MONTH)).result.current.note).toBeNull();
+
+    // Y con una cuenta de uso, cargada, sí la hay.
+    collections.subscribeAccounts = { items: [nequi], loading: false };
+    monthly = { items: [{ ...luz, month: MONTH }], loading: false };
+    expect(renderHook(() => useMesFijosData(MONTH)).result.current.note).toEqual({
+      kind: 'all_discounted',
+    });
+  });
+
+  it('un fijo con día de cobro que ya no se cobra solo va con los que paga el dueño', () => {
+    monthly = {
+      items: [
+        makeFixed({ id: 'nov-netflix', month: '2026-11', autoPayDay: 28 }),
+        makeFixed({ id: 'nov-luz', month: '2026-11' }),
+      ],
+      loading: false,
+    };
+    const { result } = renderHook(() => useMesFijosData('2026-11'));
+    expect(result.current.groups.auto).toEqual([]);
+    expect(result.current.groups.manual).toHaveLength(2);
   });
 
   it('en otro mes no hay nota ni aviso: los dos hablan de hoy', () => {

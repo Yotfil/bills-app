@@ -27,7 +27,7 @@ export function isAutoPayDue(
 }
 
 /** Días del mes 'YYYY-MM' (28 a 31). El día 0 del mes siguiente es el último de este. */
-function daysInMonthKey(month: string): number {
+export function daysInMonthKey(month: string): number {
   const [year, monthNumber] = month.split('-').map(Number);
   return new Date(year ?? 1970, monthNumber ?? 1, 0).getDate();
 }

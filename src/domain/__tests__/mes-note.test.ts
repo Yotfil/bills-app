@@ -79,6 +79,47 @@ describe('mesUnpaidNote', () => {
     expect(note([fromSavings, netflix])).toBeNull();
   });
 
+  it('un fijo en $0 no cambia la nota', () => {
+    const chatgpt = makeFixed({
+      id: 'chatgpt',
+      month: MONTH,
+      budgetedAmount: 0,
+      paymentMethod: cardRef('tc'),
+    });
+    expect(note([luz, chatgpt])).toEqual({ kind: 'all_discounted' });
+  });
+
+  it('un abono a deuda sale de una cuenta: está descontado como cualquier fijo', () => {
+    const cuota = makeFixed({
+      id: 'cuota',
+      month: MONTH,
+      budgetedAmount: 2_700_000,
+      payKind: 'debt_payment',
+      debtTargetId: 'loan-carro',
+      paymentMethod: accountRef('nequi'),
+    });
+    expect(note([cuota, netflix])).toEqual({
+      kind: 'partly_discounted',
+      discounted: 2_700_000,
+      hasCard: true,
+    });
+  });
+
+  it('un fijo que consume de un presupuesto ("bolsa") cuenta en la nota', () => {
+    const mama = makeFixed({
+      id: 'mama',
+      month: MONTH,
+      budgetedAmount: 120_000,
+      consumesBudget: true,
+      paymentMethod: accountRef('nequi'),
+    });
+    expect(note([mama, netflix])).toEqual({
+      kind: 'partly_discounted',
+      discounted: 120_000,
+      hasCard: true,
+    });
+  });
+
   it('ignora los fijos de otro mes que lleguen en la lista', () => {
     const november = { ...netflix, id: 'nov', month: '2026-11' };
     expect(note([luz, november])).toEqual({ kind: 'all_discounted' });

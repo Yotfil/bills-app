@@ -2,9 +2,9 @@ import { useUserCollection } from '../../hooks/useUserCollection';
 import { useFixedMonthly } from '../../hooks/useFixedMonthly';
 import { useTodayKey } from '../../hooks/useTodayKey';
 import {
+  countByMonth,
   groupMesFixeds,
   mesTotals,
-  unpaidCountByMonth,
   unpaidFromPastMonths,
 } from '../../../domain/mesFixeds';
 import { mesUnpaidNote } from '../../../domain/mesNote';
@@ -39,8 +39,9 @@ import type {
  */
 export function useMesFijosData(month: string) {
   const currentMonth = useTodayKey().slice(0, 7);
-  const { items: monthItems, loading: monthLoading } = useFixedMonthly(month);
-  const { items: rawAccounts } = useUserCollection<Account>(subscribeAccounts);
+  const { items: monthItems, loading } = useFixedMonthly(month);
+  const { items: rawAccounts, loading: accountsLoading } =
+    useUserCollection<Account>(subscribeAccounts);
   const { items: rawCards } = useUserCollection<CreditCard>(subscribeCards);
   const { items: rawLoans } = useUserCollection<Loan>(subscribeLoans);
   const { items: categories } = useUserCollection<Category>(subscribeCategories);
@@ -50,21 +51,21 @@ export function useMesFijosData(month: string) {
   const { items: unpaidAnyMonth } =
     useUserCollection<FixedObligationMonthly>(subscribeUnpaidFixeds);
 
-  // Al cambiar de mes, `useFixedMonthly` entrega un render con los fijos del mes anterior antes de
-  // marcar que carga: esos no son de este mes, así que aún se está cargando.
-  const loading = monthLoading || monthItems.some((f) => f.month !== month);
   // Todos los fijos del mes, también los que consumen de un presupuesto ("bolsa"): son pagos con
-  // cuenta y día (D22), así que se listan y se cuentan aquí (decisión del dueño, 2026-12-11).
+  // cuenta y día (D22), así que se listan y se cuentan aquí (decisión del dueño, 2026-12-11). Mientras
+  // carga (al cambiar de mes, lo que hay son los fijos del mes anterior) no hay fijos que mostrar.
   const fijos = loading ? [] : monthItems;
 
-  const groups = groupMesFixeds(fijos);
+  const groups = groupMesFixeds(fijos, currentMonth);
   const totals = mesTotals(fijos);
-  const note = mesUnpaidNote({ monthFixeds: fijos, month, currentMonth, accounts: rawAccounts });
+  // Sin las cuentas no se sabe qué fijos descuenta el disponible (uno que sale de una bolsa de ahorro o
+  // de una cuenta en divisa no descuenta): mientras cargan no hay nota, para no afirmar algo falso.
+  const note = accountsLoading
+    ? null
+    : mesUnpaidNote({ monthFixeds: fijos, month, currentMonth, accounts: rawAccounts });
   // El aviso de meses pasados es de HOY (D16): solo se muestra al mirar el mes en curso.
   const pastUnpaid =
-    month === currentMonth
-      ? unpaidCountByMonth(unpaidFromPastMonths(unpaidAnyMonth, currentMonth))
-      : [];
+    month === currentMonth ? countByMonth(unpaidFromPastMonths(unpaidAnyMonth, currentMonth)) : [];
 
   const methodLabel = (ref: EntityRef): string => {
     if (ref.kind === 'account') return rawAccounts.find((a) => a.id === ref.id)?.name ?? 'Cuenta';
@@ -93,6 +94,7 @@ export function useMesFijosData(month: string) {
     pastUnpaid,
     methodLabel,
     activeTemplates,
+    templatesLoading,
     syncDiff,
     syncReady,
     hasSyncChanges,
