@@ -11,7 +11,7 @@ import type { FixedSyncModalProps, FixedSyncSelection } from './FixedSyncModalPr
 
 // Modal de sincronización plantilla→fijos del mes (CLAUDE.md §5.2, §5.10). Lista lo que se va a
 // Agregar / Actualizar / Quitar con un checkbox por ítem (marcado por defecto). Lo no marcado no se
-// toca. La aplicación real la hace la pantalla de Fijos vía las funciones del repositorio.
+// toca. La aplicación real la hace la vista Fijos de Mes vía las funciones del repositorio.
 
 const FIELD_LABEL: Record<FixedChangedField, string> = {
   name: 'Nombre',

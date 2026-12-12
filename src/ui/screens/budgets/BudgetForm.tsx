@@ -7,7 +7,7 @@ import { createBudget, updateBudget } from '../../../data/budgetRepository';
 import type { BudgetFormProps } from './BudgetFormProps';
 
 // Crear/editar un presupuesto por categoría (CLAUDE.md §5.9). Edita el tope BASE (con lo que arranca
-// cada mes); el ajuste por mes se hace en /fijos. Al crear, solo se ofrecen categorías que aún no
+// cada mes); el ajuste por mes se hace en /mes/presupuestos. Al crear, solo se ofrecen categorías que aún no
 // tienen presupuesto (uno por categoría).
 export function BudgetForm({
   open,
@@ -36,7 +36,7 @@ export function BudgetForm({
     try {
       if (isEdit && budget) {
         // Edita la BASE recurrente del tope (§5.9): el valor con el que arranca cada mes. Los meses con
-        // override puntual (`monthlyOverrides`) se conservan; el ajuste por mes se hace en /fijos.
+        // override puntual (`monthlyOverrides`) se conservan; el ajuste por mes se hace en /mes/presupuestos.
         await updateBudget(uid, budget.id, { monthlyLimit });
       } else {
         await createBudget(uid, { categoryId, monthlyLimit });

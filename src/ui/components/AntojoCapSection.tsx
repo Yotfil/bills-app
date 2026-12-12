@@ -9,7 +9,7 @@ import { formatCop } from '../../lib/currency';
 import { describeError } from '../../lib/firebaseError';
 
 // Ajustes › Antojos (CLAUDE.md §5.8): el tope POR COMPRA bajo el cual Anotar sugiere "antojo". Es
-// distinto del tope MENSUAL de antojos (Fijos › Presupuestos). Guardar no espera al servidor: el
+// distinto del tope MENSUAL de antojos (Mes › Presupuestos). Guardar no espera al servidor: el
 // cambio ya rige en el dispositivo y, si el servidor lo rechaza, el aviso de error lo dice.
 export function AntojoCapSection() {
   const { cap, setCap } = useAntojoCap();
@@ -85,7 +85,7 @@ export function AntojoCapSection() {
         </button>
       )}
       <p className="mt-2 text-xs text-slate-400">
-        No es el tope mensual de antojos: ese se ajusta en Fijos › Presupuestos.
+        No es el tope mensual de antojos: ese se ajusta en Mes › Presupuestos.
       </p>
     </form>
   );

@@ -33,7 +33,7 @@ import type {
 type TemplateSort = 'name-asc' | 'name-desc' | 'category';
 
 // Tab "Gastos" de la Plantilla (CLAUDE.md §8.4): CRUD de obligaciones fijas. Es la PLANTILLA
-// (valores base con los que arranca cada mes); el detalle por mes se ve/edita en /fijos.
+// (valores base con los que arranca cada mes); el detalle por mes se ve/edita en /mes.
 export function FixedTemplatesTab() {
   const uid = useSessionStore((s) => s.user?.uid);
   const { items: templates, loading } =

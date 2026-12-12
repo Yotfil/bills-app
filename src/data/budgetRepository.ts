@@ -58,7 +58,7 @@ function rawBudgetDoc(uid: string, id: string): DocumentReference {
 /**
  * Fija el override del tope de un presupuesto para UN mes ('YYYY-MM'), o lo quita con `null` (ese mes
  * vuelve a la base `monthlyLimit`). Solo toca esa entrada del mapa `monthlyOverrides`: ni la base ni
- * los otros meses (§5.9). Se edita desde la vista mensual (/fijos).
+ * los otros meses (§5.9). Se edita desde la vista mensual (/mes/presupuestos).
  */
 export const setBudgetMonthOverride = (
   uid: string,
@@ -71,7 +71,7 @@ export const setBudgetMonthOverride = (
     updatedAt: serverTimestamp(),
   });
 
-/** Marca/desmarca un presupuesto como "de checklist" (aparece en Fijos y cuenta en los totales, §5.9). */
+/** Marca/desmarca un presupuesto como "de checklist" (aparece en Mes › Presupuestos, §5.9). */
 export const setBudgetInChecklist = (uid: string, id: string, value: boolean) =>
   update(budgetsCol(uid), id, { inChecklist: value });
 

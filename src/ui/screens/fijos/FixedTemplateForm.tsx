@@ -43,8 +43,8 @@ export function FixedTemplateForm({
   const [busy, setBusy] = useState(false);
   const formKey = template?.id ?? 'new';
 
-  // "Consume de un presupuesto" (§5.9 ext.): este fijo es un ítem del checklist de la bolsa de su
-  // categoría. Solo se ofrece si la categoría tiene un presupuesto MARCADO "Mostrar en Fijos"
+  // "Consume de un presupuesto" (§5.9 ext.): el pago de este fijo descuenta la bolsa de su
+  // categoría. Solo se ofrece si la categoría tiene un presupuesto MARCADO "Mostrar en Mes"
   // (`inChecklist`), que es la bolsa. La bolsa se administra como `Budget`, no como fijo (Opción C).
   const categoryBudget =
     payKind === 'expense' && categoryId ? budgetForCategory(categoryId, budgets) : null;
@@ -170,9 +170,9 @@ export function FixedTemplateForm({
           />
         )}
 
-        {/* Consume de un presupuesto (§5.9 ext.): el fijo es un ítem del checklist de la bolsa de su
-            categoría. Se paga normal, descuenta esa bolsa y NO suma aparte al total de fijos. Solo se
-            ofrece si la categoría tiene un presupuesto marcado "Mostrar en Fijos". */}
+        {/* Consume de un presupuesto (§5.9 ext.): el pago del fijo descuenta la bolsa de su categoría.
+            En Mes se lista y cuenta con los demás fijos (Etapa 3, PR 3). Solo se ofrece si la categoría
+            tiene un presupuesto marcado "Mostrar en Mes". La opción se va con el PR 4 (D19, D22). */}
         {canConsumeBudget && (
           <label className="flex items-start gap-2 rounded-xl bg-slate-50 p-3">
             <input
@@ -184,8 +184,8 @@ export function FixedTemplateForm({
             <span className="text-sm text-slate-600">
               <span className="font-medium text-slate-800">Consume de un presupuesto</span>
               <br />
-              Se paga normal y descuenta el presupuesto de esta categoría. Aparece como ítem del
-              checklist de esa bolsa y no se suma aparte a los fijos del mes.
+              Se paga normal, con los demás fijos del mes, y su pago descuenta el presupuesto de
+              esta categoría.
             </span>
           </label>
         )}

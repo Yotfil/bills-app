@@ -106,8 +106,8 @@ const SKIP_REASON_TEXT: Record<AutoPaySkipReason, string> = {
 export function autoPaySkipMessage(skipped: AutoPaySkip[]): string {
   if (skipped.length === 1) {
     const [skip] = skipped;
-    return `No se pagó solo «${skip!.name}»: ${SKIP_REASON_TEXT[skip!.reason]}. Págalo a mano en Fijos.`;
+    return `No se pagó solo «${skip!.name}»: ${SKIP_REASON_TEXT[skip!.reason]}. Págalo a mano en Mes.`;
   }
   const names = skipped.map((s) => s.name).join(', ');
-  return `No se pagaron solos ${skipped.length} fijos (${names}): revísalos en Fijos.`;
+  return `No se pagaron solos ${skipped.length} fijos (${names}): revísalos en Mes.`;
 }

@@ -15,7 +15,7 @@ export interface FixedTemplateFormProps {
   loans: Loan[];
   categories: Category[];
   // Para ofrecer "consume de un presupuesto" solo si la categoría tiene un presupuesto marcado
-  // "Mostrar en Fijos" (la bolsa, §5.9).
+  // "Mostrar en Mes" (la bolsa, §5.9).
   budgets: Budget[];
   onClose: () => void;
 }
