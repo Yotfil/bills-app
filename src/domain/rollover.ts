@@ -46,7 +46,6 @@ export function generateMonthlyFixeds(
       status: 'pending',
       paidAmount: null,
       transactionId: null,
-      allocatedAt: null,
       paidAt: null,
     }));
 }

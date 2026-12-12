@@ -10,7 +10,6 @@ import { FixedExpensesTab } from './FixedExpensesTab';
 import { FixedBudgetsTab } from './FixedBudgetsTab';
 import { PayFixedModal } from './PayFixedModal';
 import { LinkFixedModal } from './LinkFixedModal';
-import { AllocateFixedModal } from './AllocateFixedModal';
 import { FixedSyncBanner } from './FixedSyncBanner';
 import { FixedSyncModal } from './FixedSyncModal';
 import { BudgetCapModal } from '../budgets/BudgetCapModal';
@@ -19,7 +18,7 @@ import { budgetCapForMonth } from '../../../domain/checklistBudgets';
 import { addMonths, formatMonthLabel } from '../../../lib/date';
 
 // Pantalla de Fijos (CLAUDE.md §8.3): orquesta el hook `useFijos` (toda la lógica) y compone las
-// secciones. Dos tabs: Gastos (se pagan/destinan) y Presupuestos de checklist (su tope cuenta, no se
+// secciones. Dos tabs: Gastos (se pagan) y Presupuestos de checklist (su tope cuenta, no se
 // pagan con movimiento). Ambos alimentan los totales de arriba.
 export function FijosScreen() {
   const f = useFijos();
@@ -59,7 +58,7 @@ export function FijosScreen() {
       <FixedTotalsBar totals={f.totals} />
       {/* Cálculo temporal de "apagar" gastos (§8.3): solo en Gastos y cuando hay ≥1 apagado. */}
       {f.tab === 'gastos' && f.apagados > 0 && (
-        <FixedMutedBar pending={f.totals.pendingAmount - f.apagados} muted={f.apagados} />
+        <FixedMutedBar unpaid={f.totals.unpaidAmount - f.apagados} muted={f.apagados} />
       )}
 
       {f.hasSyncChanges && !f.dismissed && (
@@ -167,15 +166,6 @@ export function FijosScreen() {
         methodLabel={f.methodLabel}
         onClose={() => f.setLinking(null)}
         onConfirm={f.handleLink}
-      />
-
-      <AllocateFixedModal
-        open={!!f.allocating}
-        fixed={f.allocating}
-        accounts={f.accounts}
-        monthlyFixeds={f.fijos}
-        onClose={() => f.setAllocating(null)}
-        onConfirm={f.handleAllocate}
       />
 
       <FixedSyncModal

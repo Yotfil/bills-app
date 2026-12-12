@@ -9,10 +9,16 @@ function tab(page: Page, name: RegExp) {
   return page.getByRole('navigation').getByRole('link', { name });
 }
 
+/** El número-héroe de Resumen: el monto solo. La línea "En cuentas $X − fijos del mes sin pagar $Y" que va
+ * debajo también trae montos, así que se ancla al texto completo del número. */
+function heroAmount(page: Page, amount: number) {
+  return page.getByText(new RegExp(`^\\$\\s?${copDigits(amount).source}$`));
+}
+
 /** Abre una sub-pantalla de la sección "Más" navegando por la UI (sin recargar la página). */
 async function openMore(page: Page, label: string) {
   await tab(page, /Más/).click();
-  // El nombre accesible del enlace incluye su hint ("Cuentas Saldos, reservado…"), así que
+  // El nombre accesible del enlace incluye su hint ("Cuentas Saldos y cuadres"), así que
   // anclamos al inicio del texto del enlace en vez de exigir coincidencia exacta.
   await page.getByRole('link', { name: new RegExp(`^${label}`) }).click();
 }
@@ -96,7 +102,7 @@ test('anotar un gasto desde la pantalla inicial se refleja en el saldo y el dash
 
   // Y el disponible real bajó a 950.000 en Resumen (el dashboard).
   await tab(page, /Resumen/).click();
-  await expect(page.getByText(copDigits(950_000))).toBeVisible();
+  await expect(heroAmount(page, 950_000)).toBeVisible();
 });
 
 test('"Deshacer" quita el gasto recién anotado', async ({ page }) => {
@@ -108,7 +114,7 @@ test('"Deshacer" quita el gasto recién anotado', async ({ page }) => {
 
   // El saldo vuelve a 1.000.000 y el registro queda vacío de ese gasto.
   await tab(page, /Resumen/).click();
-  await expect(page.getByText(copDigits(1_000_000)).first()).toBeVisible();
+  await expect(heroAmount(page, 1_000_000)).toBeVisible();
   await tab(page, /Registro/).click();
   await expect(page.getByRole('heading', { name: 'Registro' })).toBeVisible();
   await expect(page.locator('main').getByText('Comidas')).toBeHidden();
@@ -172,27 +178,42 @@ async function seedFixedAndGenerate(page: Page, name: string, amount: number, ac
   await expect(page.getByText('Pendiente')).toBeVisible();
 }
 
-test('destinar un fijo baja el disponible real sin cambiar el saldo', async ({ page }) => {
+// Sin "Destinado" (Etapa 3, D16): lo que falta por pagar del mes ya está descontado del disponible real.
+// Pagarlo baja el saldo de la cuenta, pero el disponible no cambia (ya estaba contado).
+test('un fijo sin pagar ya está descontado del disponible real, y pagarlo no lo cambia', async ({
+  page,
+}) => {
   await signUpWithAccount(page, { name: 'Cuenta Test', balance: 1_000_000 });
   await seedFixedAndGenerate(page, 'Internet', 100_000, 'Cuenta Test');
 
-  // Antes de destinar: disponible real = saldo.
-  await expect(page.getByText(copDigits(1_000_000))).toBeVisible();
-
-  // Destinar (pending → allocated): abre el modal para elegir de qué cuenta se reserva (§5.2) y se
-  // confirma con la única cuenta sembrada. El botón de confirmar del modal se acota con role="dialog"
-  // para no chocar con el "Destinar" de la fila de fondo.
-  await page.getByRole('button', { name: 'Destinar' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Destinar' }).click();
-  await expect(page.getByText('Destinado')).toBeVisible();
-
-  // El disponible real bajó a 900.000 (reservado 100.000).
+  // En Fijos, la barra del disponible ya descuenta el fijo sin pagar: 1.000.000 − 100.000.
   await expect(page.getByText(copDigits(900_000))).toBeVisible();
+  // Y no queda rastro de "Destinar".
+  await expect(page.getByRole('button', { name: 'Destinar' })).toHaveCount(0);
 
-  // Pero el SALDO de la cuenta no cambió: sigue en 1.000.000, con 100.000 reservado.
+  // En Resumen, el número-héroe dice de dónde sale.
+  await tab(page, /Resumen/).click();
+  const origen = page.getByText(/En cuentas/);
+  await expect(origen).toContainText(copDigits(1_000_000));
+  await expect(origen).toContainText(copDigits(100_000));
+  await expect(heroAmount(page, 900_000)).toBeVisible();
+
+  // Pagar el fijo: la cuenta baja a 900.000 y ya no hay fijos sin pagar.
+  await tab(page, /Fijos/).click();
+  await page.getByRole('button', { name: 'Pagar', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmar pago' }).click();
+  await expect(page.getByRole('button', { name: 'Deshacer pago' })).toBeVisible();
+
+  // El disponible sigue en 900.000: en cuentas 900.000 − fijos sin pagar 0.
+  await tab(page, /Resumen/).click();
+  await expect(origen).toContainText(copDigits(900_000));
+  await expect(origen).not.toContainText(copDigits(100_000));
+  await expect(heroAmount(page, 900_000)).toBeVisible();
+
+  // En Cuentas, la cuenta muestra su saldo, sin reservado.
   await openMore(page, 'Cuentas');
-  await expect(page.getByText(copDigits(1_000_000))).toBeVisible(); // saldo
-  await expect(page.getByText(copDigits(100_000))).toBeVisible(); // reservado
+  await expect(page.getByText(copDigits(900_000))).toBeVisible();
+  await expect(page.getByText('Reservado')).toHaveCount(0);
 });
 
 test('pagar un fijo crea la transacción y baja el saldo', async ({ page }) => {
@@ -209,7 +230,7 @@ test('pagar un fijo crea la transacción y baja el saldo', async ({ page }) => {
 
   // El saldo bajó a 900.000 en el dashboard (Resumen).
   await tab(page, /Resumen/).click();
-  await expect(page.getByText(copDigits(900_000))).toBeVisible();
+  await expect(heroAmount(page, 900_000)).toBeVisible();
 
   // Y la transacción se creó automáticamente (aparece en el registro con el nombre del fijo).
   await tab(page, /Registro/).click();
@@ -234,8 +255,8 @@ test('cuadrar una cuenta con "No sé" crea la diferencia sin explicar', async ({
   await expect(page.getByText(/sin explicar/)).toBeVisible();
 
   // El saldo quedó en 1.200.000 (el ajuste lo subió por la diferencia exacta) y la cuenta quedó
-  // cuadrada hoy. El monto aparece en Saldo y en Disponible, así que basta la primera coincidencia.
-  await expect(page.getByText(copDigits(1_200_000)).first()).toBeVisible();
+  // cuadrada hoy.
+  await expect(page.getByText(copDigits(1_200_000))).toBeVisible();
   await expect(page.getByText('Cuadrada hoy')).toBeVisible();
   // Y Cuentas muestra lo sin explicar del mes (D7).
   await expect(page.getByText('🕳️ Sin explicar este mes')).toBeVisible();

@@ -6,15 +6,12 @@ import type { FixedRowProps } from './FixedRowProps';
 // Una obligación fija del mes con su estado y acciones (CLAUDE.md §8.3).
 const STATUS_BADGE: Record<FixedStatus, { label: string; className: string }> = {
   pending: { label: 'Pendiente', className: 'bg-slate-100 text-slate-500' },
-  allocated: { label: 'Destinado', className: 'bg-amber-100 text-amber-700' },
   paid: { label: 'Pagado', className: 'bg-emerald-100 text-emerald-700' },
 };
 const NOT_APPLICABLE_BADGE = { label: 'No aplica', className: 'bg-slate-100 text-slate-400' };
 
 export function FixedRow({
   fixed,
-  onAllocate,
-  onUnallocate,
   onPay,
   onLink,
   onNotApplicable,
@@ -62,7 +59,7 @@ export function FixedRow({
               type="button"
               onClick={onToggleMute}
               aria-label={muted ? `Encender ${fixed.name}` : `Apagar ${fixed.name}`}
-              title={muted ? 'Encender (vuelve a contar)' : 'Apagar (no cuenta en Por destinar)'}
+              title={muted ? 'Encender (vuelve a contar)' : 'Apagar (no cuenta en Falta por salir)'}
               className="text-slate-400 hover:text-slate-600"
             >
               {muted ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -86,36 +83,16 @@ export function FixedRow({
       )}
 
       {fixed.status !== 'paid' && !notApplicable && (
-        <div className="mt-3 flex gap-2">
-          {fixed.status === 'pending' && (
-            <button
-              data-track="fijo_destinar"
-              type="button"
-              onClick={onAllocate}
-              className="flex-1 rounded-lg border border-amber-300 py-2 text-sm font-medium text-amber-700"
-            >
-              Destinar
-            </button>
-          )}
-          {fixed.status === 'allocated' && (
-            <button
-              data-track="fijo_deshacer_destinar"
-              type="button"
-              onClick={onUnallocate}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-500"
-            >
-              Deshacer
-            </button>
-          )}
-          <button
-            data-track="fijo_pagar"
-            type="button"
-            onClick={onPay}
-            className="flex-1 rounded-lg bg-slate-800 py-2 text-sm font-medium text-white"
-          >
-            Pagar
-          </button>
-        </div>
+        // Sin "Destinado" (Etapa 3) no hay que apartar la plata antes: la única acción principal es
+        // pagarlo.
+        <button
+          data-track="fijo_pagar"
+          type="button"
+          onClick={onPay}
+          className="mt-3 w-full rounded-lg bg-slate-800 py-2 text-sm font-medium text-white"
+        >
+          Pagar
+        </button>
       )}
 
       {fixed.status !== 'paid' && !notApplicable && (

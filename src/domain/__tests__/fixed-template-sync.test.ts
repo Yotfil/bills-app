@@ -100,10 +100,10 @@ describe('computeFixedSyncDiff', () => {
     const fijos = [
       makeFixed({ id: 'fx-pagado', templateId: 'arch', status: 'paid', transactionId: 'txn-1' }),
       makeFixed({ id: 'fx-pendiente', templateId: 'arch', status: 'pending' }),
-      makeFixed({ id: 'fx-destinado', templateId: 'arch', status: 'allocated' }),
+      makeFixed({ id: 'fx-no-aplica', templateId: 'arch', status: 'pending', notApplicable: true }),
     ];
     const diff = computeFixedSyncDiff(templates, fijos);
-    expect(diff.toRemove.map((f) => f.id).sort()).toEqual(['fx-destinado', 'fx-pendiente']);
+    expect(diff.toRemove.map((f) => f.id).sort()).toEqual(['fx-no-aplica', 'fx-pendiente']);
   });
 
   it('hasFixedSyncChanges / count reflejan el total', () => {

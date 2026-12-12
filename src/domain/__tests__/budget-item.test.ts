@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { isBudgetItem, linkedBudgetItems } from '../checklistBudgets';
-import { fixedTotals, buildTransactionFromFixed } from '../fixed';
+import { buildTransactionFromFixed } from '../fixed';
+import { mesTotals } from '../mesFixeds';
 import { accountRef, makeFixed, STUB_TS } from './fixtures';
 import type { FixedObligationMonthly } from '../types';
 
@@ -52,8 +53,8 @@ describe('totales: los ítems anidados (consumen una bolsa) NO se suman aparte',
     isBudgetItem(f) && checklistCategoryIds.has(f.categoryId);
 
   it('el total cuenta la cuota (650k) y excluye el servicio anidado', () => {
-    const totals = fixedTotals(fijos.filter((f) => !isNested(f)));
-    expect(totals.pendingAmount).toBe(650_000); // 650k, NO 680k
+    const totals = mesTotals(fijos.filter((f) => !isNested(f)));
+    expect(totals.unpaidAmount).toBe(650_000); // 650k, NO 680k
     expect(totals.counts.total).toBe(1);
   });
 });

@@ -1,6 +1,5 @@
 export interface FixedProgressCardProps {
   paid: number;
-  allocated: number;
-  pending: number;
-  total: number;
+  unpaid: number; // sin pagar (los "no aplica" no cuentan)
+  total: number; // pagados + sin pagar
 }

@@ -1,5 +1,5 @@
-import type { FixedTotals } from '../../../domain/fixed';
+import type { MesTotals } from '../../../domain/mesFixeds';
 
 export interface FixedTotalsBarProps {
-  totals: FixedTotals;
+  totals: MesTotals;
 }

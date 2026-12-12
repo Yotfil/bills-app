@@ -14,10 +14,11 @@
 //   la suma. Uno que sale de una cuenta archivada o que ya no existe SÍ descuenta: la plata igual tiene que
 //   salir de alguna cuenta, y es mejor quedarse corto que inflar el número.
 // - El número puede ser negativo (p.ej. el día 1, con todos los fijos sin pagar y el ingreso por llegar):
-//   la pantalla lo muestra sin rojo con "Te faltan $X para cubrir los fijos del mes" (D31).
+//   la pantalla lo muestra sin rojo con "Te faltan $X para cubrir los fijos del mes" (D31). Si no queda
+//   ningún fijo por pagar, no "falta" nada para cubrirlos aunque una cuenta esté en negativo.
 import { isPesoAccount } from './accountCurrency';
 import { isUnpaidFixed } from './mesFixeds';
-import type { Account, FixedObligationMonthly } from './types';
+import type { Account, FixedObligationMonthly, FixedObligationTemplate } from './types';
 import type { DisponibleInput } from './DisponibleInput';
 import type { DisponibleSummary } from './DisponibleSummary';
 
@@ -30,8 +31,8 @@ function countsInDisponible(account: Account): boolean {
 }
 
 /**
- * Lo comprometido del mes: Σ monto presupuestado de los fijos de `month` sin pagar (pendientes o
- * destinados viejos, sin "no aplica") que salen de una cuenta cuya plata está en el disponible.
+ * Lo comprometido del mes: Σ monto presupuestado de los fijos de `month` sin pagar (pendientes, sin
+ * "no aplica") que salen de una cuenta cuya plata está en el disponible.
  */
 export function committedFromAccounts(
   monthFixeds: FixedObligationMonthly[],
@@ -69,7 +70,20 @@ export function computeDisponible({
     inAccounts,
     committed,
     total,
-    shortfall: total < 0 ? -total : 0,
+    shortfall: total < 0 && committed > 0 ? -total : 0,
     fixedsGenerated: monthFixeds.some((f) => f.month === month),
   };
+}
+
+/**
+ * ¿Falta generar los fijos del mes en curso? (D31) Sin ellos el disponible no descuenta nada y queda
+ * inflado, así que la pantalla lo dice ("Aún no se generan los fijos de enero"). Solo si hay plantillas
+ * activas: sin plantillas no hay nada que generar y el mes sin fijos es lo normal. Mismo criterio que el
+ * rollover (`generateMonthlyFixeds`): activas y sin archivar.
+ */
+export function missingMonthFixeds(
+  summary: Pick<DisponibleSummary, 'fixedsGenerated'>,
+  templates: Pick<FixedObligationTemplate, 'active' | 'archived'>[],
+): boolean {
+  return !summary.fixedsGenerated && templates.some((t) => t.active && !t.archived);
 }

@@ -9,7 +9,7 @@ export interface Budget extends BaseDoc, Archivable {
   // afectar la base ni los otros meses (§5.9). Ausente = ese mes usa `monthlyLimit`. Tope efectivo
   // del mes = `monthlyOverrides?.[month] ?? monthlyLimit` (helper `budgetCapForMonth`).
   monthlyOverrides?: Record<string, number>;
-  // Aparece en el checklist mensual de Fijos y su tope cuenta en los totales "Por destinar"/"Pagado"
+  // Aparece en el checklist mensual de Fijos y su tope cuenta en los totales "Falta por salir"/"Pagado"
   // (§5.9). Reemplaza el viejo "fijo respaldado": un presupuesto de checklist no se paga con un
   // movimiento; su gasto real son los movimientos de su categoría. Ausente/false = solo es un tope
   // (no aparece en Fijos, no cuenta en los totales).

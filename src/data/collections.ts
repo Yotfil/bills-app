@@ -1,9 +1,14 @@
 // Referencias a las colecciones de Firestore, tipadas y con converter (CLAUDE.md §9.2).
 // Todo cuelga del usuario: users/{uid}/<colección>. Un único lugar define las rutas, así
 // la lógica nunca arma strings de path a mano.
-import { collection, type CollectionReference, type Firestore } from 'firebase/firestore';
+import {
+  collection,
+  type CollectionReference,
+  type Firestore,
+  type FirestoreDataConverter,
+} from 'firebase/firestore';
 import { db } from './firebase';
-import { docConverter, type Persisted } from './converters';
+import { docConverter, fixedMonthlyConverter, type Persisted } from './converters';
 import type {
   Account,
   BaseDoc,
@@ -43,8 +48,9 @@ function requireDb(): Firestore {
 function userCollection<T extends BaseDoc>(
   uid: string,
   name: string,
+  converter: FirestoreDataConverter<T, Persisted<T>> = docConverter<T>(),
 ): CollectionReference<T, Persisted<T>> {
-  return collection(requireDb(), 'users', uid, name).withConverter(docConverter<T>());
+  return collection(requireDb(), 'users', uid, name).withConverter(converter);
 }
 
 export const accountsCol = (uid: string) => userCollection<Account>(uid, COLLECTION.accounts);
@@ -53,8 +59,9 @@ export const loansCol = (uid: string) => userCollection<Loan>(uid, COLLECTION.lo
 export const categoriesCol = (uid: string) => userCollection<Category>(uid, COLLECTION.categories);
 export const fixedTemplatesCol = (uid: string) =>
   userCollection<FixedObligationTemplate>(uid, COLLECTION.fixedTemplates);
+// Los fijos del mes tienen converter propio: leen un 'allocated' viejo como pendiente (T1).
 export const fixedMonthlyCol = (uid: string) =>
-  userCollection<FixedObligationMonthly>(uid, COLLECTION.fixedMonthly);
+  userCollection<FixedObligationMonthly>(uid, COLLECTION.fixedMonthly, fixedMonthlyConverter());
 export const budgetsCol = (uid: string) => userCollection<Budget>(uid, COLLECTION.budgets);
 export const transactionsCol = (uid: string) =>
   userCollection<Transaction>(uid, COLLECTION.transactions);

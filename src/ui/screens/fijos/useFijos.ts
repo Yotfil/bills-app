@@ -1,10 +1,6 @@
 import { useState } from 'react';
 import { useSessionStore } from '../../../store/sessionStore';
-import {
-  markFixedApplicable,
-  markFixedNotApplicable,
-  markFixedPending,
-} from '../../../data/fixedMonthlyRepository';
+import { markFixedApplicable, markFixedNotApplicable } from '../../../data/fixedMonthlyRepository';
 import { currentMonthKey } from '../../../lib/date';
 import { describeError } from '../../../lib/firebaseError';
 import { useToastStore } from '../../../store/toastStore';
@@ -46,7 +42,7 @@ export function useFijos() {
   };
 
   // Props de una fila de fijo (§8.3). `nested` = ítem del checklist de una bolsa (indentado y sin
-  // checkbox/ojo de selección masiva: se paga desde su presupuesto). Evita drillear 8 callbacks.
+  // checkbox/ojo de selección masiva: se paga desde su presupuesto). Evita drillear 6 callbacks.
   const rowProps = (fixed: FixedObligationMonthly, opts?: { nested?: boolean }) => ({
     fixed,
     nested: opts?.nested,
@@ -54,8 +50,6 @@ export function useFijos() {
     onToggleSelect: opts?.nested ? undefined : () => filters.toggleOne(fixed.id),
     muted: opts?.nested ? undefined : filters.mutedIds.has(fixed.id),
     onToggleMute: opts?.nested ? undefined : () => filters.toggleMute(fixed.id),
-    onAllocate: () => actions.setAllocating(fixed),
-    onUnallocate: () => runRowAction((uid) => markFixedPending(uid, fixed.id)),
     onPay: () => actions.setPaying(fixed),
     onLink: () => actions.setLinking(fixed),
     onNotApplicable: () => runRowAction((uid) => markFixedNotApplicable(uid, fixed.id)),

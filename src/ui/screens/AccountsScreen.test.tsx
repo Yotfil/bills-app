@@ -36,6 +36,20 @@ const usdAccount = {
   foreignAmount: 100,
 } as unknown as Account;
 
+// Bolsa de ahorro en dólares: solo aparece en la pantalla Ahorros.
+const usdSavings = {
+  id: 'acc-usd-ahorro',
+  name: 'Ahorro USD',
+  type: 'term_deposit',
+  cachedBalance: 0,
+  initialBalance: 0,
+  archived: false,
+  sortOrder: 2,
+  savingsBucket: true,
+  foreignCurrency: 'USD',
+  foreignAmount: 50,
+} as unknown as Account;
+
 // Tabla del día fija: 1 USD = 4.000 COP (sin red en tests). `rate.available = false` simula que la
 // tasa aún carga o no hay conexión.
 const rate = vi.hoisted(() => ({ available: true }));
@@ -50,7 +64,7 @@ vi.mock('../hooks/useUsdRateTable', () => ({
 
 vi.mock('../../data/accountRepository', () => ({
   subscribeAccounts: (_uid: string, cb: (items: Account[]) => void) => {
-    cb([sampleAccount, usdAccount]);
+    cb([sampleAccount, usdAccount, usdSavings]);
     return () => {};
   },
   archiveAccount: vi.fn(),
@@ -60,10 +74,6 @@ vi.mock('../../data/accountRepository', () => ({
 
 vi.mock('../../data/fixedMonthlyRepository', () => ({
   subscribeFixedMonthly: (_uid: string, _month: string, cb: (items: unknown[]) => void) => {
-    cb([]);
-    return () => {};
-  },
-  subscribeAllocatedFixeds: (_uid: string, cb: (items: unknown[]) => void) => {
     cb([]);
     return () => {};
   },
@@ -84,20 +94,21 @@ describe('AccountsScreen', () => {
     expect(screen.getAllByText('Ahorros').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('muestra el saldo y el disponible (reservado 0 sin fijos)', () => {
+  it('cada cuenta muestra su saldo, sin reservado ni disponible por cuenta (sin "Destinado")', () => {
     renderScreen();
-    // Saldo y disponible son ambos 1.000.000 cuando no hay reservado.
-    expect(screen.getAllByText(/1\.000\.000/).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText('Disponible').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/1\.000\.000/)).toBeInTheDocument();
+    expect(screen.queryByText('Reservado')).not.toBeInTheDocument();
+    expect(screen.queryByText('Disponible')).not.toBeInTheDocument();
   });
 
-  it('cuenta en divisa: el saldo COP es la conversión EN VIVO, no el cachedBalance', () => {
+  it('cuenta en divisa: el saldo COP es la conversión EN VIVO y no suma al disponible (D17)', () => {
     renderScreen();
     expect(screen.getByText('Global66')).toBeInTheDocument();
-    // 100 USD × 4.000 = 400.000 (saldo y disponible); el cachedBalance interno (99) no aparece.
-    expect(screen.getAllByText(/400\.000/).length).toBeGreaterThanOrEqual(2);
-    // El monto en USD aparece bajo el Saldo y bajo el Disponible (bimoneda).
-    expect(screen.getAllByText(/100 USD/).length).toBeGreaterThanOrEqual(2);
+    // 100 USD × 4.000 = 400.000; el cachedBalance interno (99) no aparece.
+    expect(screen.getByText(/400\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/100 USD/)).toBeInTheDocument();
+    // Solo la cuenta en dólares lo aclara.
+    expect(screen.getAllByText('No suma al disponible')).toHaveLength(1);
   });
 
   // Causa F del plan de la Etapa 2: sin tasa, reconciliar la cuenta en dólares caía a pesos. Con la hoja
@@ -113,6 +124,17 @@ describe('AccountsScreen', () => {
     expect(screen.getByText(/Sin la tasa del día para USD/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Un ingreso o rendimiento' }));
     expect(screen.getByRole('button', { name: 'Cuadrar' })).toBeDisabled();
+  });
+
+  // En Ahorros ninguna bolsa suma al disponible: decirlo solo en las de dólares confundiría.
+  it('en Ahorros una bolsa en dólares no repite que no suma al disponible', () => {
+    render(
+      <MemoryRouter>
+        <AccountsScreen savingsBucket />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Ahorro USD')).toBeInTheDocument();
+    expect(screen.queryByText('No suma al disponible')).not.toBeInTheDocument();
   });
 
   it('muestra cuándo se cuadró cada cuenta por última vez', () => {

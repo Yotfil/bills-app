@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mutedPendingTotal } from '../fixed';
 import { makeFixed } from './fixtures';
 
-// "Apagar" gastos en Fijos (§8.3): aporte a "Por destinar" de los apagados.
+// "Apagar" gastos en Fijos (§8.3): aporte a "Falta por salir" de los apagados.
 describe('mutedPendingTotal', () => {
   it('suma solo los gastos apagados que están pendientes', () => {
     const a = makeFixed({ id: 'a', status: 'pending', budgetedAmount: 45000 });
@@ -12,11 +12,10 @@ describe('mutedPendingTotal', () => {
     expect(mutedPendingTotal([a, b, c], (id) => muted.has(id))).toBe(165000);
   });
 
-  it('ignora apagados pagados o destinados (no aportan a Por destinar)', () => {
+  it('ignora apagados pagados (no aportan a Falta por salir)', () => {
     const paid = makeFixed({ id: 'p', status: 'paid', paidAmount: 50000, budgetedAmount: 50000 });
-    const alloc = makeFixed({ id: 'al', status: 'allocated', budgetedAmount: 30000 });
-    const muted = new Set(['p', 'al']);
-    expect(mutedPendingTotal([paid, alloc], (id) => muted.has(id))).toBe(0);
+    const muted = new Set(['p']);
+    expect(mutedPendingTotal([paid], (id) => muted.has(id))).toBe(0);
   });
 
   it('0 cuando no hay apagados', () => {

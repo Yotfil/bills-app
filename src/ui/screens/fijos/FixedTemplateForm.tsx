@@ -98,8 +98,8 @@ export function FixedTemplateForm({
       if (isEdit && template) {
         await updateFixedTemplate(uid, template.id, data);
         // Propaga el cambio a los fijos NO pagados de este mes (los pagados se conservan). El medio
-        // solo viaja si se cambió aquí: el del mes puede ser otro, elegido al destinar (§5.2), y
-        // pisarlo movería el reservado de cuenta sin que el dueño lo pidiera.
+        // solo viaja si se cambió aquí: el del mes puede ser otro (§5.2), y pisarlo cambiaría de qué
+        // cuenta sale ese fijo sin que el dueño lo pidiera.
         const previousMethod = template.defaultPaymentMethod;
         const methodChanged =
           method.kind !== previousMethod.kind || method.id !== previousMethod.id;

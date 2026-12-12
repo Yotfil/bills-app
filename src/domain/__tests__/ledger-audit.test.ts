@@ -71,13 +71,13 @@ describe('auditFixedPayments', () => {
   });
 
   it('un fijo que apunta a su movimiento pero ya no figura pagado deja el pago suelto', () => {
-    // Un dispositivo con copia vieja deshizo "destinado" sobre un fijo que otro ya había pagado: el
-    // estado volvió a pendiente y el `transactionId` quedó. Pagarlo de nuevo lo duplicaría.
+    // Un dispositivo con copia vieja devolvió a pendiente un fijo que otro ya había pagado (antes pasaba
+    // al deshacer "destinado"): el `transactionId` quedó. Pagarlo de nuevo lo duplicaría.
     const audit = auditFixedPayments(
       [txn('t1', { fixedMonthlyId: 'fx-1' }), txn('t2', { fixedMonthlyId: 'fx-2' })],
       [
         makeFixed({ id: 'fx-1', status: 'pending', transactionId: 't1' }),
-        makeFixed({ id: 'fx-2', templateId: 'tpl-2', status: 'allocated', transactionId: 't2' }),
+        makeFixed({ id: 'fx-2', templateId: 'tpl-2', status: 'pending', transactionId: 't2' }),
       ],
     );
     expect(

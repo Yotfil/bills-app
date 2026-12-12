@@ -1,6 +1,6 @@
 import { useUserCollection } from '../../hooks/useUserCollection';
 import { useFixedMonthly } from '../../hooks/useFixedMonthly';
-import { fixedTotals } from '../../../domain/fixed';
+import { mesTotals, type MesTotals } from '../../../domain/mesFixeds';
 import { budgetStatus } from '../../../domain/reports';
 import { budgetChecklistTotals, isBudgetItem } from '../../../domain/checklistBudgets';
 import {
@@ -75,8 +75,8 @@ export function useFijosData(month: string) {
   const gastosCount = gastosItems.length;
   const presupuestosCount = inChecklistBudgets.length;
 
-  // Totales = gastos (sin anidados) + presupuestos de checklist (su tope cuenta; nunca 'allocated').
-  const fixedPart = fixedTotals(gastosItems);
+  // Totales = gastos (sin anidados) + presupuestos de checklist (su tope cuenta).
+  const fixedPart = mesTotals(gastosItems);
   // El pago de un fijo suelto de una categoría con presupuesto ya está en `fixedPart`: sin esto,
   // "Pagado" lo sumaría dos veces (como fijo y como gasto de la categoría).
   const looseFixedIds = new Set(gastosItems.map((f) => f.id));
@@ -92,14 +92,13 @@ export function useFijosData(month: string) {
     consumedForCategory,
     paidByLooseFixed,
   );
-  const totals = {
-    pendingAmount: fixedPart.pendingAmount + budgetPart.pendingAmount,
-    allocatedAmount: fixedPart.allocatedAmount,
+  const totals: MesTotals = {
+    unpaidAmount: fixedPart.unpaidAmount + budgetPart.pendingAmount,
     paidAmount: fixedPart.paidAmount + budgetPart.paidAmount,
     counts: {
-      pending: fixedPart.counts.pending + budgetPart.pendingCount,
-      allocated: fixedPart.counts.allocated,
+      unpaid: fixedPart.counts.unpaid + budgetPart.pendingCount,
       paid: fixedPart.counts.paid + budgetPart.paidCount,
+      notApplicable: fixedPart.counts.notApplicable,
       total: fixedPart.counts.total + budgetPart.pendingCount + budgetPart.paidCount,
     },
   };

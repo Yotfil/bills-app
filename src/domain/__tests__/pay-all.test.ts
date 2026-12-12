@@ -10,7 +10,7 @@ describe('payAllCandidates', () => {
   const fixeds = [
     makeFixed({ id: 'luz', month: MONTH, name: 'Luz' }),
     makeFixed({ id: 'agua', month: MONTH, name: 'Agua' }),
-    makeFixed({ id: 'viejo', month: MONTH, name: 'Gas', status: 'allocated' }),
+    makeFixed({ id: 'viejo', month: MONTH, name: 'Gas' }),
     makeFixed({ id: 'netflix', month: MONTH, name: 'Netflix', autoPayDay: 8 }),
     makeFixed({ id: 'pagado', month: MONTH, name: 'Arriendo', status: 'paid' }),
     makeFixed({ id: 'na', month: MONTH, name: 'Teatro', notApplicable: true }),

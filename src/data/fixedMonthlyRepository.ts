@@ -68,19 +68,6 @@ export function subscribeFixedMonthly(
   return onSnapshot(q, (snap) => onChange(snap.docs.map((d) => d.data())));
 }
 
-/**
- * Se suscribe a TODOS los fijos en estado 'allocated' (destinados sin pagar), de cualquier mes.
- * Alimenta el "reservado" de las cuentas y el disponible real (§5.1, §5.2): lo destinado y aún no
- * pagado está apartado sin importar el mes, así destinar un mes futuro baja el disponible ya.
- */
-export function subscribeAllocatedFixeds(
-  uid: string,
-  onChange: (items: FixedObligationMonthly[]) => void,
-): () => void {
-  const q = query(fixedMonthlyCol(uid), where('status', '==', 'allocated'));
-  return onSnapshot(q, (snap) => onChange(snap.docs.map((d) => d.data())));
-}
-
 /** Lee de una sola vez los fijos de un mes (sin suscripción). Útil en orquestaciones. */
 export async function listFixedMonthlyForMonth(
   uid: string,
@@ -203,30 +190,11 @@ export async function updateMonthlyFromTemplate(
 }
 
 /**
- * Pendiente → Destinado (§5.2): NO mueve el saldo; el reservado de la cuenta es derivado de
- * los fijos en 'allocated'. Solo cambia el estado. Opcionalmente fija de qué CUENTA se reserva
- * ese mes (§5.2: "el usuario puede cambiar de qué cuenta sale ese mes"): al destinar se elige la
- * fuente, así el reservado baja el disponible de la cuenta correcta.
- */
-export async function markFixedAllocated(
-  uid: string,
-  id: string,
-  account?: EntityRef,
-): Promise<void> {
-  await updateDoc(rawDoc(uid, id), {
-    status: 'allocated',
-    allocatedAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-    ...(account ? { paymentMethod: account } : {}),
-  });
-}
-
-/**
  * "Este mes no aplica" (D12, Etapa 2, PR 5): el fijo no se cobra este mes (o lo pagó otra persona). Sale
  * de pendientes sin tocar saldos ni contar como pagado, y el auto-pago no lo toca. El estado queda en
- * 'pending' (las reglas solo admiten tres estados): si estaba destinado, vuelve a pendiente y libera su
- * reserva (el reservado cuenta los destinados). Solo para fijos sin pagar: sobre uno ya pagado no hace
- * nada.
+ * 'pending': si un documento viejo decía 'allocated' (destinado), la base queda en 'pending' y sin su
+ * fecha de destinado, como la dejaría la migración. Solo para fijos sin pagar: sobre uno ya pagado no
+ * hace nada.
  */
 export async function markFixedNotApplicable(uid: string, id: string): Promise<void> {
   // Se relee antes de escribir (sin red: de la caché): la pantalla pudo quedarse con una copia vieja y
@@ -247,17 +215,8 @@ export async function markFixedApplicable(uid: string, id: string): Promise<void
   await updateDoc(rawDoc(uid, id), { notApplicable: false, updatedAt: serverTimestamp() });
 }
 
-/** Deshacer un destinado (Destinado → Pendiente) antes de pagar: libera el reservado. */
-export async function markFixedPending(uid: string, id: string): Promise<void> {
-  await updateDoc(rawDoc(uid, id), {
-    status: 'pending',
-    allocatedAt: null,
-    updatedAt: serverTimestamp(),
-  });
-}
-
 // Campos que se copian de la plantilla al snapshot mensual. El medio de pago es opcional: el del mes
-// lo puede haber cambiado el dueño al destinar (§5.2) y solo se pisa si se manda a propósito.
+// puede ser otro (§5.2) y solo se pisa si se manda a propósito.
 type MonthlySnapshot = Pick<
   FixedObligationMonthly,
   | 'name'
@@ -295,7 +254,7 @@ export async function syncMonthlyToTemplate(
 }
 
 /**
- * Destinado/Pendiente → Pagado (§5.2, §5.3): crea la transacción real (que baja el saldo) y
+ * Pendiente → Pagado (§5.2, §5.3): crea la transacción real (que baja el saldo) y
  * enlaza el fijo con ella. Guarda el monto real y el medio usado.
  *
  * Movimiento + marca de pagado van en UN batch atómico: entran juntos o no entra nada. Antes
@@ -438,12 +397,12 @@ export async function linkFixedToTransaction(
 /**
  * Auto-pago de un fijo en su día de cobro (§5.3; Etapa 2, PR 3, causa 3). Como `payFixed`, pero dentro
  * de una TRANSACCIÓN que relee el fijo del servidor y DECIDE CON ESA COPIA: la del dispositivo puede
- * estar vieja (otro dispositivo ya lo pagó, lo destinó, le cambió el día de cobro, el medio o la
+ * estar vieja (otro dispositivo ya lo pagó, le cambió el día de cobro, el medio o la
  * deuda). Así dos aperturas de la app a la vez no crean dos movimientos (antes la guarda solo valía
  * dentro de una pestaña). Devuelve:
  * - 'paid' si lo pagó: con el monto, el medio y la deuda del fijo del servidor, fechado el día de
  *   cobro (D9);
- * - 'not_due' si ya no toca (pagado, auto-pagado, destinado, día de cobro aún no llega o ya no existe);
+ * - 'not_due' si ya no toca (pagado, auto-pagado, día de cobro aún no llega o ya no existe);
  * - el motivo para saltarlo (D9) si no se puede pagar solo, sin escribir nada. La cuenta del pago se
  *   relee también en la transacción: si ya no existe o es en divisa, se salta.
  * La cuota de un CRÉDITO (Etapa 2, PR 9, D1) lleva sus intereses y seguro, calculados con el crédito

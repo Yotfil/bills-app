@@ -139,7 +139,6 @@ describe('fixedLinkError', () => {
 
   it('deja enlazar un fijo sin pagar con un movimiento sin enlace', () => {
     expect(fixedLinkError(pending, free)).toBeNull();
-    expect(fixedLinkError({ status: 'allocated' }, free)).toBeNull();
     expect(
       fixedLinkError(pending, free, { name: 'Bancolombia', foreignCurrency: null }),
     ).toBeNull();

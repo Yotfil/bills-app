@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { transactionDelta } from '../ledger';
-import { cardAvailableCredit, disponibleReal, loanProgress } from '../derived';
+import { cardAvailableCredit, loanProgress } from '../derived';
+import { computeDisponible } from '../disponible';
 import { accountRef, cardRef, loanRef, makeAccount, makeCard, makeLoan, makeTxn } from './fixtures';
 
 // CLAUDE.md §12.1 — Efectos de cada tipo de transacción sobre saldos. Reglas: §4, §5.3-§5.6.
@@ -240,14 +241,16 @@ describe('Efectos de transacciones sobre saldos', () => {
     });
   });
 
+  // El disponible real con todos sus casos vive en disponible.test.ts (Etapa 3, D16 y D17).
   describe('Número-héroe: Disponible real', () => {
-    it('= Σ(saldos de cuentas) − Σ(reservado)', () => {
+    it('sin fijos sin pagar = Σ saldos de las cuentas de uso', () => {
       const accounts = [
         makeAccount({ id: 'acc-1', cachedBalance: 1_000_000 }),
         makeAccount({ id: 'acc-2', cachedBalance: 500_000 }),
       ];
-      // Sin fijos destinados, reservado = 0 → disponible real = suma de saldos.
-      expect(disponibleReal(accounts, [], null)).toBe(1_500_000);
+      expect(computeDisponible({ accounts, monthFixeds: [], month: '2026-06' }).total).toBe(
+        1_500_000,
+      );
     });
 
     it('excluye las bolsas de ahorro (savingsBucket): solo cuentas de uso', () => {
@@ -257,7 +260,9 @@ describe('Efectos de transacciones sobre saldos', () => {
         makeAccount({ id: 'acc-3', cachedBalance: 5_000_000, savingsBucket: true }),
       ];
       // La bolsa de ahorro (5.000.000) NO cuenta en el disponible real.
-      expect(disponibleReal(accounts, [], null)).toBe(1_150_000);
+      expect(computeDisponible({ accounts, monthFixeds: [], month: '2026-06' }).total).toBe(
+        1_150_000,
+      );
     });
   });
 });

@@ -8,7 +8,7 @@ export type AutoPaySkipReason =
   | 'debt_target_unavailable'; // la tarjeta o crédito del abono está archivado o ya no existe
 
 // Resultado de auto-pagar UN fijo, decidido con su copia del servidor: se pagó, ya no tocaba (otro
-// dispositivo lo pagó, lo destinó o le cambió el día de cobro) o se saltó por un motivo.
+// dispositivo lo pagó o le cambió el día de cobro) o se saltó por un motivo.
 export type AutoPayOutcome = 'paid' | 'not_due' | AutoPaySkipReason;
 
 export interface AutoPaySkip {

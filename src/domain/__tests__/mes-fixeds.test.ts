@@ -3,11 +3,10 @@ import { isUnpaidFixed, mesTotals, unpaidFromPastMonths } from '../mesFixeds';
 import { makeFixed } from './fixtures';
 
 // Etapa 3, D16 y D21: sin "Destinado" un fijo del mes está pagado o sin pagar; "este mes no aplica" queda
-// aparte. Un documento viejo en 'allocated' cuenta como sin pagar (T1).
+// aparte. Un documento viejo en 'allocated' llega como pendiente: lo traduce el converter (T1).
 describe('isUnpaidFixed', () => {
-  it('pendiente y destinado viejo cuentan como sin pagar; pagado y "no aplica" no', () => {
+  it('pendiente cuenta como sin pagar; pagado y "no aplica" no', () => {
     expect(isUnpaidFixed(makeFixed({ status: 'pending' }))).toBe(true);
-    expect(isUnpaidFixed(makeFixed({ status: 'allocated' }))).toBe(true);
     expect(isUnpaidFixed(makeFixed({ status: 'paid' }))).toBe(false);
     expect(isUnpaidFixed(makeFixed({ status: 'pending', notApplicable: true }))).toBe(false);
   });
@@ -18,7 +17,7 @@ describe('mesTotals', () => {
     const totals = mesTotals([
       makeFixed({ id: 'a', status: 'paid', budgetedAmount: 100_000, paidAmount: 90_000 }),
       makeFixed({ id: 'b', status: 'pending', budgetedAmount: 200_000 }),
-      makeFixed({ id: 'c', status: 'allocated', budgetedAmount: 50_000 }),
+      makeFixed({ id: 'c', status: 'pending', budgetedAmount: 50_000 }),
       makeFixed({ id: 'd', status: 'pending', budgetedAmount: 70_000, notApplicable: true }),
     ]);
     expect(totals).toEqual({
@@ -61,7 +60,7 @@ describe('unpaidFromPastMonths', () => {
   it('devuelve los sin pagar de meses anteriores, del más viejo al más nuevo y por nombre', () => {
     const fixeds = [
       makeFixed({ id: 'nov-agua', month: '2026-11', name: 'Agua', status: 'pending' }),
-      makeFixed({ id: 'oct-luz', month: '2026-10', name: 'Luz', status: 'allocated' }),
+      makeFixed({ id: 'oct-luz', month: '2026-10', name: 'Luz', status: 'pending' }),
       makeFixed({ id: 'nov-arriendo', month: '2026-11', name: 'Arriendo', status: 'pending' }),
       makeFixed({ id: 'nov-gas', month: '2026-11', name: 'Gas', status: 'paid' }),
       makeFixed({ id: 'nov-celu', month: '2026-11', name: 'Celular', notApplicable: true }),

@@ -185,7 +185,6 @@ describe.skipIf(!ENABLED)('abono a la deuda en dólares (integración con emulad
         status: 'pending',
         paidAmount: null,
         transactionId: null,
-        allocatedAt: null,
         paidAt: null,
       });
       const fixed = (await getById(fixedMonthlyCol(uid), fixedId))!;

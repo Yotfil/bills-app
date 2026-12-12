@@ -112,7 +112,6 @@ describe.skipIf(!ENABLED)('intereses y seguro de un crédito (integración con e
       status: 'pending',
       paidAmount: null,
       transactionId: null,
-      allocatedAt: null,
       paidAt: null,
       ...(autoPayDay ? { autoPayDay } : {}),
     };

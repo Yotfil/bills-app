@@ -5,6 +5,7 @@ import {
   captureMoment,
   daysAgoDateInput,
   daysInMonthOf,
+  formatMonthName,
   isDateInputValue,
   recentMonthKeys,
   transactionPeriodMonth,
@@ -110,5 +111,12 @@ describe('isDateInputValue', () => {
     expect(isDateInputValue('')).toBe(false);
     expect(isDateInputValue('2026-12')).toBe(false);
     expect(isDateInputValue('2026-02-31')).toBe(false);
+  });
+});
+
+describe('formatMonthName', () => {
+  it('da solo el nombre del mes, en minúscula (para "Aún no se generan los fijos de enero")', () => {
+    expect(formatMonthName('2027-01')).toBe('enero');
+    expect(formatMonthName('2026-12')).toBe('diciembre');
   });
 });
