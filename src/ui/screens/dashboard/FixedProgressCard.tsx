@@ -7,7 +7,7 @@ export function FixedProgressCard({ paid, unpaid, total }: FixedProgressCardProp
   const pct = total > 0 ? Math.round((paid / total) * 100) : 0;
 
   return (
-    <Link to="/fijos" className="block rounded-2xl bg-white p-4 shadow-sm">
+    <Link to="/mes" className="block rounded-2xl bg-white p-4 shadow-sm">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold text-slate-700">Fijos del mes</h2>
         <span className="text-xs text-slate-400">
