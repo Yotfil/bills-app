@@ -3,7 +3,6 @@ import {
   boostedOverride,
   budgetCapForMonth,
   budgetChecklistStatus,
-  budgetChecklistTotals,
   budgetFilled,
   budgetForCategory,
   exceededChecklistBudgets,
@@ -81,37 +80,6 @@ describe('checklistBudgets', () => {
       manualPaidMonths: { '2026-06': true },
     });
     expect(budgetChecklistStatus(paid, '2026-06', 0)).toBe('paid'); // pagado a mano, sin consumo
-  });
-
-  it('budgetChecklistTotals: reparto GRADUAL (gastado→Pagado, resto→Falta por salir); ignora no-checklist', () => {
-    const budgets = [
-      makeBudget({ id: 'a', categoryId: 'cat-a', monthlyLimit: 400, inChecklist: true }), // parcial
-      makeBudget({ id: 'b', categoryId: 'cat-b', monthlyLimit: 600, inChecklist: true }), // lleno
-      makeBudget({ id: 'c', categoryId: 'cat-c', monthlyLimit: 100, inChecklist: false }), // ignorado
-    ];
-    // cat-a: cap 400, gastado 100 → Pagado 100, Falta por salir 300 (gradual, aún "en curso").
-    // cat-b: cap 600, gastado 600 → lleno → Pagado 600, Falta por salir 0.
-    const consumedOf = (cat: string) => (cat === 'cat-b' ? 600 : cat === 'cat-a' ? 100 : 0);
-    const t = budgetChecklistTotals(budgets, '2026-06', consumedOf);
-    expect(t.pendingAmount).toBe(300);
-    expect(t.paidAmount).toBe(700); // 100 (parcial) + 600 (lleno)
-    expect(t.pendingCount).toBe(1); // cat-a sigue "en curso"
-    expect(t.paidCount).toBe(1); // cat-b lleno
-  });
-
-  it('budgetChecklistTotals: el pago de un fijo que ya se cuenta aparte no entra otra vez en Pagado', () => {
-    const budgets = [
-      makeBudget({ id: 'a', categoryId: 'cat-a', monthlyLimit: 1_600, inChecklist: true }),
-    ];
-    // Gastado 500 en la categoría; 120 son el pago de un fijo que la pantalla ya suma como fijo.
-    const t = budgetChecklistTotals(
-      budgets,
-      '2026-06',
-      () => 500,
-      () => 120,
-    );
-    expect(t.paidAmount).toBe(380);
-    expect(t.pendingAmount).toBe(1_100); // el tope sí se gastó: quedan 1.600 − 500
   });
 
   it('nearLimitChecklistBudgets: lista los que pasan el ratio sin exceder (excluye los ya excedidos)', () => {

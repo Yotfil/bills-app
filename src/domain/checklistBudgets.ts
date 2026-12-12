@@ -1,27 +1,8 @@
-// Presupuestos en el checklist de Fijos (CLAUDE.md §5.9, Opción C). Lógica PURA. Un presupuesto con
-// `inChecklist` aparece como ítem del checklist mensual: no se paga con un movimiento; su gasto real
-// son los movimientos de su categoría y su tope (por mes) vive en el `Budget`. Aquí viven los helpers
-// de tope por mes, estado/totales del checklist y los aumentos ligados a ingresos.
-import type { Budget, FixedObligationMonthly, FixedStatus } from './types';
-
-/**
- * `true` si el fijo CONSUME de un presupuesto (es un ítem del checklist de una bolsa, §5.9 ext.):
- * descuenta la bolsa de su categoría al pagarse y NO suma aparte a los totales de fijos.
- */
-export function isBudgetItem(item: { consumesBudget?: boolean }): boolean {
-  return item.consumesBudget === true;
-}
-
-/**
- * Los ítems del checklist que cuelgan del presupuesto de una categoría en el mes: los fijos que
- * CONSUMEN de esa bolsa. `monthlies` = fijos de un solo mes.
- */
-export function linkedBudgetItems(
-  categoryId: string,
-  monthlies: FixedObligationMonthly[],
-): FixedObligationMonthly[] {
-  return monthlies.filter((m) => isBudgetItem(m) && m.categoryId === categoryId);
-}
+// Presupuestos de checklist (CLAUDE.md §5.9, Opción C). Lógica PURA. Un presupuesto con `inChecklist`
+// aparece en la vista Presupuestos de Mes: no se paga con un movimiento; su gasto real son los
+// movimientos de su categoría y su tope (por mes) vive en el `Budget`. Aquí viven los helpers de tope
+// por mes, el estado del checklist, los avisos de tope y los aumentos ligados a ingresos.
+import type { Budget, FixedStatus } from './types';
 
 /** El presupuesto ACTIVO de una categoría, o null si no hay (la liga es 1:1 por categoría). */
 export function budgetForCategory(categoryId: string, budgets: Budget[]): Budget | null {
@@ -117,8 +98,8 @@ export function nearLimitChecklistBudgets(
 }
 
 // ---------- Presupuesto de checklist (Opción C, §5.9) ----------
-// Un presupuesto con `inChecklist` aparece en el checklist de Fijos y su tope cuenta en los totales,
-// igual que el viejo "fijo respaldado" pero viviendo en el `Budget`. No se paga con un movimiento; su
+// Un presupuesto con `inChecklist` aparece en la vista Presupuestos de Mes (hasta el PR 4 de la Etapa 3).
+// Su tope ya no suma en los totales de los fijos (Etapa 3, PR 3). No se paga con un movimiento; su
 // gasto real son los movimientos de su categoría. Estado y monto se derivan del consumo + el tope del
 // mes (`budgetCapForMonth`) y del "ya estaba pagado" por mes (`manualPaidMonths`).
 
@@ -132,52 +113,4 @@ export function budgetManuallyPaid(budget: Budget, month: string): boolean {
 export function budgetChecklistStatus(budget: Budget, month: string, consumed: number): FixedStatus {
   if (budgetManuallyPaid(budget, month)) return 'paid';
   return budgetFilled(consumed, budgetCapForMonth(budget, month)) ? 'paid' : 'pending';
-}
-
-/** Aporte de los presupuestos de checklist a los totales del mes (§8.3): falta por salir (en curso) y
- * pagado (lleno/pagado a mano). Se SUMA a los totales de los fijos (`mesTotals`). */
-export interface BudgetChecklistTotals {
-  pendingAmount: number;
-  paidAmount: number;
-  pendingCount: number;
-  paidCount: number;
-}
-
-/**
- * `paidByOwnFixedOf` (opcional): de lo consumido en la categoría, cuánto es el pago de un fijo que la
- * pantalla ya suma por su cuenta (un fijo de esa categoría que no está marcado "consume de un
- * presupuesto"). Ese pago gasta el tope igual que cualquier gasto de la categoría, pero en "Pagado"
- * entra una sola vez: como fijo, no también como presupuesto.
- */
-export function budgetChecklistTotals(
-  budgets: Budget[],
-  month: string,
-  consumedOf: (categoryId: string) => number,
-  paidByOwnFixedOf: (categoryId: string) => number = () => 0,
-): BudgetChecklistTotals {
-  const totals: BudgetChecklistTotals = {
-    pendingAmount: 0,
-    paidAmount: 0,
-    pendingCount: 0,
-    paidCount: 0,
-  };
-  for (const budget of budgets) {
-    if (!budget.inChecklist) continue;
-    const cap = budgetCapForMonth(budget, month);
-    const consumed = consumedOf(budget.categoryId);
-    if (budgetManuallyPaid(budget, month)) {
-      // Pagado a mano: todo el tope cuenta como pagado.
-      totals.paidAmount += cap;
-      totals.paidCount += 1;
-      continue;
-    }
-    // Reparto GRADUAL (§5.9): lo ya gastado de la categoría cuenta como "Pagado" y lo que falta del
-    // tope como "Falta por salir". Así baja a medida que se gasta, sin esperar a "Lleno".
-    // Gasto real (incluye sobrepaso si lo hay), sin lo que ya se cuenta como fijo pagado.
-    totals.paidAmount += consumed - Math.min(paidByOwnFixedOf(budget.categoryId), consumed);
-    totals.pendingAmount += Math.max(cap - consumed, 0);
-    if (budgetFilled(consumed, cap)) totals.paidCount += 1;
-    else totals.pendingCount += 1;
-  }
-  return totals;
 }

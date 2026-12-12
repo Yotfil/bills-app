@@ -5,14 +5,14 @@ import { auditIssueCount, orphanText } from './recalculateView';
 import type { FixedAuditListProps } from './FixedAuditListProps';
 
 // Diagnóstico de los pagos de fijos (Etapa 2, PR 6). Recalcular no los toca: solo los muestra para que
-// el dueño decida qué borrar desde Registro o Fijos.
+// el dueño decida qué borrar desde Registro o Mes.
 export function FixedAuditList({ audit }: FixedAuditListProps) {
   if (auditIssueCount(audit) === 0) return null;
   return (
     <section className="mt-5">
       <h3 className="font-medium text-slate-800">Pagos de fijos para revisar</h3>
       <p className="mt-1 text-xs text-slate-400">
-        Recalcular no los cambia. Si sobra alguno, bórralo desde Registro o Fijos.
+        Recalcular no los cambia. Si sobra alguno, bórralo desde Registro o Mes.
       </p>
       <ul className="mt-3 flex flex-col gap-3">
         {audit.duplicatePayments.map((dup) => (

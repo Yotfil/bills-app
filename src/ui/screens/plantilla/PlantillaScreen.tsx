@@ -8,7 +8,7 @@ type PlantillaTab = 'gastos' | 'presupuestos';
 
 // Plantilla de los meses (CLAUDE.md §8.4): un solo lugar con dos tabs —Gastos (obligaciones fijas) y
 // Presupuestos (topes por categoría)—, ambos como PLANTILLA (valores base con los que arranca cada
-// mes, sin barras de consumo). El detalle y los ajustes POR MES se ven/editan en /fijos. El tab vive
+// mes, sin barras de consumo). El detalle y los ajustes POR MES se ven/editan en /mes. El tab vive
 // en la URL (`?tab=presupuestos`) para poder enlazar directo (p.ej. desde la ruta vieja).
 export function PlantillaScreen() {
   const [params, setParams] = useSearchParams();

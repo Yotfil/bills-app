@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { useDisponibleReal } from '../hooks/useDisponibleReal';
 import { formatCop } from '../../lib/currency';
 
-// Barra compacta con el Disponible real (número-héroe, §4), para tenerlo a mano en Fijos y Registro. El
+// Barra compacta con el Disponible real (número-héroe, §4), para tenerlo a mano en Mes y Registro. El
 // grande, con de dónde sale y cuánto falta, vive en Resumen (el dashboard). Toca para ir ahí.
 export function DisponibleRealBar() {
   const { summary } = useDisponibleReal();

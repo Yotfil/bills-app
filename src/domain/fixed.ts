@@ -4,28 +4,8 @@
 // viven en `mesFixeds.ts`.
 import type { FixedObligationMonthly, FixedStatus, TransactionDraft } from './types';
 import type { PayFixedOptions } from './PayFixedOptions';
-import type { FixedCleanup } from './FixedCleanup';
 
 export type { PayFixedOptions } from './PayFixedOptions';
-export type { FixedCleanup } from './FixedCleanup';
-
-/**
- * Suma del aporte a "Falta por salir" de los gastos "apagados" (§8.3): Σ `amountOf` de los items
- * apagados que están PENDIENTES (los únicos que cuentan en lo que falta). Apagar un pagado no suma (su
- * aporte es 0). Es un cálculo de visualización temporal; no toca saldos.
- */
-export function mutedPendingTotal(
-  monthlyFixeds: FixedObligationMonthly[],
-  isMuted: (id: string) => boolean,
-  statusOf: (fixed: FixedObligationMonthly) => FixedStatus = (f) => f.status,
-  amountOf: (fixed: FixedObligationMonthly) => number = (f) => f.paidAmount ?? f.budgetedAmount,
-): number {
-  return monthlyFixeds.reduce(
-    (sum, f) =>
-      isMuted(f.id) && !f.notApplicable && statusOf(f) === 'pending' ? sum + amountOf(f) : sum,
-    0,
-  );
-}
 
 // Transiciones permitidas (§5.2): pendiente→pagado. Sin "Destinado" (Etapa 3) no hay paso intermedio.
 // No se permite "deshacer" hacia atrás desde aquí (deshacer un pago es borrar o desenlazar su
@@ -37,19 +17,6 @@ const ALLOWED_TRANSITIONS: Record<FixedStatus, FixedStatus[]> = {
 
 export function canTransition(from: FixedStatus, to: FixedStatus): boolean {
   return ALLOWED_TRANSITIONS[from].includes(to);
-}
-
-/**
- * Reparte los fijos de una limpieza ("Eliminar" por selección, "Vaciar mes") entre los que se
- * pueden quitar y los PAGADOS, que se conservan (D11). Un pago se deshace desde el pago ("Deshacer
- * pago"), no desde una limpieza: quitar un pagado borraría también su movimiento y devolvería la
- * plata. Un "pagado sin movimiento" también se conserva (es un registro de que ya se pagó).
- */
-export function splitForCleanup(fijos: FixedObligationMonthly[]): FixedCleanup {
-  return {
-    removable: fijos.filter((f) => f.status !== 'paid'),
-    keptPaid: fijos.filter((f) => f.status === 'paid'),
-  };
 }
 
 /**

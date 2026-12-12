@@ -1,7 +1,7 @@
 // Diagnóstico de los pagos de fijos (Etapa 2, PR 6). Acompaña a "Recalcular": además de reconstruir
 // los saldos, se listan las inconsistencias entre fijos y movimientos que el recálculo NO corrige (un
 // pago repetido mueve los saldos de verdad: la suma de movimientos lo incluye). Solo lista; el dueño
-// decide qué borrar, desde Registro o Fijos.
+// decide qué borrar, desde Registro o Mes.
 //
 // Qué se busca:
 //   - Pago repetido: dos o más movimientos con el mismo `fixedMonthlyId`.

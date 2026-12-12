@@ -2,7 +2,7 @@ import { RefreshCw, X } from 'lucide-react';
 import type { FixedSyncBannerProps } from './FixedSyncBannerProps';
 
 // Aviso de que la plantilla tiene cambios sin aplicar a este mes (CLAUDE.md §5.10). El botón de
-// actualizar abre el modal con el detalle; la X lo cierra (queda solo el icono en el header).
+// actualizar abre el modal con el detalle; la X lo cierra (queda un enlace corto para abrirlo).
 export function FixedSyncBanner({ count, onOpen, onDismiss }: FixedSyncBannerProps) {
   return (
     <div className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">

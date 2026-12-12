@@ -11,19 +11,20 @@ export function useFixedMonthly(month: string): {
 } {
   const uid = useSessionStore((s) => s.user?.uid);
   const [items, setItems] = useState<FixedObligationMonthly[]>([]);
-  const [loading, setLoading] = useState(true);
+  // De qué usuario y mes son los `items` que hay. Mientras no coincida con lo pedido, se está cargando:
+  // así el primer render tras cambiar de mes ya dice "cargando" en vez de entregar como listos los
+  // fijos del mes anterior (o la lista vacía de un mes sin generar).
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const key = `${uid ?? ''}|${month}`;
 
   useEffect(() => {
     if (!uid) return;
-    // Reset al cambiar de mes/usuario hasta que llegue la primera data.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLoading(true);
     const unsubscribe = subscribeFixedMonthly(uid, month, (data) => {
       setItems(data);
-      setLoading(false);
+      setLoadedKey(`${uid}|${month}`);
     });
     return unsubscribe;
   }, [uid, month]);
 
-  return { items, loading };
+  return { items, loading: loadedKey !== key };
 }

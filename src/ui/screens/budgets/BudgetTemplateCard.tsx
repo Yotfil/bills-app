@@ -4,7 +4,7 @@ import { formatCop } from '../../../lib/currency';
 import type { BudgetTemplateCardProps } from './BudgetTemplateCardProps';
 
 // Tarjeta de presupuesto en la PLANTILLA (CLAUDE.md §5.9): muestra solo el tope BASE (con lo que
-// arranca cada mes), SIN barra de consumo. El consumo y el ajuste por mes se ven en /fijos.
+// arranca cada mes), SIN barra de consumo. El consumo y el ajuste por mes se ven en /mes/presupuestos.
 export function BudgetTemplateCard({
   categoryName,
   base,
@@ -30,8 +30,8 @@ export function BudgetTemplateCard({
           ]}
         />
       </div>
-      {/* "Mostrar en Fijos": el presupuesto aparece en el checklist mensual y su tope cuenta en
-          "Falta por salir"/"Pagado" (§5.9). */}
+      {/* "Mostrar en Mes": el presupuesto aparece en Mes › Presupuestos (§5.9). Su tope ya no suma en
+          "Falta por salir" de los fijos (Etapa 3, PR 3). La casilla se va con el PR 4. */}
       <label className="mt-3 flex items-center gap-2 text-xs text-slate-500">
         <input
           type="checkbox"
@@ -39,7 +39,7 @@ export function BudgetTemplateCard({
           onChange={(e) => onToggleChecklist(e.target.checked)}
           className="h-4 w-4 shrink-0 accent-slate-800"
         />
-        Mostrar en Fijos (checklist)
+        Mostrar en Mes (checklist)
       </label>
     </li>
   );

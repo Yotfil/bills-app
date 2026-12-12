@@ -27,7 +27,7 @@ export function isAutoPayDue(
 }
 
 /** Días del mes 'YYYY-MM' (28 a 31). El día 0 del mes siguiente es el último de este. */
-function daysInMonthKey(month: string): number {
+export function daysInMonthKey(month: string): number {
   const [year, monthNumber] = month.split('-').map(Number);
   return new Date(year ?? 1970, monthNumber ?? 1, 0).getDate();
 }
@@ -106,8 +106,8 @@ const SKIP_REASON_TEXT: Record<AutoPaySkipReason, string> = {
 export function autoPaySkipMessage(skipped: AutoPaySkip[]): string {
   if (skipped.length === 1) {
     const [skip] = skipped;
-    return `No se pagó solo «${skip!.name}»: ${SKIP_REASON_TEXT[skip!.reason]}. Págalo a mano en Fijos.`;
+    return `No se pagó solo «${skip!.name}»: ${SKIP_REASON_TEXT[skip!.reason]}. Págalo a mano en Mes.`;
   }
   const names = skipped.map((s) => s.name).join(', ');
-  return `No se pagaron solos ${skipped.length} fijos (${names}): revísalos en Fijos.`;
+  return `No se pagaron solos ${skipped.length} fijos (${names}): revísalos en Mes.`;
 }

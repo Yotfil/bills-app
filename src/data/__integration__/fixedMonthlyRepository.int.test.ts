@@ -14,6 +14,7 @@ import {
   enableNetwork,
   getDoc,
   getDocs,
+  getDocsFromServer,
   query,
   serverTimestamp,
   updateDoc,
@@ -26,7 +27,6 @@ import { createAccount } from '../accountRepository';
 import { create, getById } from '../crud';
 import {
   autoPayFixed,
-  clearFixedMonthly,
   deleteFixedMonthly,
   linkFixedToTransaction,
   listFixedMonthlyForMonth,
@@ -34,6 +34,8 @@ import {
   markFixedNotApplicable,
   payFixed,
   revertFixedPayment,
+  subscribeUnpaidFixeds,
+  unpaidFixedsQuery,
 } from '../fixedMonthlyRepository';
 import { createTransaction, deleteTransaction, editTransaction } from '../transactionService';
 import { fromDateInputValue, toDateInputValue } from '../../lib/date';
@@ -171,30 +173,8 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     expect(await balanceOf(accId)).toBe(785_000);
   });
 
-  // D11 (plan Etapa 2): las limpiezas no tocan los pagados. Antes, "Vaciar mes" y "Eliminar"
-  // borraban el fijo pagado Y su movimiento, devolviendo la plata a la cuenta.
-  it('vaciar el mes quita los no pagados y conserva el pagado con su movimiento', async () => {
-    const month = '2026-08';
-    const accId = await createAccount(uid, {
-      name: 'Vaciar',
-      type: 'savings',
-      initialBalance: 1_000_000,
-    });
-    const pending = await seedFixed(accId, 50_000, month);
-    const toPay = await seedFixed(accId, 200_000, month);
-    await payFixed(uid, toPay, { amount: 200_000, paymentMethod: toPay.paymentMethod });
-
-    const removed = await clearFixedMonthly(uid, month);
-
-    expect(removed).toBe(1);
-    expect(await getById(fixedMonthlyCol(uid), pending.id)).toBeNull();
-    const paid = await getById(fixedMonthlyCol(uid), toPay.id);
-    expect(paid?.status).toBe('paid');
-    const txnSnap = await getDoc(doc(transactionsCol(uid), paid!.transactionId!));
-    expect(txnSnap.exists()).toBe(true);
-    expect(await balanceOf(accId)).toBe(800_000); // el pago sigue descontado
-  });
-
+  // D11 (plan Etapa 2): un fijo pagado no se quita del mes. Antes, "Vaciar mes" y "Eliminar" borraban el
+  // fijo pagado Y su movimiento, devolviendo la plata a la cuenta.
   it('eliminar un fijo pagado se rechaza y no toca su movimiento ni el saldo', async () => {
     const accId = await createAccount(uid, {
       name: 'Eliminar pagado',
@@ -552,6 +532,50 @@ describe.skipIf(!ENABLED)('payFixed (integración con emulador)', () => {
     const after = await getById(fixedMonthlyCol(uid), fixed.id);
     expect(after?.status).toBe('pending');
     expect(after?.paymentMethod).toEqual({ kind: 'account', id: pesosId });
+  });
+
+  // Etapa 3, D16: el aviso de Mes de los meses pasados lee los fijos sin pagar de cualquier mes.
+  describe('fijos sin pagar de cualquier mes', () => {
+    const seedUnpaidAndPaid = async (name: string) => {
+      const accId = await createAccount(uid, { name, type: 'savings', initialBalance: 1_000_000 });
+      const pending = await seedFixed(accId, 10_000, '2026-03');
+      const legacy = await seedFixed(accId, 20_000, '2026-04');
+      await markLegacyAllocated(legacy.id);
+      const paid = await seedFixed(accId, 30_000, '2026-04');
+      await payFixed(uid, paid, { amount: 30_000, paymentMethod: paid.paymentMethod });
+      return { pending, legacy, paid };
+    };
+
+    // La primera entrega de una suscripción puede salir de la caché local, así que esto se comprueba
+    // aparte: el SERVIDOR (y sus reglas) acepta la consulta y devuelve lo mismo.
+    it('el servidor acepta la consulta: trae pendientes y destinados viejos, no los pagados', async () => {
+      const { pending, legacy, paid } = await seedUnpaidAndPaid('Sin pagar (servidor)');
+
+      const snap = await getDocsFromServer(unpaidFixedsQuery(uid));
+
+      const byId = new Map(snap.docs.map((d) => [d.id, d.data()]));
+      expect(byId.get(pending.id)?.month).toBe('2026-03');
+      // El destinado viejo llega como pendiente (lo traduce el converter, T1).
+      expect(byId.get(legacy.id)?.status).toBe('pending');
+      expect(byId.has(paid.id)).toBe(false);
+    });
+
+    it('la suscripción entrega esos mismos fijos, de cualquier mes', async () => {
+      const { pending, legacy, paid } = await seedUnpaidAndPaid('Sin pagar (suscripción)');
+
+      const items = await new Promise<FixedObligationMonthly[]>((resolve) => {
+        let stop = () => {};
+        stop = subscribeUnpaidFixeds(uid, (data) => {
+          stop();
+          resolve(data);
+        });
+      });
+
+      const byId = new Map(items.map((f) => [f.id, f]));
+      expect(byId.get(pending.id)?.month).toBe('2026-03');
+      expect(byId.get(legacy.id)?.status).toBe('pending');
+      expect(byId.has(paid.id)).toBe(false);
+    });
   });
 
   // Sin "Destinado" (Etapa 3, T1): un documento viejo en 'allocated' se lee pendiente y se paga, enlaza o

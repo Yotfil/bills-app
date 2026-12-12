@@ -157,7 +157,18 @@ test('Anotar muestra cuánto queda para gastar y lo último anotado, que se corr
   await expect(page.getByRole('heading', { name: 'Registro' })).toBeVisible();
 });
 
-/** Crea una plantilla de fijo (gasto) y genera los fijos del mes. Deja la pantalla en Fijos. */
+/** La fila de un fijo en las listas de Mes. Se busca por su texto dentro de la lista: si el fijo tiene
+ * día, la fila empieza por el día y no por el nombre. */
+function fixedRow(page: Page, name: string) {
+  return page.getByRole('listitem').filter({ hasText: name }).getByRole('button');
+}
+
+/** Abre un fijo de la lista de Mes: toda la fila es un botón que abre la hoja con sus acciones (D21). */
+async function openFixed(page: Page, name: string) {
+  await fixedRow(page, name).click();
+}
+
+/** Crea una plantilla de fijo (gasto) y genera los fijos del mes. Deja la pantalla en Mes. */
 async function seedFixedAndGenerate(page: Page, name: string, amount: number, account: string) {
   await openMore(page, 'Plantilla');
   await page.getByRole('button', { name: '+ Nuevo gasto fijo' }).click();
@@ -168,14 +179,16 @@ async function seedFixedAndGenerate(page: Page, name: string, amount: number, ac
   await page.getByRole('button', { name: 'Crear fijo' }).click();
   await expect(page.getByText(name)).toBeVisible();
 
-  await tab(page, /Fijos/).click();
+  await tab(page, /^Mes$/).click();
   // Con el rollover automático (§5.10) los fijos del mes suelen generarse solos al entrar; si por
   // timing aún apareciera el botón manual, se usa. Cualquiera de las dos vías deja el fijo visible.
   await page
-    .getByRole('button', { name: /Generar \d+ fijos del mes/ })
+    .getByRole('button', { name: /Generar \d+ fijos? del mes/ })
     .click({ timeout: 3000 })
     .catch(() => {});
-  await expect(page.getByText('Pendiente')).toBeVisible();
+  // El fijo queda sin pagar, en "Los pagas tú".
+  await expect(page.getByText('Los pagas tú (1)')).toBeVisible();
+  await expect(fixedRow(page, name)).toBeVisible();
 }
 
 // Sin "Destinado" (Etapa 3, D16): lo que falta por pagar del mes ya está descontado del disponible real.
@@ -186,8 +199,11 @@ test('un fijo sin pagar ya está descontado del disponible real, y pagarlo no lo
   await signUpWithAccount(page, { name: 'Cuenta Test', balance: 1_000_000 });
   await seedFixedAndGenerate(page, 'Internet', 100_000, 'Cuenta Test');
 
-  // En Fijos, la barra del disponible ya descuenta el fijo sin pagar: 1.000.000 − 100.000.
+  // En Mes, la barra del disponible ya descuenta el fijo sin pagar: 1.000.000 − 100.000. Y la tarjeta
+  // "Fijos del mes" lo dice: lo que falta sale de una cuenta, así que ya está descontado.
   await expect(page.getByText(copDigits(900_000))).toBeVisible();
+  await expect(page.getByText('0 de 1 pagados')).toBeVisible();
+  await expect(page.getByText('Ya está descontado de tu disponible.')).toBeVisible();
   // Y no queda rastro de "Destinar".
   await expect(page.getByRole('button', { name: 'Destinar' })).toHaveCount(0);
 
@@ -199,10 +215,12 @@ test('un fijo sin pagar ya está descontado del disponible real, y pagarlo no lo
   await expect(heroAmount(page, 900_000)).toBeVisible();
 
   // Pagar el fijo: la cuenta baja a 900.000 y ya no hay fijos sin pagar.
-  await tab(page, /Fijos/).click();
+  await tab(page, /^Mes$/).click();
+  await openFixed(page, 'Internet');
   await page.getByRole('button', { name: 'Pagar', exact: true }).click();
   await page.getByRole('button', { name: 'Confirmar pago' }).click();
-  await expect(page.getByRole('button', { name: 'Deshacer pago' })).toBeVisible();
+  await expect(page.getByText('1 de 1 pagados')).toBeVisible();
+  await expect(page.getByText('Pagados (1)')).toBeVisible();
 
   // El disponible sigue en 900.000: en cuentas 900.000 − fijos sin pagar 0.
   await tab(page, /Resumen/).click();
@@ -220,13 +238,21 @@ test('pagar un fijo crea la transacción y baja el saldo', async ({ page }) => {
   await signUpWithAccount(page, { name: 'Cuenta Test', balance: 1_000_000 });
   await seedFixedAndGenerate(page, 'Internet', 100_000, 'Cuenta Test');
 
-  // Pagar directo (pending → paid): abre la confirmación con monto prellenado editable.
-  // `exact` para no chocar con el botón "Apagar <nombre>" (ojito de §8.3), que contiene "pagar".
+  // Tocar el fijo abre la hoja con sus acciones (D21); "Pagar" abre la confirmación con el monto
+  // prellenado y editable.
+  await openFixed(page, 'Internet');
   await page.getByRole('button', { name: 'Pagar', exact: true }).click();
   await page.getByRole('button', { name: 'Confirmar pago' }).click();
-  // El fijo quedó pagado: aparece su acción de "Deshacer pago" (solo visible en pagados),
-  // selector inequívoco frente al texto "Pagado" que también está en la barra de totales.
-  await expect(page.getByRole('button', { name: 'Deshacer pago' })).toBeVisible();
+  // El fijo quedó pagado: sale de "Los pagas tú" y pasa a "Pagados", que va plegado.
+  await expect(page.getByText('Pagados (1)')).toBeVisible();
+  await expect(page.getByText('Los pagas tú (1)')).toHaveCount(0);
+  // Abierto el grupo, la hoja de un pagado solo ofrece deshacer el pago.
+  await page.getByRole('button', { name: 'VER', exact: true }).click();
+  await openFixed(page, 'Internet');
+  const sheet = page.getByRole('dialog', { name: 'Internet' });
+  await expect(sheet.getByRole('button', { name: 'Deshacer pago' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Eliminar del mes' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Cerrar' }).click();
 
   // El saldo bajó a 900.000 en el dashboard (Resumen).
   await tab(page, /Resumen/).click();
@@ -271,19 +297,19 @@ test('el tope de un presupuesto se ajusta por mes sin afectar la base ni otros m
 }) => {
   await signUpWithAccount(page, { name: 'Cuenta Test', balance: 1_000_000 });
 
-  // Crear un presupuesto (base 400.000) y marcarlo "Mostrar en Fijos" para que aparezca en el checklist.
+  // Crear un presupuesto (base 400.000) y marcarlo "Mostrar en Mes" para que aparezca en el checklist.
   await openMore(page, 'Plantilla');
   await page.getByRole('tab', { name: /Presupuestos/ }).click();
   await page.getByRole('button', { name: '+ Nuevo presupuesto' }).click();
   await page.getByLabel('Categoría').selectOption({ label: 'Comidas' });
   await page.getByPlaceholder(/Tope base/).fill('400000');
   await page.getByRole('button', { name: 'Crear presupuesto' }).click();
-  await page.getByLabel('Mostrar en Fijos (checklist)').click();
+  await page.getByLabel('Mostrar en Mes (checklist)').click();
 
-  // Vista mensual → tab Presupuestos: el presupuesto aparece con su base (400.000). Se acota a la
-  // lista con texto EXACTO: el monto también sale en la barra de totales y en el progreso ("$0 de …").
-  await tab(page, /Fijos/).click();
-  await page.getByRole('tab', { name: /Presupuestos/ }).click();
+  // Mes → Presupuestos: el presupuesto aparece con su base (400.000). Se acota a la lista con texto
+  // EXACTO: el monto también sale en el progreso ("$0 de …").
+  await tab(page, /^Mes$/).click();
+  await page.getByRole('link', { name: 'Presupuestos', exact: true }).click();
   await expect(page.getByRole('list').getByText('$ 400.000', { exact: true })).toBeVisible();
 
   // Ajustar el tope SOLO de este mes a 900.000.
@@ -297,23 +323,23 @@ test('el tope de un presupuesto se ajusta por mes sin afectar la base ni otros m
   await expect(page.getByRole('list').getByText('$ 400.000', { exact: true })).toBeVisible();
 });
 
-test('un presupuesto marcado "Mostrar en Fijos" aparece en el checklist y se marca pagado', async ({
+test('un presupuesto marcado "Mostrar en Mes" aparece en el checklist y se marca pagado', async ({
   page,
 }) => {
   await signUpWithAccount(page, { name: 'Cuenta Test', balance: 1_000_000 });
 
-  // Crear presupuesto Comidas (base 400.000) en la Plantilla → Presupuestos y marcarlo "Mostrar en Fijos".
+  // Crear presupuesto Comidas (base 400.000) en la Plantilla → Presupuestos y marcarlo "Mostrar en Mes".
   await openMore(page, 'Plantilla');
   await page.getByRole('tab', { name: /Presupuestos/ }).click();
   await page.getByRole('button', { name: '+ Nuevo presupuesto' }).click();
   await page.getByLabel('Categoría').selectOption({ label: 'Comidas' });
   await page.getByPlaceholder(/Tope base/).fill('400000');
   await page.getByRole('button', { name: 'Crear presupuesto' }).click();
-  await page.getByLabel('Mostrar en Fijos (checklist)').click();
+  await page.getByLabel('Mostrar en Mes (checklist)').click();
 
-  // En la vista mensual → Presupuestos: aparece como ítem de checklist "En curso" con su tope.
-  await tab(page, /Fijos/).click();
-  await page.getByRole('tab', { name: /Presupuestos/ }).click();
+  // En Mes → Presupuestos: aparece como ítem de checklist "En curso" con su tope.
+  await tab(page, /^Mes$/).click();
+  await page.getByRole('link', { name: 'Presupuestos', exact: true }).click();
   await expect(page.getByText('En curso')).toBeVisible();
   await expect(page.getByRole('list').getByText('$ 400.000', { exact: true })).toBeVisible();
 

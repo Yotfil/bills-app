@@ -190,7 +190,7 @@ export function TransactionForm({ existing, prefill, onDone }: TransactionFormPr
   // Intereses y seguro de un abono a un crédito (Etapa 2, PR 9, D1): salen de la cuenta pero no bajan el
   // saldo. Al editar se parte de lo anotado en ESE crédito: sin esto, guardar bajaría el crédito por el
   // abono entero sin aviso. Un abono nuevo desde aquí parte sin intereses: suele ser un abono suelto a
-  // capital (la cuota se paga desde Créditos o Fijos, que sí los prellenan).
+  // capital (la cuota se paga desde Créditos o Mes, que sí los prellenan).
   function recordedFinanceCost(target: EntityRef | null): string {
     return existing?.type === 'debt_payment' &&
       existing.destination?.kind === 'loan' &&

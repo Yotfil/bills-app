@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mutedPendingTotal } from '../fixed';
 import { mesTotals } from '../mesFixeds';
-import { EMPTY_FIXED_FILTER, matchesFixedFilter } from '../fixedFilters';
 import { isAutoPayDue } from '../autoPay';
 import { makeFixed } from './fixtures';
 
@@ -23,17 +21,6 @@ describe('Este mes no aplica', () => {
     expect(totals.unpaidAmount).toBe(230_000);
     expect(totals.paidAmount).toBe(1_650_000);
     expect(totals.counts).toEqual({ unpaid: 1, paid: 1, notApplicable: 1, total: 2 });
-  });
-
-  it('no suma a lo "apagado" (ya está fuera de Falta por salir)', () => {
-    expect(mutedPendingTotal([luz, agua], () => true)).toBe(230_000);
-  });
-
-  it('el filtro "Pendiente" no lo muestra', () => {
-    const pendientes = { ...EMPTY_FIXED_FILTER, status: 'pending' as const };
-    expect(matchesFixedFilter(luz, pendientes)).toBe(true);
-    expect(matchesFixedFilter(agua, pendientes)).toBe(false);
-    expect(matchesFixedFilter(agua, EMPTY_FIXED_FILTER)).toBe(true); // "Todos" sí
   });
 
   it('el auto-pago no lo paga', () => {

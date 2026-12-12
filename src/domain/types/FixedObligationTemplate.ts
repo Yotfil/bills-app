@@ -12,8 +12,8 @@ export interface FixedObligationTemplate extends BaseDoc, Archivable {
   payKind: FixedPayKind; // 'debt_payment' para abonos a tarjeta/crédito
   debtTargetId: string | null; // tarjeta/crédito destino si es abono
   // Fijo que CONSUME de un presupuesto (caso "bolsa", §5.9 ext.): es un gasto normal de la categoría
-  // de un presupuesto, pero como CHECKLIST que descuenta esa bolsa. NO suma aparte al total de fijos
-  // (la cuota/presupuesto ya lo representa). Opcional: las plantillas previas no lo traen (false).
+  // de un presupuesto, y su pago descuenta esa bolsa. Se lista y cuenta como cualquier fijo (Etapa 3,
+  // PR 3). Opcional: las plantillas previas no lo traen (false).
   consumesBudget?: boolean;
   active: boolean; // si entra en el rollover mensual
   sortOrder: number;

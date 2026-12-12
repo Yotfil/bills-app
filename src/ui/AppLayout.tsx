@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom';
-import { Home, Receipt, Pin, MoreHorizontal, PencilLine } from 'lucide-react';
+import { Home, Receipt, CalendarCheck, MoreHorizontal, PencilLine } from 'lucide-react';
 import { Brand } from './components/Brand';
 import { BudgetAlertWatcher } from './components/BudgetAlertWatcher';
 import { MonthlyRolloverWatcher } from './components/MonthlyRolloverWatcher';
@@ -8,8 +8,9 @@ import { UsageWatcher } from './components/UsageWatcher';
 import { Toast } from './components/Toast';
 
 // Esqueleto de la app autenticada: contenido + barra inferior con 5 destinos. Barra INTERINA del
-// rediseño (CLAUDE.md §16, decisión 3 de la Etapa 1): Anotar · Resumen · Registro · Fijos · Más, sin el
-// "+" central (anotar ya es la pantalla inicial). La barra definitiva llega en la Etapa 3.
+// rediseño (CLAUDE.md §8 y §16): Anotar · Resumen · Registro · Mes · Más. La definitiva (Anotar · Gastos
+// · Mes · Cuentas) llega al final de la Etapa 3. Cada destino lleva `data-track="nav_<destino>"` (T3):
+// así el registro de uso distingue un toque en la barra de cualquier otro enlace a la misma ruta.
 
 const navItemClass = ({ isActive }: { isActive: boolean }) =>
   `flex flex-1 flex-col items-center gap-0.5 py-2 text-xs ${
@@ -43,23 +44,23 @@ export function AppLayout() {
 
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-md items-center">
-          <NavLink to="/" end className={navItemClass}>
+          <NavLink data-track="nav_anotar" to="/" end className={navItemClass}>
             <PencilLine className="h-5 w-5" />
             Anotar
           </NavLink>
-          <NavLink to="/resumen" className={navItemClass}>
+          <NavLink data-track="nav_resumen" to="/resumen" className={navItemClass}>
             <Home className="h-5 w-5" />
             Resumen
           </NavLink>
-          <NavLink to="/registro" className={navItemClass}>
+          <NavLink data-track="nav_registro" to="/registro" className={navItemClass}>
             <Receipt className="h-5 w-5" />
             Registro
           </NavLink>
-          <NavLink to="/fijos" className={navItemClass}>
-            <Pin className="h-5 w-5" />
-            Fijos
+          <NavLink data-track="nav_mes" to="/mes" className={navItemClass}>
+            <CalendarCheck className="h-5 w-5" />
+            Mes
           </NavLink>
-          <NavLink to="/mas" className={navItemClass}>
+          <NavLink data-track="nav_mas" to="/mas" className={navItemClass}>
             <MoreHorizontal className="h-5 w-5" />
             Más
           </NavLink>

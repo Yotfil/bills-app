@@ -14,7 +14,7 @@ import { subscribeCategories } from '../../../data/categoryRepository';
 import type { Budget, Category } from '../../../domain/types';
 
 // Tab "Presupuestos" de la Plantilla (CLAUDE.md §5.9, §8.4): CRUD de los topes BASE por categoría,
-// SIN barra de consumo (eso se ve por mes en /fijos). La base es con lo que arranca cada mes.
+// SIN barra de consumo (eso se ve por mes en /mes/presupuestos). La base es con lo que arranca cada mes.
 export function BudgetTemplatesTab() {
   const uid = useSessionStore((s) => s.user?.uid);
   const { items: budgets, loading } = useUserCollection<Budget>(subscribeBudgets);

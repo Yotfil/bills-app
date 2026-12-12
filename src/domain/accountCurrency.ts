@@ -138,11 +138,11 @@ export function checkAccountCurrencies(
 export function fixedPaymentAccountError(
   account: Pick<Account, 'name' | 'foreignCurrency'> | null,
 ): string | null {
-  if (!account) return 'No se encontró la cuenta del pago: elige otro medio en Fijos.';
+  if (!account) return 'No se encontró la cuenta del pago: elige otro medio en Mes.';
   if (!isPesoAccount(account)) {
     return (
       `${account.name} es una cuenta en ${account.foreignCurrency} y los fijos se pagan en ` +
-      'pesos: cambia su medio de pago en Fijos.'
+      'pesos: cambia su medio de pago en Mes.'
     );
   }
   return null;

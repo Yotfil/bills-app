@@ -245,7 +245,7 @@ function fixedBackToPending(): Record<string, unknown> {
  * `touchesBudgets` avisa si hay aumentos de presupuesto que se ajustan tras confirmar.
  * Si el movimiento es el pago de un fijo, el fijo se pone al día en el MISMO batch:
  * - sigue siendo su pago (`stillPaysFixed`): toma el monto real (§5.3) y el medio del movimiento, para
- *   que Fijos no siga mostrando los viejos;
+ *   que Mes no siga mostrando los viejos;
  * - dejó de serlo (p.ej. se pasó a transferencia): el fijo vuelve a pendiente y el movimiento suelta el
  *   enlace, como si se hubiera deshecho el pago sin borrar el movimiento.
  */

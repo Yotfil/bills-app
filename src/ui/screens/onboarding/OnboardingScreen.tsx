@@ -247,7 +247,7 @@ export function OnboardingScreen() {
           {step === 5 && (
             <OnboardingStep
               title="¡Todo listo!"
-              subtitle="Ya puedes registrar movimientos y ver tu disponible real. Recuerda generar tus fijos del mes en la pestaña Fijos."
+              subtitle="Ya puedes registrar movimientos y ver tu disponible real. Recuerda generar tus fijos del mes en la pestaña Mes."
             >
               <Button onClick={handleFinish} disabled={finishing}>
                 {finishing ? 'Entrando…' : 'Entrar a la app'}

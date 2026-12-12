@@ -131,7 +131,7 @@ describe('autoPaySkipMessage', () => {
     ]);
     expect(message).toMatch(/Netflix/);
     expect(message).toMatch(/archivado/);
-    expect(message).toMatch(/Fijos/);
+    expect(message).toMatch(/en Mes/);
   });
 
   it('con varios los nombra todos', () => {
