@@ -18,6 +18,7 @@ import { DashboardScreen } from './ui/screens/dashboard/DashboardScreen';
 import { MesScreen } from './ui/screens/mes/MesScreen';
 import { MesFijosView } from './ui/screens/mes/MesFijosView';
 import { MesPresupuestosView } from './ui/screens/mes/MesPresupuestosView';
+import { FijosRedirect } from './ui/screens/mes/FijosRedirect';
 // Pantallas secundarias (deep links de "Más"): lazy → fuera del chunk inicial (§13.3). Son named
 // exports, así que el dynamic import mapea a `default` para `React.lazy`.
 const SettingsScreen = lazy(() =>
@@ -117,8 +118,7 @@ function App() {
                 <Route index element={<MesFijosView />} />
                 <Route path="presupuestos" element={<MesPresupuestosView />} />
               </Route>
-              {/* La pantalla Fijos pasó a ser Mes: un enlace guardado no se rompe. */}
-              <Route path="/fijos" element={<Navigate to="/mes" replace />} />
+              <Route path="/fijos" element={<FijosRedirect />} />
               <Route path="/mas" element={<MoreScreen />} />
               <Route path="/mas/cuentas" element={<AccountsScreen />} />
               <Route path="/mas/ahorros" element={<AccountsScreen savingsBucket />} />
