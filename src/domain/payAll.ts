@@ -1,7 +1,7 @@
 // "Pagar los del mes" (Etapa 3, D20). Lógica PURA: qué fijos entran premarcados en la hoja y por qué uno no
 // se puede pagar. El pago en sí (una transacción por fijo que lo relee, T4) va en la capa de datos (PR 5).
 import { autoPaySkipReason } from './autoPay';
-import { isUnpaidFixed } from './mesFixeds';
+import { compareByDayThenName, isAutoPay, isUnpaidFixed } from './mesFixeds';
 import type { FixedObligationMonthly } from './types';
 import type { AutoPayContext } from './AutoPayContext';
 import type { AutoPaySkipReason } from './AutoPaySkip';
@@ -21,24 +21,8 @@ export function payAllCandidates(
   dayOf: (fixed: FixedObligationMonthly) => number | null = () => null,
 ): FixedObligationMonthly[] {
   return fixeds
-    .filter((f) => f.month === month && isUnpaidFixed(f) && f.autoPayDay == null)
+    .filter((f) => f.month === month && isUnpaidFixed(f) && !isAutoPay(f))
     .sort((a, b) => compareByDayThenName(a, b, dayOf));
-}
-
-/** Orden de la lista: por día (un fijo sin día va después de los que tienen) y, a igual día, por nombre. */
-function compareByDayThenName(
-  a: FixedObligationMonthly,
-  b: FixedObligationMonthly,
-  dayOf: (fixed: FixedObligationMonthly) => number | null,
-): number {
-  const dayA = dayOf(a);
-  const dayB = dayOf(b);
-  if (dayA !== dayB) {
-    if (dayA === null) return 1;
-    if (dayB === null) return -1;
-    return dayA - dayB;
-  }
-  return a.name.localeCompare(b.name, 'es');
 }
 
 /**
