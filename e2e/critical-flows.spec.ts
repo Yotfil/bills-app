@@ -157,9 +157,15 @@ test('Anotar muestra cuánto queda para gastar y lo último anotado, que se corr
   await expect(page.getByRole('heading', { name: 'Registro' })).toBeVisible();
 });
 
+/** La fila de un fijo en las listas de Mes. Se busca por su texto dentro de la lista: si el fijo tiene
+ * día, la fila empieza por el día y no por el nombre. */
+function fixedRow(page: Page, name: string) {
+  return page.getByRole('listitem').filter({ hasText: name }).getByRole('button');
+}
+
 /** Abre un fijo de la lista de Mes: toda la fila es un botón que abre la hoja con sus acciones (D21). */
 async function openFixed(page: Page, name: string) {
-  await page.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  await fixedRow(page, name).click();
 }
 
 /** Crea una plantilla de fijo (gasto) y genera los fijos del mes. Deja la pantalla en Mes. */
@@ -177,12 +183,12 @@ async function seedFixedAndGenerate(page: Page, name: string, amount: number, ac
   // Con el rollover automático (§5.10) los fijos del mes suelen generarse solos al entrar; si por
   // timing aún apareciera el botón manual, se usa. Cualquiera de las dos vías deja el fijo visible.
   await page
-    .getByRole('button', { name: /Generar \d+ fijos del mes/ })
+    .getByRole('button', { name: /Generar \d+ fijos? del mes/ })
     .click({ timeout: 3000 })
     .catch(() => {});
   // El fijo queda sin pagar, en "Los pagas tú".
   await expect(page.getByText('Los pagas tú (1)')).toBeVisible();
-  await expect(page.getByRole('button', { name: new RegExp(`^${name}`) })).toBeVisible();
+  await expect(fixedRow(page, name)).toBeVisible();
 }
 
 // Sin "Destinado" (Etapa 3, D16): lo que falta por pagar del mes ya está descontado del disponible real.
@@ -241,11 +247,12 @@ test('pagar un fijo crea la transacción y baja el saldo', async ({ page }) => {
   await expect(page.getByText('Pagados (1)')).toBeVisible();
   await expect(page.getByText('Los pagas tú (1)')).toHaveCount(0);
   // Abierto el grupo, la hoja de un pagado solo ofrece deshacer el pago.
-  await page.getByRole('button', { name: 'VER' }).click();
+  await page.getByRole('button', { name: 'VER', exact: true }).click();
   await openFixed(page, 'Internet');
-  await expect(page.getByRole('button', { name: 'Deshacer pago' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Eliminar del mes' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Cerrar' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Internet' });
+  await expect(sheet.getByRole('button', { name: 'Deshacer pago' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Eliminar del mes' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Cerrar' }).click();
 
   // El saldo bajó a 900.000 en el dashboard (Resumen).
   await tab(page, /Resumen/).click();
