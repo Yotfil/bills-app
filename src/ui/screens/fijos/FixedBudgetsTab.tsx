@@ -1,50 +1,35 @@
-import { Fragment } from 'react';
-import { FixedRow } from './FixedRow';
 import { BudgetChecklistCard } from '../budgets/BudgetChecklistCard';
 import { HormigaBudgetCard } from '../budgets/HormigaBudgetCard';
-import {
-  budgetCapForMonth,
-  budgetManuallyPaid,
-  linkedBudgetItems,
-} from '../../../domain/checklistBudgets';
+import { budgetCapForMonth, budgetManuallyPaid } from '../../../domain/checklistBudgets';
 import type { FixedBudgetsTabProps } from './FixedBudgetsTabProps';
 
-// Pestaña Presupuestos de Fijos (§8.3): SOLO los presupuestos marcados "Mostrar en Fijos", cada uno
-// con su bolsa anidada (ítems que consumen ese presupuesto), más el gasto hormiga. No se pagan con
-// movimiento; su tope cuenta en los totales de arriba.
+// Lista de la vista Presupuestos de Mes (§8.3), interina hasta el PR 4 de la Etapa 3: SOLO los
+// presupuestos marcados "Mostrar en Mes", más el tope mensual de antojos. No se pagan con movimiento.
+// Los fijos que consumen de un presupuesto ("bolsa") ya no se anidan aquí: se listan con los demás fijos
+// en la vista Fijos (D22).
 export function FixedBudgetsTab({
   budgets,
   month,
-  activeFijos,
   consumedForCategory,
-  compareFixed,
   categoryName,
   onEditCap,
   onBudgetMarkPaid,
   onBudgetUndoPaid,
-  rowProps,
 }: FixedBudgetsTabProps) {
   return (
     <ul className="flex flex-col gap-2">
-      {budgets.map((b) => {
-        const items = linkedBudgetItems(b.categoryId, activeFijos).sort(compareFixed);
-        return (
-          <Fragment key={b.id}>
-            <BudgetChecklistCard
-              categoryName={categoryName(b.categoryId) ?? 'Categoría'}
-              cap={budgetCapForMonth(b, month)}
-              consumed={consumedForCategory(b.categoryId)}
-              manuallyPaid={budgetManuallyPaid(b, month)}
-              onEditCap={() => onEditCap(b)}
-              onMarkPaid={() => onBudgetMarkPaid(b)}
-              onUndoPaid={() => onBudgetUndoPaid(b)}
-            />
-            {items.map((it) => (
-              <FixedRow key={it.id} {...rowProps(it, { nested: true })} />
-            ))}
-          </Fragment>
-        );
-      })}
+      {budgets.map((b) => (
+        <BudgetChecklistCard
+          key={b.id}
+          categoryName={categoryName(b.categoryId) ?? 'Categoría'}
+          cap={budgetCapForMonth(b, month)}
+          consumed={consumedForCategory(b.categoryId)}
+          manuallyPaid={budgetManuallyPaid(b, month)}
+          onEditCap={() => onEditCap(b)}
+          onMarkPaid={() => onBudgetMarkPaid(b)}
+          onUndoPaid={() => onBudgetUndoPaid(b)}
+        />
+      ))}
       <HormigaBudgetCard month={month} />
     </ul>
   );

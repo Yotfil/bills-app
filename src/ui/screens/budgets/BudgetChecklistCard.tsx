@@ -3,10 +3,10 @@ import { progressBarColor } from '../../../lib/progress';
 import { budgetFilled } from '../../../domain/checklistBudgets';
 import type { BudgetChecklistCardProps } from './BudgetChecklistCardProps';
 
-// Presupuesto "de checklist" en la vista mensual de Fijos (Opción C, §5.9): no se paga con un
+// Presupuesto "de checklist" en la vista Presupuestos de Mes (Opción C, §5.9): no se paga con un
 // movimiento; muestra el avance del gasto vs el tope y se marca "Lleno" cuando el gasto de su
-// categoría alcanza el tope. El estado/tope vienen del `Budget`. Sus ítems `consumesBudget` se
-// renderizan anidados aparte (este es el padre/bolsa).
+// categoría alcanza el tope. El estado/tope vienen del `Budget`. Los fijos `consumesBudget` de su
+// categoría se listan con los demás fijos en la vista Fijos (Etapa 3, PR 3).
 export function BudgetChecklistCard({
   categoryName,
   cap,
