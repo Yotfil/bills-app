@@ -1,7 +1,7 @@
 import { Search, X } from 'lucide-react';
 import type { SearchBarProps } from './SearchBarProps';
 
-// Campo de búsqueda por texto, reutilizable (Registro §8.2, Fijos y Obligaciones fijas).
+// Campo de búsqueda por texto, reutilizable (Registro §8.2 y la Plantilla de fijos).
 // Controlado: el dueño de la pantalla guarda el texto y filtra con `matchesQuery` (lib/text).
 export function SearchBar({ value, onChange, placeholder = 'Buscar…' }: SearchBarProps) {
   return (

@@ -153,11 +153,7 @@ describe('Pago de un fijo: pertenece al mes del fijo (periodMonth)', () => {
 
 describe('Editar el movimiento que paga un fijo', () => {
   const luz = makeFixed({ id: 'luz', payKind: 'expense' });
-  const cuotaCarro = makeFixed({
-    id: 'carro',
-    payKind: 'debt_payment',
-    debtTargetId: 'loan-carro',
-  });
+  const cuotaCarro = makeFixed({ id: 'carro', payKind: 'debt_payment', debtTargetId: 'loan-carro' });
 
   it('un fijo de gasto sigue pagado mientras el movimiento sea un gasto', () => {
     expect(stillPaysFixed(luz, { type: 'expense', destination: null })).toBe(true);

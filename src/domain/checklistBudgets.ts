@@ -1,7 +1,7 @@
-// Presupuestos en el checklist de Fijos (CLAUDE.md §5.9, Opción C). Lógica PURA. Un presupuesto con
-// `inChecklist` aparece como ítem del checklist mensual: no se paga con un movimiento; su gasto real
-// son los movimientos de su categoría y su tope (por mes) vive en el `Budget`. Aquí viven los helpers
-// de tope por mes, estado/totales del checklist y los aumentos ligados a ingresos.
+// Presupuestos de checklist (CLAUDE.md §5.9, Opción C). Lógica PURA. Un presupuesto con `inChecklist`
+// aparece en la vista Presupuestos de Mes: no se paga con un movimiento; su gasto real son los
+// movimientos de su categoría y su tope (por mes) vive en el `Budget`. Aquí viven los helpers de tope
+// por mes, el estado del checklist, los avisos de tope y los aumentos ligados a ingresos.
 import type { Budget, FixedStatus } from './types';
 
 /** El presupuesto ACTIVO de una categoría, o null si no hay (la liga es 1:1 por categoría). */
@@ -114,4 +114,3 @@ export function budgetChecklistStatus(budget: Budget, month: string, consumed: n
   if (budgetManuallyPaid(budget, month)) return 'paid';
   return budgetFilled(consumed, budgetCapForMonth(budget, month)) ? 'paid' : 'pending';
 }
-

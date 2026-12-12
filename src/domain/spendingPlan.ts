@@ -9,8 +9,8 @@
 // tampoco cuentan aquí. Ingresos, transferencias, abonos y ajustes nunca son gasto (§5.4), ni los
 // costos del banco (D6): no son gasto que el dueño decida.
 // Un presupuesto marcado "ya estaba pagado (sin movimiento)" en el mes cuenta como gastado por
-// completo (igual que en los totales de Fijos), aunque no tenga movimientos. Como en Fijos, la marca
-// solo vale mientras el presupuesto se muestre ahí (`inChecklist`): al ocultarlo queda guardada pero
+// completo, aunque no tenga movimientos. La marca solo vale mientras el presupuesto se muestre en Mes ›
+// Presupuestos (`inChecklist`), que es donde se pone y se quita: al ocultarlo queda guardada pero
 // sin efecto, y no hay dónde desmarcarla.
 import { budgetCapForMonth, budgetManuallyPaid } from './checklistBudgets';
 import { isReportedSpend } from './reports';

@@ -16,8 +16,9 @@ export interface FixedObligationMonthly extends BaseDoc {
   categoryId: string;
   payKind: FixedPayKind;
   debtTargetId: string | null;
-  // snapshot: fijo que CONSUME de un presupuesto (checklist que descuenta la bolsa; §5.9 ext.). No
-  // suma aparte al total de fijos. Opcional: instancias previas a la feature no lo traen (= false).
+  // snapshot: fijo que CONSUME de un presupuesto (su pago descuenta la bolsa de su categoría; §5.9
+  // ext.). En Mes se lista y cuenta como cualquier fijo (Etapa 3, PR 3). Opcional: instancias previas a
+  // la feature no lo traen (= false).
   consumesBudget?: boolean;
   paymentMethod: EntityRef; // medio asignado este mes (editable)
   status: FixedStatus;
